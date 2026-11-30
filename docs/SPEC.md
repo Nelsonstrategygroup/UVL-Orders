@@ -773,3 +773,8 @@ Until now the freezer was a count per product (`freezer_log`). Boxes are now rec
 
 ### 17.6 Who
 - Admin and packing roles add to the freezer and run counts (the packing role's Freezer default is now Change); the Operations lead keeps Change (Lucas). Dollar values are admins only.
+
+### 17.7 Open: half and whole orders take boxes, not pieces (found 11/30/26)
+- A freezer box's amount (`freezer_boxes.qty`) is 1 for nearly every each or pack box (a scan, or a typed box with no count), so On hand for those products is really boxes. Pending half and whole orders count on pieces or packs (Held). When one is marked filled, it takes that many from `qty`, oldest boxes first: a half order needing 2 racks would take 2 whole boxes.
+- For now (Lucas, 11/30/26): the Freezer page works out Free from the count only where every box of that product is counted; otherwise it shows Held, says the count is unknown, and shows the boxes. The take-out rule is not changed.
+- To decide later: whether marking a half or whole order filled should take pieces from counted boxes. There were no half or whole orders on 11/30/26, so nothing was wrong yet.
