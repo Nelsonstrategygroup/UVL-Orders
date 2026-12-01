@@ -116,7 +116,10 @@ export default function InvoiceSheet({ invoice: inv, lines, customerName, billTo
           <tbody>
             {lines.map((l) => {
               // Two or more boxes: each box's weight, then the total Price multiplies (11/2/26).
-              const list = l.kind === "packed" && !l.countNeeded ? (boxWeights.get(l.id) ?? []) : [];
+              const boxList = l.kind === "packed" && !l.countNeeded ? (boxWeights.get(l.id) ?? []) : [];
+              // Billed by pack size (ground lamb, 12/1/26), the boxes don't add up to what's billed: just the billed lb.
+              const sumsUp = Math.abs(boxList.reduce((s, w) => s + w, 0) - Number(l.quantity ?? 0)) < 0.005;
+              const list = sumsUp ? boxList : [];
               const many = list.length > 1;
               return (
               <Fragment key={l.id}>

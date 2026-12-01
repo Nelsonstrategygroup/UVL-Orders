@@ -32,6 +32,7 @@ const blank = {
   box_lb_min: null as number | null,
   box_lb_max: null as number | null,
   price_unit: "lb" as PriceUnit,
+  bill_by_pack_size: false as boolean | undefined,
   packed_with: "",
   counts_toward_lambs: true,
   not_lamb: false,
@@ -122,6 +123,8 @@ export default function EditProduct({
       box_lb_min: num(f.boxMin) > 0 ? num(f.boxMin) : null,
       box_lb_max: num(f.boxMax) > 0 ? num(f.boxMax) : null,
       price_unit: f.price_unit,
+      // Only by the lb, with a lb per pack; otherwise off.
+      bill_by_pack_size: !!f.bill_by_pack_size && f.price_unit === "lb" && num(f.lb) > 0,
       packed_with: (f.packed_with ?? "").trim(),
       counts_toward_lambs: f.counts_toward_lambs,
       not_lamb: f.not_lamb,
@@ -546,6 +549,25 @@ export default function EditProduct({
         ))}
       </select>
       <p className="small muted mt-1">Invoices bill what was packed: the boxes&apos; weight, one case per box, or the pieces packed.</p>
+      {f.price_unit === "lb" && (
+        <label className="mt-2 flex items-start gap-2">
+          <input
+            type="checkbox"
+            className="mt-1 h-6 w-6 accent-forest"
+            checked={!!f.bill_by_pack_size}
+            disabled={!(num(f.lb) > 0)}
+            onChange={(e) => set("bill_by_pack_size", e.target.checked)}
+          />
+          <span>
+            Bill by pack size, not box weight
+            <span className="small muted block">
+              {num(f.lb) > 0
+                ? `Packs × ${fmt(num(f.lb))} lb: 36 packs bill as ${fmt(36 * num(f.lb))} lb, whatever the box weighs. Packs are the count entered at packing, else the amount ordered. For ground lamb.`
+                : "Set how many lb one pack is first."}
+            </span>
+          </span>
+        </label>
+      )}
 
       <label className="lbl" htmlFor="ep-packed-with">
         Packed in one box with

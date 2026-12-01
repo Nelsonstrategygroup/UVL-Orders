@@ -90,6 +90,8 @@ export type CatalogProduct = Product & {
   pack_blanks?: number | null;
   /** How it's billed: per lb (the boxes' net weight), per case (one per box), per each (pieces packed). */
   price_unit: PriceUnit;
+  /** Billed by pack size, not box weight: packs (counted, else ordered) x lb_per_unit (ground lamb, 12/1/26). Missing on a copy kept before then. */
+  bill_by_pack_size?: boolean;
   /** Products with the same name here are packed in one box (Organs): one box is the order for all, one price, one invoice line. Blank: on its own. */
   packed_with: string;
   counts_toward_lambs: boolean;
