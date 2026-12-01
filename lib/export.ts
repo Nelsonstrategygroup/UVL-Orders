@@ -13,6 +13,7 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "parts", order: ["id"] },
   { table: "size_classes", order: ["id"] },
   { table: "cut_specs", order: ["id"] },
+  { table: "label_categories", order: ["id"] },
   { table: "products", order: ["id"] },
   { table: "product_part_uses", order: ["product_id", "part_id"] },
   { table: "customers", order: ["id"] },
