@@ -98,6 +98,8 @@ export default function Prices() {
   const [from, setFrom] = useState(todayISO());
   const [reason, setReason] = useState("");
   const [listFor, setListFor] = useState("");
+  // Who the price box on each row saves for: "" is everyone (the default price).
+  const [forId, setForId] = useState("");
 
   const loadErr = error ?? checksError ?? chargesError;
   if (loadErr)
@@ -143,6 +145,10 @@ export default function Prices() {
       return `${c.name} (all ${storesOf(id).length} locations)`;
     return displayName(c, customers.byId);
   };
+  // The short name on buttons and headings: "Emerson", "PCC".
+  const forName = forId
+    ? (customers.byId.get(forId)?.name ?? "this customer")
+    : "everyone";
   const missing = groups
     .flatMap((g) => g.products)
     .filter((p) => !priceFor(prices, p.id, null, today)).length;
@@ -180,6 +186,26 @@ export default function Prices() {
         </p>
         {canEdit ? (
           <div className="flex flex-wrap items-end gap-3">
+            <label className="grid min-w-[14rem] gap-1">
+              <span className="lbl m-0">Prices for</span>
+              <select
+                className="field"
+                value={forId}
+                onChange={(e) => setForId(e.target.value)}
+              >
+                <option value="">Everyone (the default price)</option>
+                {chains.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {customerName(c.id)}
+                  </option>
+                ))}
+                {billable.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {customerName(c.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label className="grid max-w-[16rem] gap-1">
               <span className="lbl m-0">New prices start on</span>
               <input
@@ -202,11 +228,18 @@ export default function Prices() {
               The reason is saved with every price you save until you change
               it. It shows in Reports &gt; Prices.
             </p>
-            <p className="small m-0 w-full">
-              <b>Save for everyone</b> changes the price everyone pays. For one
-              customer&apos;s own price (like Emerson), open <b>Past prices and
-              customer prices</b> under the product.
-            </p>
+            {forId ? (
+              <p className="note small m-0 w-full">
+                The prices you save now are for <b>{customerName(forId)}</b>{" "}
+                only, from {niceDate(from)}. Everyone else keeps their prices.
+              </p>
+            ) : (
+              <p className="small m-0 w-full">
+                The prices you save now change the price <b>everyone</b> pays.
+                For one customer&apos;s own prices (like Emerson), pick them in{" "}
+                <b>Prices for</b>.
+              </p>
+            )}
           </div>
         ) : (
           <p className="note small">
@@ -280,7 +313,11 @@ export default function Prices() {
               <tr>
                 <th>Product</th>
                 <th>Price today</th>
-                {canEdit && <th>New price for everyone from {niceDate(from)}</th>}
+                {canEdit && (
+                  <th>
+                    New price for {forName} from {niceDate(from)}
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -293,6 +330,8 @@ export default function Prices() {
                   today={today}
                   from={from}
                   reason={reason}
+                  forId={forId}
+                  forName={forName}
                   canEdit={canEdit}
                   chains={chains}
                   billable={billable}
@@ -316,6 +355,8 @@ function ProductRow({
   today,
   from,
   reason,
+  forId,
+  forName,
   canEdit,
   chains,
   billable,
@@ -331,6 +372,10 @@ function ProductRow({
   from: string;
   /** Saved with each price (optional). */
   reason: string;
+  /** Who the price box saves for: "" is everyone (the default price). */
+  forId: string;
+  /** "everyone", or the customer's short name, for the button. */
+  forName: string;
   canEdit: boolean;
   chains: Customer[];
   billable: Customer[];
@@ -371,6 +416,25 @@ function ProductRow({
         !chains.some((c) => c.id === id) && !billable.some((b) => b.id === id),
     ),
   ];
+
+  // What the picked customer pays today, and where it comes from.
+  const theirPrice = () => {
+    const chainId = customers.get(forId)?.parent_customer_id ?? null;
+    const r = priceFor(prices, p.id, forId, today, chainId);
+    if (!r) return <span className="small muted block">They pay: no price yet</span>;
+    const source =
+      r.customer_id === forId
+        ? "their own price"
+        : r.customer_id
+          ? `${customers.get(r.customer_id)?.name ?? "chain"}'s price`
+          : "the default";
+    return (
+      <span className="small muted block">
+        They pay {priceText(r.price)}
+        {unit} today ({source})
+      </span>
+    );
+  };
 
   const after = (err: string | null, ok: string) => {
     toast(err ? `Couldn't save: ${err}` : ok);
@@ -578,21 +642,22 @@ function ProductRow({
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              void save(null, text).then((ok) => ok && setText(""));
+              void save(forId || null, text).then((ok) => ok && setText(""));
             }}
           >
             <input
               className="field num w-28!"
               inputMode="decimal"
-              aria-label={`New price for ${title}, ${unit}`}
+              aria-label={`New price for ${title} for ${forName}, ${unit}`}
               placeholder={unit}
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
             <button type="submit" className="btn ghost" disabled={!text.trim()}>
-              Save for everyone
+              Save for {forName}
             </button>
           </form>
+          {forId && theirPrice()}
           <RoundWarning typed={text} />
         </td>
       )}
