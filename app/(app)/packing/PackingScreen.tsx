@@ -253,8 +253,8 @@ export default function PackingScreen() {
           data={bundle.data}
           labels={labels}
           onClose={() => setAssigning(null)}
-          onFreezer={(qty) => {
-            void sendToFreezer(enqueue, week, assigning, qty)
+          onFreezer={(count, unit) => {
+            void sendToFreezer(enqueue, week, assigning, count, unit)
               .then(() => {
                 setAssigning(null);
                 toast("Put in the freezer");

@@ -142,8 +142,8 @@ export function MoveSheet({
   labels: SheetLabel[];
   onClose: () => void;
   onSave: (to: MoveTarget) => void;
-  /** A box with no store: put it in the freezer as a leftover, with its count (11/20/26). */
-  onFreezer?: (qty: number) => void;
+  /** A box with no store: put it in the freezer as a leftover, with its count if someone counted (11/20/26, 11/30/26). */
+  onFreezer?: (count: number | null, unit: string | undefined) => void;
 }) {
   const w = b.w;
   const [freezing, setFreezing] = useState(false);
@@ -293,7 +293,7 @@ export function MoveSheet({
               Leftover? Put in freezer
             </button>
           ) : (
-            <FreezerCount product={data.packing.products.get(boxLabelProduct(w))} weight={w.weight} onPut={onFreezer} onCancel={() => setFreezing(false)} />
+            <FreezerCount product={data.packing.products.get(boxLabelProduct(w))} weight={w.weight} onPut={(c) => onFreezer(c, data.packing.products.get(boxLabelProduct(w))?.unit)} onCancel={() => setFreezing(false)} />
           )}
         </div>
       )}
@@ -301,47 +301,58 @@ export function MoveSheet({
   );
 }
 
-/** How many are in the leftover box (pounds: its weight), then put it in the freezer. */
+/**
+ * Put a leftover box in the freezer. How many are in it is optional (Lucas,
+ * 11/30/26): Skip is as easy as typing. Pounds products use the weight.
+ */
 function FreezerCount({
   product,
-  weight,
   onPut,
   onCancel,
 }: {
   product: PackProduct | undefined;
   weight: number;
-  onPut: (qty: number) => void;
+  onPut: (count: number | null) => void;
   onCancel: () => void;
 }) {
   const byWeight = product?.unit === "lb";
-  const guess = !byWeight && product?.lb_per_unit && product.lb_per_unit > 0 ? Math.max(1, Math.round(weight / product.lb_per_unit)) : 1;
-  const [count, setCount] = useState(String(guess));
-  const n = byWeight ? weight : Number(count);
+  const [count, setCount] = useState("");
+  const n = Number(count);
   const word = product?.unit === "each" ? "pieces" : product?.unit === "pack" ? "packs" : product?.unit ?? "pieces";
   return (
     <div>
       <p className="m-0 mb-2">
         <b>Put in freezer.</b> It comes off Packing and counts as this week&apos;s freezer income.
       </p>
-      {!byWeight && (
+      {byWeight ? (
+        <div className="mt-3 grid gap-2">
+          <button type="button" className="bigbtn mt-0!" onClick={() => onPut(null)}>
+            Put in freezer
+          </button>
+        </div>
+      ) : (
         <>
           <label className="lbl big mt-0!" htmlFor="fz-count">
-            How many {word} in this box?
+            How many {word} in this box? <span className="font-normal">(if you know)</span>
           </label>
           <input
             id="fz-count"
             className="field big"
             inputMode="decimal"
             value={count}
-            onFocus={(e) => e.target.select()}
             onChange={(e) => setCount(e.target.value.replace(/[^0-9.]/g, ""))}
           />
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" className="bigbtn mt-0! alt" onClick={() => onPut(null)}>
+              Skip count, put in freezer
+            </button>
+            <button type="button" className="bigbtn mt-0!" disabled={!(n > 0)} onClick={() => onPut(n)}>
+              Put in freezer
+            </button>
+          </div>
         </>
       )}
-      <div className="mt-3 grid gap-2">
-        <button type="button" className="bigbtn mt-0!" disabled={!(n > 0)} onClick={() => onPut(n)}>
-          Put in freezer
-        </button>
+      <div className="mt-2 grid gap-2">
         <button type="button" className="btn ghost" onClick={onCancel}>
           Don&apos;t put it in the freezer
         </button>
@@ -351,7 +362,7 @@ function FreezerCount({
 }
 
 /** Put a box with no store in the freezer: off Packing and into freezer inventory in one step (11/20/26). */
-export function sendToFreezer(enqueue: (a: Action) => Promise<unknown>, week: string, b: FoundBox, qty: number) {
+export function sendToFreezer(enqueue: (a: Action) => Promise<unknown>, week: string, b: FoundBox, count: number | null, unit?: string) {
   const w = b.w;
   return enqueue({
     type: "box-to-freezer",
@@ -359,7 +370,9 @@ export function sendToFreezer(enqueue: (a: Action) => Promise<unknown>, week: st
     box: {
       client_id: crypto.randomUUID(),
       product_id: boxLabelProduct(w),
-      qty,
+      // Not counted: 1 box (the weight for a product sold by the pound); the count stays blank.
+      qty: unit === "lb" ? w.weight : (count ?? 1),
+      count_in_box: unit === "lb" ? null : count,
       weight_lb: w.weight,
       gtin: w.gtin,
       serial: w.serial,

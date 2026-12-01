@@ -99,18 +99,25 @@ export default function AddScreen() {
       return false;
     }
     setAdded((a) => [client_id, ...a]);
-    if (v.qty > 0 && productById.get(v.product_id)?.unit !== "lb") setLastCount((m) => new Map(m).set(v.product_id, v.qty));
+    if (v.count_in_box && v.count_in_box > 0) setLastCount((m) => new Map(m).set(v.product_id, v.count_in_box!));
     goodScan();
     const p = productById.get(v.product_id);
-    setShown({ ok: true, title: `Added: ${p?.name ?? "box"}`, detail: [v.weight_lb ? `${v.weight_lb} lb` : "", v.lot ? `Lot ${v.lot}` : "", v.serial ? `Serial ${v.serial}` : ""].filter(Boolean).join(" · ") });
+    setShown({
+      ok: true,
+      title: `Added: ${p?.name ?? "box"}`,
+      detail: [v.weight_lb ? `${v.weight_lb} lb` : "", v.count_in_box ? `${v.count_in_box} ${countWord(p)}` : "", v.lot ? `Lot ${v.lot}` : "", v.serial ? `Serial ${v.serial}` : ""]
+        .filter(Boolean)
+        .join(" · "),
+    });
     return true;
   }
 
-  function fromLabel(r: Ready, v: { qty: number; weightLb: number | null; lot: string | null }) {
+  function fromLabel(r: Ready, v: { qty: number; count: number | null; weightLb: number | null; lot: string | null }) {
     const b = r.box;
     return save({
       product_id: r.productId,
       qty: v.qty,
+      count_in_box: v.count,
       weight_lb: v.weightLb,
       gtin: b.gtin,
       serial: b.serial,
@@ -134,7 +141,7 @@ export default function AddScreen() {
       setUnknown(null);
       const r = { ...step, raw };
       // Pounds with a weight on the label: added straight away, ready for the next box.
-      if (step.qtyIsWeight && step.box.weightLb) return void fromLabel(r, { qty: step.box.weightLb, weightLb: step.box.weightLb, lot: step.lot });
+      if (step.qtyIsWeight && step.box.weightLb) return void fromLabel(r, { qty: step.box.weightLb, count: null, weightLb: step.box.weightLb, lot: step.lot });
       setShown(null);
       return setReady(r);
     }
@@ -232,7 +239,7 @@ export default function AddScreen() {
             product={productById.get(ready.productId)}
             weightLb={ready.box.weightLb}
             lot={ready.lot}
-            qty={ready.qty}
+            lastCount={lastCount.get(ready.productId)}
             qtyIsWeight={ready.qtyIsWeight}
             serial={ready.box.serial}
             confirmed={ready.confirmed}
@@ -265,9 +272,7 @@ export default function AddScreen() {
                       {p?.name ?? b.product_id}
                       {!b.product_confirmed && <span className="small muted block">Product not confirmed</span>}
                     </td>
-                    <td className="num">
-                      {b.qty} {countWord(p)}
-                    </td>
+                    <td className="num">{p?.unit === "lb" ? "" : b.count_in_box != null ? `${b.count_in_box} ${countWord(p)}` : <span className="small muted">Not counted</span>}</td>
                     <td className="num">{b.weight_lb ? `${b.weight_lb} lb` : ""}</td>
                     <td className="small muted">{isLocalBox(b) ? "Waiting to upload" : "Saved"}</td>
                     <td>
@@ -310,7 +315,7 @@ function TypeIn({
   onSave: (v: Omit<FreezerAdd, "client_id" | "reason" | "note" | "added_on" | "week_id" | "counts_as_income" | "at">) => Promise<boolean>;
 }) {
   const [pid, setPid] = useState("");
-  const [qty, setQty] = useState("1");
+  const [qty, setQty] = useState("");
   const [weight, setWeight] = useState("");
   const [packDate, setPackDate] = useState("");
   const [lot, setLot] = useState("");
@@ -323,14 +328,17 @@ function TypeIn({
       onSubmit={async (e) => {
         e.preventDefault();
         const w = num(weight) > 0 ? num(weight) : null;
-        const q = byWeight ? (w ?? num(qty)) : num(qty);
+        // A count is optional (Lucas, 11/30/26): a box not counted goes in as 1 box.
+        const count = !byWeight && num(qty) > 0 ? num(qty) : null;
+        const q = byWeight ? (w ?? 0) : (count ?? 1);
         if (!pid) return setError("Choose a product.");
-        if (!(q > 0)) return setError(`Enter how many ${countWord(p)}.`);
+        if (!(q > 0)) return setError("Enter the weight.");
         if (lot.trim() && !LOT_PATTERN.test(lot.trim())) return setError("A lot is 6 digits.");
         setError(null);
         const ok = await onSave({
           product_id: pid,
           qty: q,
+          count_in_box: count,
           weight_lb: w,
           gtin: null,
           serial: null,
@@ -345,6 +353,7 @@ function TypeIn({
         if (ok) {
           setWeight("");
           setLot("");
+          setQty("");
         }
       }}
     >
@@ -355,7 +364,7 @@ function TypeIn({
       {!byWeight && (
         <>
           <label className="lbl" htmlFor="ti-qty">
-            How many {countWord(p) || "pieces"}
+            How many {countWord(p) || "pieces"} in the box? <span className="font-normal">(leave blank if not counted)</span>
           </label>
           <Stepper id="ti-qty" value={qty} onChange={setQty} />
         </>

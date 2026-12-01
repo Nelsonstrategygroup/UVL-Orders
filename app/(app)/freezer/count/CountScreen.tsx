@@ -19,12 +19,14 @@ import { useOutbox } from "@/components/offline/OutboxProvider";
 import FreezerScanner, { type ScanMode } from "@/components/freezer/FreezerScanner";
 import { BoxCard, countWord, freezerProducts, ProductSelect, Stepper, UnknownLabel } from "@/components/freezer/FreezerBits";
 import { useFreezerBundle } from "@/components/freezer/useFreezerBundle";
+import { SplitSheet } from "@/components/freezer/BoxEdits";
 import { useToast } from "@/components/Toast";
 import { countResults, itemsToAdd, REMOVE_REASONS, reviewCount, type CountReview, type InBox } from "@/lib/calc/freezer";
 import { decideFreezerScan, freezerKey, type FreezerScanStep } from "@/lib/calc/freezerScan";
+import { isBulkLine } from "@/lib/calc/freezerView";
 import { num } from "@/lib/calc/num";
 import { ago, niceDate, todayISO } from "@/lib/dates";
-import { applyCount, countCheckin, deviceId, discardCount, type FreezerBundle, type FreezerProduct } from "@/lib/db/freezer";
+import { applyCount, countCheckin, deviceId, discardCount, splitFreezerBox, type FreezerBundle, type FreezerProduct } from "@/lib/db/freezer";
 import type { CountItemUpload } from "@/lib/offline/outbox";
 import { lotKey } from "@/lib/scan/flow";
 import { badScan, goodScan } from "@/lib/scan/feedback";
@@ -64,7 +66,7 @@ export default function CountScreen() {
       ) : !data.count ? (
         <StartCount data={data} />
       ) : reviewing ? (
-        <Review data={data} fromPhone={bundle.fromPhone} onBack={() => setReviewing(false)} onDone={() => { setReviewing(false); bundle.refresh(); }} />
+        <Review data={data} fromPhone={bundle.fromPhone} onBack={() => setReviewing(false)} onChanged={bundle.refresh} onDone={() => { setReviewing(false); bundle.refresh(); }} />
       ) : (
         <Counting data={data} onReview={() => setReviewing(true)} />
       )}
@@ -167,6 +169,8 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
   const [offer, setOffer] = useState<{ id: string; name: string } | null>(null);
   const [byHand, setByHand] = useState(false);
   const [lastCount, setLastCount] = useState<Map<string, number>>(new Map());
+  // A box the app has, with no count yet: how many are in it? (Lucas, 11/30/26; optional.)
+  const [askCount, setAskCount] = useState<{ id: string; name: string; product: FreezerProduct } | null>(null);
 
   const productById = useMemo(() => new Map(data.products.map((p) => [p.id, p])), [data.products]);
   const products = freezerProducts(data.products);
@@ -203,7 +207,7 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
       setShown({ ok: false, title: "Couldn't save on this phone.", detail: "Try again." });
       return null;
     }
-    if (v.product_id && productById.get(v.product_id)?.unit !== "lb" && v.kind === "scan") setLastCount((m) => new Map(m).set(v.product_id!, v.qty));
+    if (v.product_id && v.count_in_box && v.count_in_box > 0) setLastCount((m) => new Map(m).set(v.product_id!, v.count_in_box!));
     goodScan();
     setShown(words);
     return id;
@@ -213,11 +217,13 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
     return { gtin: b.gtin, serial: b.serial, serial_date: b.serialDate, case_no: b.caseNo, pack_date: b.packDate, raw_scan: raw };
   }
 
-  async function addReady(r: Ready, v: { qty: number; weightLb: number | null; lot: string | null }) {
+  async function addReady(r: Ready, v: { qty: number; count: number | null; weightLb: number | null; lot: string | null }) {
     const p = productById.get(r.productId);
     const id = await saveItem(
-      { kind: "scan", product_id: r.productId, qty: v.qty, weight_lb: v.weightLb, lot: v.lot, product_confirmed: r.confirmed, ...fromBox(r.box, r.raw) },
-      r.found ? null : { ok: true, title: `Counted: ${p?.name ?? "box"}`, detail: [v.weightLb ? `${v.weightLb} lb` : "", `${v.qty} ${countWord(p)}`].filter(Boolean).join(" · ") },
+      { kind: "scan", product_id: r.productId, qty: v.qty, count_in_box: v.count, weight_lb: v.weightLb, lot: v.lot, product_confirmed: r.confirmed, ...fromBox(r.box, r.raw) },
+      r.found
+        ? null
+        : { ok: true, title: `Counted: ${p?.name ?? "box"}`, detail: [v.weightLb ? `${v.weightLb} lb` : "", v.count ? `${v.count} ${countWord(p)}` : ""].filter(Boolean).join(" · ") },
     );
     // A box the app doesn't have: offer to add it (an option, not an alert).
     if (id && r.found) setOffer({ id, name: p?.name ?? "This box" });
@@ -225,6 +231,8 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
 
   function handle(raw: string, answers: { productId?: string; confirmed?: boolean } = {}) {
     setOffer(null);
+    // The next scan skips the count question for the last box.
+    setAskCount(null);
     const step = decideFreezerScan(raw, ctx(), answers);
     // A freezer count: a box the app has is a match, counted as it is.
     if (count.kind === "reconcile" && (step.kind === "ready" || step.kind === "unknown-gtin")) {
@@ -239,8 +247,17 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
         }
         void saveItem(
           { kind: "scan", product_id: b.product_id, qty: b.qty_left, weight_lb: b.weight_lb, lot: b.lot, product_confirmed: b.product_confirmed, ...fromBox(step.box, raw) },
-          { ok: true, title: `In the app: ${p?.name ?? "box"}`, detail: [b.weight_lb ? `${b.weight_lb} lb` : "", `${b.qty_left} ${countWord(p)}`].filter(Boolean).join(" · ") },
-        );
+          {
+            ok: true,
+            title: `In the app: ${p?.name ?? "box"}`,
+            detail: [b.weight_lb ? `${b.weight_lb} lb` : "", b.count_in_box != null ? `${b.count_in_box} ${countWord(p)}` : p?.unit === "lb" ? "" : "count not recorded"]
+              .filter(Boolean)
+              .join(" · "),
+          },
+        ).then((id) => {
+          // Not counted yet: ask how many are in it (optional; the next scan skips it).
+          if (id && p && p.unit !== "lb" && b.count_in_box == null) setAskCount({ id, name: p.name, product: p });
+        });
         return;
       }
     }
@@ -251,7 +268,7 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
         return setShown({ ok: false, title: `${productById.get(step.productId)?.name ?? "This product"} isn't part of this count.`, detail: "It wasn't counted." });
       }
       const r: Ready = { ...step, raw, found: count.kind === "reconcile" };
-      if (step.qtyIsWeight && step.box.weightLb) return void addReady(r, { qty: step.box.weightLb, weightLb: step.box.weightLb, lot: step.lot });
+      if (step.qtyIsWeight && step.box.weightLb) return void addReady(r, { qty: step.box.weightLb, count: null, weightLb: step.box.weightLb, lot: step.lot });
       setShown(null);
       return setReady(r);
     }
@@ -306,6 +323,22 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
             {shown.detail}
           </div>
         )}
+        {askCount && (
+          <AskCount
+            key={askCount.id}
+            name={askCount.name}
+            product={askCount.product}
+            last={lastCount.get(askCount.product.id)}
+            onSkip={() => setAskCount(null)}
+            onSave={(n) => {
+              const a = askCount;
+              setAskCount(null);
+              setLastCount((m) => new Map(m).set(a.product.id, n));
+              void enqueue({ type: "count-item-set", id: a.id, count_id: count.id, patch: { count_in_box: n } });
+              setShown({ ok: true, title: `${a.name}: ${n} ${countWord(a.product)}`, detail: "Saved when the count is applied." });
+            }}
+          />
+        )}
         {offer && (
           <div className="scanq" role="group" aria-label="A box the app doesn't have">
             <b className="block text-lg">{offer.name} isn&apos;t in the app.</b>
@@ -356,7 +389,7 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
             product={productById.get(ready.productId)}
             weightLb={ready.box.weightLb}
             lot={ready.lot}
-            qty={ready.qty}
+            lastCount={lastCount.get(ready.productId)}
             qtyIsWeight={ready.qtyIsWeight}
             serial={ready.box.serial}
             confirmed={ready.confirmed}
@@ -379,7 +412,23 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
             onClose={() => setByHand(false)}
             onSave={(pid, qty, weight) =>
               void saveItem(
-                { kind: "manual", product_id: pid, qty, weight_lb: weight, lot: null, product_confirmed: true, gtin: null, serial: null, serial_date: null, case_no: null, pack_date: null, raw_scan: null, decision: null },
+                {
+                  kind: "manual",
+                  product_id: pid,
+                  qty,
+                  // Counted by hand: that's its count.
+                  count_in_box: productById.get(pid)?.unit === "lb" ? null : qty,
+                  weight_lb: weight,
+                  lot: null,
+                  product_confirmed: true,
+                  gtin: null,
+                  serial: null,
+                  serial_date: null,
+                  case_no: null,
+                  pack_date: null,
+                  raw_scan: null,
+                  decision: null,
+                },
                 { ok: true, title: `Counted by hand: ${productById.get(pid)?.name ?? ""}`, detail: `${qty} ${countWord(productById.get(pid))}` },
               )
             }
@@ -415,9 +464,7 @@ function Counting({ data, onReview }: { data: Data; onReview: () => void }) {
                         {i.decision === "skip" && count.kind === "stock_in" ? " · Skipped" : ""}
                       </span>
                     </td>
-                    <td className="num">
-                      {i.qty} {countWord(p)}
-                    </td>
+                    <td className="num">{p?.unit === "lb" ? "" : i.count_in_box != null ? `${i.count_in_box} ${countWord(p)}` : <span className="small muted">Not counted</span>}</td>
                     <td className="num">{i.weight_lb ? `${i.weight_lb} lb` : ""}</td>
                     <td>
                       <button
@@ -475,6 +522,52 @@ function PhoneList({ data, device }: { data: Data; device: string }) {
   );
 }
 
+/** How many are in a box the app already had (optional: Skip is as easy, and the next scan skips it). */
+function AskCount({
+  name,
+  product,
+  last,
+  onSave,
+  onSkip,
+}: {
+  name: string;
+  product: FreezerProduct;
+  last: number | undefined;
+  onSave: (n: number) => void;
+  onSkip: () => void;
+}) {
+  const [count, setCount] = useState("");
+  const n = num(count);
+  return (
+    <form
+      className="scanq"
+      aria-label="How many in this box"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (n > 0) onSave(n);
+      }}
+    >
+      <label className="lbl mt-0!" htmlFor="ask-count">
+        {name}: how many {countWord(product)} in this box? <span className="font-normal">(if you know)</span>
+      </label>
+      <Stepper id="ask-count" value={count} onChange={setCount} />
+      {last && !count ? (
+        <button type="button" className="btn ghost mt-2" onClick={() => setCount(String(last))}>
+          Same as last box: {last}
+        </button>
+      ) : null}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button type="button" className="btn ghost min-h-[52px]" onClick={onSkip}>
+          Skip
+        </button>
+        <button type="submit" className="btn min-h-[52px]" disabled={!(n > 0)}>
+          Save count
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function ByHand({ products, onClose, onSave }: { products: FreezerProduct[]; onClose: () => void; onSave: (pid: string, qty: number, weight: number | null) => void }) {
   const [pid, setPid] = useState("");
   const [qty, setQty] = useState("1");
@@ -526,7 +619,7 @@ function ByHand({ products, onClose, onSave }: { products: FreezerProduct[]; onC
 // Review and apply
 // ---------------------------------------------------------------------------
 
-function Review({ data, fromPhone, onBack, onDone }: { data: Data; fromPhone: boolean; onBack: () => void; onDone: () => void }) {
+function Review({ data, fromPhone, onBack, onChanged, onDone }: { data: Data; fromPhone: boolean; onBack: () => void; onChanged: () => void; onDone: () => void }) {
   const me = useMe();
   const isAdmin = me.role === "admin";
   const { enqueue, online } = useOutbox();
@@ -543,6 +636,9 @@ function Review({ data, fromPhone, onBack, onDone }: { data: Data; fromPhone: bo
   const otherBad = [...removals.values()].some((r) => r.reason === "other" && !r.note.trim());
   const canApply = online && !fromPhone && mine === 0 && !otherBad && review.noProduct.length === 0 && (othersWaiting === 0 || isAdmin);
   const setDecision = (id: string, decision: "add" | "skip" | null) => void enqueue({ type: "count-item-set", id, count_id: count.id, patch: { decision } });
+  // A bulk line can be split into boxes from here (admin, Lucas 11/30/26).
+  const boxById = new Map(data.boxes.map((b) => [b.id, b]));
+  const [splitting, setSplitting] = useState<FreezerBundle["boxes"][number] | null>(null);
 
   async function apply() {
     const list = [...removals].map(([box_id, r]) => ({ box_id, reason: r.reason, note: r.note.trim() }));
@@ -648,13 +744,27 @@ function Review({ data, fromPhone, onBack, onDone }: { data: Data; fromPhone: bo
                 <ul className="m-0 grid gap-2 p-0">
                   {p.notCounted.map((b) => {
                     const r = removals.get(b.id);
+                    const full = boxById.get(b.id);
+                    const bulk = !!full && isBulkLine(full);
                     return (
                       <li key={b.id} className="grid gap-1">
                         <span>
-                          {b.qty_left} {countWord(prod)}
+                          {full?.count_in_box != null ? `${full.count_in_box} ${countWord(prod)}` : prod?.unit === "lb" ? "" : "Count not recorded"}
                           {b.weight_lb ? ` · ${b.weight_lb} lb` : ""}
-                          {b.serial ? ` · Serial ${b.serial}` : ""} · Added {niceDate(b.added_on)}
+                          {b.serial ? ` · Serial ${b.serial}` : " · No label"} · Added {niceDate(b.added_on)}
                         </span>
+                        {bulk && (
+                          <span className="small">
+                            One typed-in line for several boxes, so a scan can&apos;t match it.{" "}
+                            {isAdmin && online && !fromPhone ? (
+                              <button type="button" className="btn ghost mt-1" onClick={() => setSplitting(full!)}>
+                                Split into boxes
+                              </button>
+                            ) : (
+                              "An admin can split it into single boxes."
+                            )}
+                          </span>
+                        )}
                         <select
                           className="field"
                           aria-label="What to do with it"
@@ -692,6 +802,22 @@ function Review({ data, fromPhone, onBack, onDone }: { data: Data; fromPhone: bo
           </section>
         );
       })}
+      {splitting && (
+        <SplitSheet
+          box={splitting}
+          name={name(splitting.product_id)}
+          unit={productById.get(splitting.product_id)?.unit ?? "each"}
+          onClose={() => setSplitting(null)}
+          onSave={async (pieces, reason) => {
+            const err = await splitFreezerBox(getDb(), splitting.id, pieces, reason);
+            if (err) return err;
+            setSplitting(null);
+            toast("Split into boxes");
+            onChanged();
+            return null;
+          }}
+        />
+      )}
       {review.outOfScope.length > 0 && <p className="small muted mt-2">{review.outOfScope.length} scans were of products this count doesn&apos;t cover. They&apos;re left out.</p>}
 
       <div className="mt-4 grid gap-2">

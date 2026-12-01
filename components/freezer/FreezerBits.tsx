@@ -107,12 +107,16 @@ export function UnknownLabel({
   );
 }
 
-/** The count (and lot, and weight if the label has none) for one scanned box. */
+/**
+ * One scanned box: how many are in it (optional, Lucas 11/30/26: Skip is as
+ * easy as typing), and the lot and weight if the label has none. A box that
+ * isn't counted goes in as 1 box; its count stays "not recorded".
+ */
 export function BoxCard({
   product,
   weightLb,
   lot,
-  qty,
+  lastCount,
   qtyIsWeight,
   serial,
   confirmed,
@@ -123,27 +127,34 @@ export function BoxCard({
   product: FreezerProduct | undefined;
   weightLb: number | null;
   lot: string | null;
-  qty: number;
+  /** The count typed for the last box of this product, offered as one tap. */
+  lastCount?: number;
   qtyIsWeight: boolean;
   serial: string | null;
   confirmed: boolean;
   addLabel: string;
-  onAdd: (v: { qty: number; weightLb: number | null; lot: string | null }) => void;
+  onAdd: (v: { qty: number; count: number | null; weightLb: number | null; lot: string | null }) => void;
   onCancel: () => void;
 }) {
-  const [count, setCount] = useState(String(qty || ""));
+  const [count, setCount] = useState("");
   const [weight, setWeight] = useState(weightLb ? String(weightLb) : "");
   const [lotText, setLotText] = useState(lot ?? "");
   const w = num(weight) > 0 ? num(weight) : null;
-  const q = qtyIsWeight ? (w ?? 0) : num(count);
+  const c = num(count) > 0 ? num(count) : null;
   const lotOk = !lotText.trim() || LOT_PATTERN.test(lotText.trim());
+  const weightOk = !qtyIsWeight || (w ?? 0) > 0;
+  const add = (withCount: boolean) => {
+    if (!lotOk || !weightOk) return;
+    const n = withCount ? c : null;
+    onAdd({ qty: qtyIsWeight ? w! : (n ?? 1), count: qtyIsWeight ? null : n, weightLb: w, lot: lotText.trim() || null });
+  };
   return (
     <form
       className="scanq"
       aria-label="This box"
       onSubmit={(e) => {
         e.preventDefault();
-        if (q > 0 && lotOk) onAdd({ qty: q, weightLb: w, lot: lotText.trim() || null });
+        add(!!c);
       }}
     >
       <b className="block text-lg">{product?.name ?? "Product"}</b>
@@ -152,14 +163,6 @@ export function BoxCard({
         {serial ? ` · Serial ${serial}` : ""}
         {!confirmed && " · Product not confirmed yet"}
       </p>
-      {!qtyIsWeight && (
-        <>
-          <label className="lbl" htmlFor="box-count">
-            How many {countWord(product)} in this box?
-          </label>
-          <Stepper id="box-count" value={count} onChange={setCount} />
-        </>
-      )}
       {!weightLb && (
         <>
           <label className="lbl" htmlFor="box-weight">
@@ -185,12 +188,38 @@ export function BoxCard({
           {!lotOk && <p className="note bad mt-1">A lot is 6 digits.</p>}
         </>
       )}
-      <div className="mt-3 flex flex-wrap justify-end gap-2">
+      {!qtyIsWeight && (
+        <>
+          <label className="lbl" htmlFor="box-count">
+            How many {countWord(product)} in this box? <span className="font-normal">(if you know)</span>
+          </label>
+          <Stepper id="box-count" value={count} onChange={setCount} />
+          {lastCount && lastCount > 0 && !count && (
+            <button type="button" className="btn ghost mt-2" onClick={() => setCount(String(lastCount))}>
+              Same as last box: {lastCount}
+            </button>
+          )}
+        </>
+      )}
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {!qtyIsWeight ? (
+          <>
+            <button type="button" className="btn ghost min-h-[52px]" disabled={!lotOk || !weightOk} onClick={() => add(false)}>
+              Skip count, {addLabel.toLowerCase()}
+            </button>
+            <button type="submit" className="btn min-h-[52px]" disabled={!c || !lotOk || !weightOk}>
+              {addLabel}
+            </button>
+          </>
+        ) : (
+          <button type="submit" className="btn col-span-2 min-h-[52px]" disabled={!lotOk || !weightOk}>
+            {addLabel}
+          </button>
+        )}
+      </div>
+      <div className="mt-2 flex justify-end">
         <button type="button" className="btn ghost" onClick={onCancel}>
           Don&apos;t add
-        </button>
-        <button type="submit" className="btn" disabled={!(q > 0) || !lotOk}>
-          {addLabel}
         </button>
       </div>
     </form>

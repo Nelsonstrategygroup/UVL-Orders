@@ -761,9 +761,9 @@ export default function ScanScreen() {
           onSave={(to) => void moveBox(moving.box, to)}
           onFreezer={
             canPack
-              ? (qty) => {
+              ? (count, unit) => {
                   const b = moving.box;
-                  void sendToFreezer(enqueue, week, b, qty)
+                  void sendToFreezer(enqueue, week, b, count, unit)
                     .then(() => {
                       setMoving(null);
                       setDup(null);
