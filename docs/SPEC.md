@@ -504,7 +504,7 @@ On This week (change request 10/21/26), the carcass balance shows front and hind
 - Kathy prints a customer label for every box before packing day. Each label has two lines: the customer (with the location and store number for chain stores, e.g. "PCC #02 Kirkland"), then the count and the product's label name, e.g. "10 Single Pack Rack (Cap ON)".
 - `products.label_name`: what is printed on the label. Defaults to the product name; Kathy edits it in Setup.
 - A "Box Label Report" page for the selected week, linked from This week (`/packing/labels`).
-- One table per product that has orders that week, in the order form's product groups. Products with no orders are left out.
+- One table per product that has orders that week, in box label category order (12.7; before 12/2/26, the order form's product groups). Products with no orders are left out.
 - One row per box (one row = one label): label line 1 (customer and location), label line 2 (count and label name, in the product's unit; pounds shown as "45 lb"), box type, "1 of 2" when a customer gets more than one box of that product, and a checkbox.
 - Within each product, customers sort by pallet group, then name.
 - Header: week, invoice number if set, printed date and time, total labels.
@@ -533,6 +533,17 @@ Kathy prints box labels on Avery 5963 sheets: 4" x 2", ten per US Letter sheet, 
 - **Rule**: labels are never edited directly. Corrections go through the order, so the report, the labels, and the packing record agree.
 - **Printer settings**: My account has a printer offset (X and Y, inches, default 0) added to every label, kept on that device. "Alignment test" prints dashed outlines of all ten positions on plain paper.
 - **Numbers need signal**: the report works from the phone's copy offline, but numbering and printing labels need a connection.
+
+### 12.7 Box label sheets by category (Kathy, 11/29/26; Lucas, 11/30/26)
+
+Kathy files the printed labels by category in hanging folders, and the sheets go on clipboards at Mohawk Monday morning. Continuous printing put two categories on one sheet, so she cut sheets apart.
+
+- **Categories** (`label_categories`: name, print order `sort`, one `is_default`): Legs, Shoulders, Loins, Shanks, Trim, Misc. Only for the label sheets; `products.group_name` (order form, P&L, the lamb count) is unchanged.
+- **Each product's category and place**: `products.label_category_id`, `products.label_sort`. A product with no category prints in the default (Misc). Kathy's order: Legs: BI, BNLS, then AO (the H-out legs). Shoulders: BNLS, BI. Loins: Whole Loin, BNLS Loins, Short Loin, the chops, then the racks (Lucas: chops go with Loins). Shanks: Front, Hind, Labeled Hind, Mixed. Trim: Le Trim, Trim 5, 6, 10 lb. Misc: ground lamb, stew meat, whole lambs, Heart/Liver/Kidney, then the rest. Boneless Sirloin, Tenderloin and Organ Grind wait in Misc for Kathy.
+- **Order everywhere**: the label list (report, label numbers, packing sheet) goes category by category, then each product's place, then customers in the shared customer order. New weeks' label numbers therefore run in sheet order.
+- **Print all** offers "Start each category on a new sheet" (default) or "Print continuously". By category: each category starts at position 1 of a new sheet; the rest of its last sheet is left blank (nothing printed); categories with no labels are skipped; "Legs · page 1 of 2" prints small in the 0.5" top margin, off the labels. Start at label doesn't apply.
+- **Reprints print continuously** from Start at label (Lucas, 11/30/26): Print selected, Select changed, and **Print one category**.
+- **Setup > Box label sheets** (admins only; a database trigger stops anyone else moving a product): drag the handle (mouse or finger) to reorder categories or move products within or between them; arrows and "Move to" do the same. Rename, add, delete (its products go to the default). Heart, Liver, Kidney move together (one label). Undo on moves.
 
 ## 13. Le Trim plan (change request 10/25/26)
 
