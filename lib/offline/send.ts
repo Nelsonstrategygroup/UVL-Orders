@@ -202,12 +202,21 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
       const r = await withTimeout(
         db
           .rpc("put_box_in_freezer", {
-            p: { weight_id: a.weight_id ?? null, weight_client_id: a.weight_client_id ?? null, client_id: a.box.client_id, qty: a.box.qty, note: a.box.note },
+            p: { weight_id: a.weight_id ?? null, weight_client_id: a.weight_client_id ?? null, client_id: a.box.client_id, qty: a.box.qty, count_in_box: a.box.count_in_box ?? null, note: a.box.note },
           })
           .setHeader(SOURCE_HEADER, src),
       );
       // Gone from Packing, or put on a store since (another phone): nothing to move.
       if (r.error?.code === "P0002" || r.error?.code === "55000") return { kind: "done", note: `Not put in the freezer: ${r.error.message}` };
+      return classify(r.error, r.status);
+    }
+    case "freezer-label": {
+      const { type: _t, ...p } = a;
+      void _t;
+      const r = await withTimeout(db.rpc("label_freezer_box", { p }).setHeader(SOURCE_HEADER, src));
+      // Gone, taken out or labelled since (another phone): the box is saved as usual.
+      if (r.error && ["P0002", "55000", "23505"].includes(r.error.code ?? ""))
+        return { kind: "done", note: `A freezer box wasn't matched: ${r.error.message}` };
       return classify(r.error, r.status);
     }
     case "freezer-remove": {

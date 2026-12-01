@@ -1,53 +1,59 @@
 "use client";
 
-// The lower part of the Freezer screen (11/20/26): boxes in the freezer, labels
-// an admin still has to confirm, the freezer value (admins), and past counts.
+// The lower part of the Freezer screen (11/20/26): the freezer value
+// (admins), labels an admin still has to confirm, every box in the freezer
+// with its value and freezer income (admins), and past counts. The Freezer
+// screen loads the data (its table is built from the same boxes).
 
 import Link from "next/link";
-import { useCallback, useState } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { useState } from "react";
 import { getDb, useStaffData } from "@/components/data/StaffData";
-import { useLive } from "@/components/data/useLive";
 import Sheet from "@/components/Sheet";
 import { useToast } from "@/components/Toast";
-import { freezerBalance, REMOVE_REASONS } from "@/lib/calc/freezer";
+import { freezerBalance, NO_PRICE, REMOVE_REASONS } from "@/lib/calc/freezer";
+import { byOldest, countWord, HOW_WORD } from "@/lib/calc/freezerView";
+import { fmt } from "@/lib/calc/num";
 import { centsText } from "@/lib/calc/prices";
 import { cents } from "@/lib/calc/pnl";
 import { niceDate } from "@/lib/dates";
-import {
-  confirmFreezerBox,
-  loadFreezerScreen,
-  removeFreezerBox,
-  setFreezerIncome,
-  takeFromFreezer,
-  type FreezerScreenData,
-} from "@/lib/db/freezer";
+import { confirmFreezerBox, setFreezerIncome, type FreezerScreenData } from "@/lib/db/freezer";
 
 type Box = FreezerScreenData["boxes"][number];
 
-const REASON_WORD: Record<string, string> = {
-  added_manually: "Added manually",
-  found: "Found in freezer",
-  put_away: "Put away outside packing",
-  leftover: "Leftover from packing",
-  stock_in: "Stock-in count",
-  other: "Other",
-};
-
-export function FreezerExtras({ canChange, isAdmin, nameOf }: { canChange: boolean; isAdmin: boolean; nameOf: (id: string) => string }) {
+export function FreezerExtras({
+  data,
+  refresh,
+  isAdmin,
+  nameOf,
+  unitOf,
+  onCount,
+  onTake,
+  onSplit,
+}: {
+  data: FreezerScreenData;
+  refresh: () => void;
+  isAdmin: boolean;
+  nameOf: (id: string) => string;
+  unitOf: (id: string) => string;
+  onCount?: (b: Box) => void;
+  onTake?: (b: Box) => void;
+  onSplit?: (b: Box) => void;
+}) {
   const db = getDb();
   const toast = useToast();
-  const load = useCallback((d: SupabaseClient) => loadFreezerScreen(d, isAdmin), [isAdmin]);
-  const { data, error, refresh } = useLive(`freezer-extras:${isAdmin}`, load, ["freezer_boxes", "freezer_takes", "freezer_counts"]);
-  const [taking, setTaking] = useState<Box | null>(null);
-
-  if (error) return <p className="note bad mt-4">Couldn&apos;t load the freezer boxes: {error}</p>;
-  if (!data) return null;
+  const { catalog } = useStaffData();
 
   const inNow = data.boxes.filter((b) => b.qty_left > 0);
   const toConfirm = inNow.filter((b) => !b.product_confirmed);
   const balance = freezerBalance(inNow.map((b) => ({ ...b, price: b.price ?? null, price_unit: b.price_unit ?? null, percent: b.percent ?? null, value: b.value ?? null, note: b.value_note })));
   const percent = data.rates.length ? data.rates[data.rates.length - 1] : null;
+  // Products in the freezer with no default price: left out of the value (Tongue, 11/30/26).
+  const noPrice = [...new Set(inNow.filter((b) => b.value == null && b.value_note === NO_PRICE).map((b) => b.product_id))].map(nameOf).sort();
+  // By product, then oldest first (Lucas, 11/30/26).
+  const sortOf = (id: string) => catalog?.productById.get(id)?.sort ?? 0;
+  const listed = [...inNow].sort(
+    (a, b) => sortOf(a.product_id) - sortOf(b.product_id) || nameOf(a.product_id).localeCompare(nameOf(b.product_id)) || byOldest(a, b),
+  );
 
   async function run(p: Promise<string | null>, ok: string) {
     const err = await p;
@@ -68,6 +74,11 @@ export function FreezerExtras({ canChange, isAdmin, nameOf }: { canChange: boole
             {balance.noValue > 0 && ` ${balance.noValue} ${balance.noValue === 1 ? "box has" : "boxes have"} no freezer value: no default price or no weight.`}
             {" "}Only admins see this.
           </p>
+          {noPrice.length > 0 && (
+            <p className="small mt-2 mb-0">
+              No default price, so left out of the value: <b>{noPrice.join(", ")}</b>. Prices are set in <Link href="/setup/lamb-cost">P&amp;L Setup</Link>.
+            </p>
+          )}
         </section>
       )}
 
@@ -85,67 +96,87 @@ export function FreezerExtras({ canChange, isAdmin, nameOf }: { canChange: boole
         </section>
       )}
 
-      <section className="panel mt-4">
-        <h3>Boxes in the freezer ({inNow.length})</h3>
-        {inNow.length ? (
-          <div className="overflow-x-auto">
-            <table className="simple">
-              <thead>
-                <tr>
-                  <th>Product</th>
-                  <th className="num">Left</th>
-                  <th className="num">Lb</th>
-                  <th>Lot</th>
-                  <th>Added</th>
-                  {isAdmin && <th className="num">Value</th>}
-                  {isAdmin && <th>Freezer income</th>}
-                  {canChange && <th />}
-                </tr>
-              </thead>
-              <tbody>
-                {inNow.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      {nameOf(b.product_id)}
-                      {b.serial && <span className="small muted block">Serial {b.serial}</span>}
-                    </td>
-                    <td className="num">{b.qty_left}</td>
-                    <td className="num">{b.weight_lb ?? ""}</td>
-                    <td>{b.lot ?? ""}</td>
-                    <td className="small">
-                      {niceDate(b.added_on)}
-                      <span className="muted block">{REASON_WORD[b.reason] ?? b.reason}</span>
-                    </td>
-                    {isAdmin && <td className="num">{b.value != null ? centsText(cents(b.value)) : <span className="small muted">{b.value_note.replace("No freezer value: ", "")}</span>}</td>}
-                    {isAdmin && (
-                      <td>
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            className="h-5 w-5"
-                            checked={b.counts_as_income}
-                            onChange={(e) => void run(setFreezerIncome(db, b.id, e.target.checked), e.target.checked ? "Counts as freezer income" : "Doesn't count as freezer income")}
-                          />
-                          <span className="small">Week of {niceDate(b.week_id)}</span>
-                        </label>
-                      </td>
-                    )}
-                    {canChange && (
-                      <td className="whitespace-nowrap">
-                        <button type="button" className="copy min-h-[44px]" onClick={() => setTaking(b)}>
-                          Take out
-                        </button>
-                      </td>
-                    )}
+      {isAdmin && (
+        <section className="panel mt-4">
+          <h3>Boxes in the freezer ({inNow.length})</h3>
+          {inNow.length ? (
+            <div className="overflow-x-auto">
+              <table className="simple">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th className="num">Lb</th>
+                    <th>Count</th>
+                    <th>Lot</th>
+                    <th>Added</th>
+                    <th className="num">Value</th>
+                    <th>Freezer income</th>
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="empty">No boxes recorded yet. Use Add to freezer or a freezer count.</div>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {listed.map((b) => {
+                    const unit = unitOf(b.product_id);
+                    return (
+                      <tr key={b.id}>
+                        <td>
+                          {nameOf(b.product_id)}
+                          {b.serial && <span className="small muted block">Serial {b.serial}</span>}
+                        </td>
+                        <td className="num">{b.weight_lb ?? ""}</td>
+                        <td className="small">
+                          {unit === "lb" ? "" : b.count_in_box != null ? `${fmt(b.count_in_box)} ${countWord(unit, b.count_in_box)}` : <span className="muted">Not recorded</span>}
+                          {b.qty_left < b.qty && (
+                            <span className="muted block">
+                              {fmt(b.qty_left)} of {fmt(b.qty)} left
+                            </span>
+                          )}
+                        </td>
+                        <td>{b.lot ?? ""}</td>
+                        <td className="small">
+                          {niceDate(b.added_on)}
+                          <span className="muted block">{HOW_WORD[b.reason] ?? b.reason}</span>
+                        </td>
+                        <td className="num">{b.value != null ? centsText(cents(b.value)) : <span className="small muted">{b.value_note.replace("No freezer value: ", "")}</span>}</td>
+                        <td>
+                          <label className="flex items-center gap-2">
+                            <input
+                              type="checkbox"
+                              className="h-5 w-5"
+                              checked={b.counts_as_income}
+                              onChange={(e) => void run(setFreezerIncome(db, b.id, e.target.checked), e.target.checked ? "Counts as freezer income" : "Doesn't count as freezer income")}
+                            />
+                            <span className="small">Week of {niceDate(b.week_id)}</span>
+                          </label>
+                        </td>
+                        <td className="whitespace-nowrap">
+                          {onCount && unit !== "lb" && (
+                            <button type="button" className="copy min-h-[44px]" onClick={() => onCount(b)}>
+                              Count
+                            </button>
+                          )}
+                          {onTake && (
+                            <button type="button" className="copy min-h-[44px]" onClick={() => onTake(b)}>
+                              Take out
+                            </button>
+                          )}
+                          {onSplit && !b.serial && b.qty_left === b.qty && !data.takes.some((t) => t.box_id === b.id) && (
+                            <button type="button" className="copy min-h-[44px]" onClick={() => onSplit(b)}>
+                              Split
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty">No boxes recorded yet. Use Add to freezer or a freezer count.</div>
+          )}
+        </section>
+      )}
 
       <section className="panel mt-4">
         <h3>Freezer counts</h3>
@@ -172,22 +203,6 @@ export function FreezerExtras({ canChange, isAdmin, nameOf }: { canChange: boole
           <div className="empty">No counts yet.</div>
         )}
       </section>
-
-      {taking && (
-        <TakeOut
-          b={taking}
-          name={nameOf(taking.product_id)}
-          onClose={() => setTaking(null)}
-          onRemoveMistake={async () => {
-            setTaking(null);
-            await run(removeFreezerBox(db, taking.id), "Box removed");
-          }}
-          onTake={async (qty, reason, note) => {
-            setTaking(null);
-            await run(takeFromFreezer(db, { box_id: taking.id, qty, reason, note }), "Taken out of the freezer");
-          }}
-        />
-      )}
     </>
   );
 }
@@ -232,7 +247,7 @@ function ConfirmSelect({ value, onChange }: { value: string; onChange: (v: strin
   );
 }
 
-function TakeOut({
+export function TakeOut({
   b,
   name,
   onClose,
@@ -250,12 +265,23 @@ function TakeOut({
   const [note, setNote] = useState("");
   const q = Number(qty);
   const ok = q > 0 && q <= b.qty_left && (reason !== "other" || note.trim() !== "");
+  // A box that wasn't counted is 1: the whole box comes out (11/30/26).
+  const whole = b.qty === 1 && b.count_in_box == null;
   return (
     <Sheet title={`Take out: ${name}`} onClose={onClose}>
-      <label className="lbl" htmlFor="to-qty">
-        How many (of {b.qty_left} left)
-      </label>
-      <input id="to-qty" className="field" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^0-9.]/g, ""))} />
+      <p className="small muted mt-0">
+        {b.weight_lb != null ? `${b.weight_lb} lb` : "Not weighed"}
+        {b.serial ? ` · Serial ${b.serial}` : ""}
+        {b.lot ? ` · Lot ${b.lot}` : ""} · In {niceDate(b.added_on)}
+      </p>
+      {!whole && (
+        <>
+          <label className="lbl" htmlFor="to-qty">
+            How many (of {b.qty_left} left)
+          </label>
+          <input id="to-qty" className="field" inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value.replace(/[^0-9.]/g, ""))} />
+        </>
+      )}
       <label className="lbl" htmlFor="to-reason">
         Why
       </label>
@@ -285,7 +311,7 @@ function TakeOut({
           Cancel
         </button>
         <button type="button" className="btn" disabled={!ok} onClick={() => void onTake(q, reason, note.trim())}>
-          Take out
+          {whole ? "Take the box out" : "Take out"}
         </button>
       </div>
     </Sheet>

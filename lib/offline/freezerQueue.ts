@@ -44,6 +44,7 @@ export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBun
         counts_as_income: x.counts_as_income,
         created_by: null,
         created_at: x.at,
+        count_in_box: x.count_in_box ?? null,
       });
       onHand[x.product_id] = (onHand[x.product_id] ?? 0) + x.qty;
     } else if (a.type === "freezer-remove") {
@@ -88,6 +89,7 @@ export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBun
           voided: false,
           scanned_at: a.item.scanned_at,
           device_id: a.item.device_id,
+          count_in_box: a.item.count_in_box ?? null,
         });
     } else if (a.type === "count-item-set") {
       waitingCount++;

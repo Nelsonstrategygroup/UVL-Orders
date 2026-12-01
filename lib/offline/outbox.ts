@@ -90,6 +90,22 @@ type ActionBody =
   | { type: "freezer-add"; box: FreezerAdd }
   /** Packing: a leftover box with no store goes in the freezer, and off Packing, in one step (put_box_in_freezer, 11/20/26). */
   | { type: "box-to-freezer"; weight_id?: string; weight_client_id?: string; box: FreezerAdd }
+  /**
+   * Scan boxes: a box typed into the freezer with no label is this scanned box
+   * (Lucas, 11/30/26). Sent just before the box, so packing it takes it out of
+   * the freezer (label_freezer_box).
+   */
+  | {
+      type: "freezer-label";
+      box_id: string;
+      gtin: string;
+      serial: string;
+      serial_date: string | null;
+      case_no: string | null;
+      pack_date: string | null;
+      lot: string | null;
+      raw_scan: string | null;
+    }
   /** Take back a box added by mistake (remove_freezer_box), by the phone's client_id. */
   | { type: "freezer-remove"; client_id: string }
   /** Start a freezer count (made on the phone, so it can start with no signal). */
@@ -101,7 +117,7 @@ type ActionBody =
       type: "count-item-set";
       id: string;
       count_id: string;
-      patch: { voided?: boolean; decision?: "add" | "skip" | null; product_id?: string; product_confirmed?: boolean; qty?: number };
+      patch: { voided?: boolean; decision?: "add" | "skip" | null; product_id?: string; product_confirmed?: boolean; qty?: number; count_in_box?: number | null };
     };
 
 /** What add_to_freezer takes (lib/db/freezer.ts). */
@@ -125,6 +141,8 @@ export type FreezerAdd = {
   /** A packing leftover: the packing week it counts toward. */
   week_id: string | null;
   counts_as_income: boolean;
+  /** How many are in it, if someone counted (11/30/26). Blank: not recorded. */
+  count_in_box?: number | null;
   /** When it was saved on the phone. */
   at: string;
 };
@@ -148,6 +166,8 @@ export type CountItemUpload = {
   product_confirmed: boolean;
   decision: "add" | "skip" | null;
   scanned_at: string;
+  /** How many were in it, if someone counted (11/30/26). */
+  count_in_box?: number | null;
 };
 
 /**
@@ -197,6 +217,8 @@ export function sourceOf(a: Action): string {
       return a.box.source === "packing" ? "leftover put in the freezer (Packing)" : a.box.source === "scan" ? "scanned in (Add to freezer)" : "typed in (Add to freezer)";
     case "freezer-remove":
       return "taken back, added by mistake (Add to freezer)";
+    case "freezer-label":
+      return "label matched to a freezer box (Scan boxes)";
     case "box-to-freezer":
       return "leftover put in the freezer (Packing)";
     case "count-start":

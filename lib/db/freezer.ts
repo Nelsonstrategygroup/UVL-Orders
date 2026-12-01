@@ -26,6 +26,7 @@ export type FreezerProduct = {
   active: boolean;
   fresh_only: boolean;
   sort: number;
+  packed_with?: string | null;
 };
 
 export type FreezerBoxRow = InBox & {
@@ -41,6 +42,8 @@ export type FreezerBoxRow = InBox & {
   client_id: string | null;
   created_by: string | null;
   created_at: string;
+  /** How many are in it, when someone counted (11/30/26). Null: not recorded. */
+  count_in_box: number | null;
 };
 
 export type FreezerCountRow = {
@@ -80,11 +83,11 @@ export type FreezerBundle = {
 };
 
 const BOX_COLS =
-  "id, client_id, product_id, qty, qty_left, weight_lb, gtin, serial, serial_date, case_no, pack_date, lot, product_confirmed, source, reason, note, added_on, week_id, counts_as_income, created_by, created_at";
+  "id, client_id, product_id, qty, qty_left, weight_lb, gtin, serial, serial_date, case_no, pack_date, lot, product_confirmed, source, reason, note, added_on, week_id, counts_as_income, created_by, created_at, count_in_box";
 const COUNT_COLS =
   "id, kind, product_ids, status, count_date, note, started_by, started_at, applied_by, applied_at, applied_anyway, results";
 const ITEM_COLS =
-  "id, kind, product_id, qty, weight_lb, gtin, serial, lot, pack_date, product_confirmed, decision, voided, scanned_at, device_id";
+  "id, kind, product_id, qty, weight_lb, gtin, serial, lot, pack_date, product_confirmed, decision, voided, scanned_at, device_id, count_in_box";
 
 const numOrNull = (v: unknown) => (v == null || v === "" ? null : Number(v));
 
@@ -94,17 +97,18 @@ function toBox(r: Record<string, unknown>): FreezerBoxRow {
     qty: Number(r.qty),
     qty_left: Number(r.qty_left),
     weight_lb: numOrNull(r.weight_lb),
+    count_in_box: numOrNull(r.count_in_box),
   };
 }
 
 export function toItem(r: Record<string, unknown>): CountItem {
-  return { ...(r as unknown as CountItem), qty: Number(r.qty), weight_lb: numOrNull(r.weight_lb) };
+  return { ...(r as unknown as CountItem), qty: Number(r.qty), weight_lb: numOrNull(r.weight_lb), count_in_box: numOrNull(r.count_in_box) };
 }
 
 export async function loadFreezerBundle(db: SupabaseClient): Promise<FreezerBundle> {
   const since = new Date(Date.now() - HELD_DAYS * 86400000).toISOString();
   const [products, gtins, lots, boxes, log, held, counts, people] = await Promise.all([
-    all<FreezerProduct>((a, b) => db.from("products").select("id, name, unit, lb_per_unit, active, fresh_only, sort").order("sort").range(a, b)),
+    all<FreezerProduct>((a, b) => db.from("products").select("id, name, unit, lb_per_unit, active, fresh_only, sort, packed_with").order("sort").range(a, b)),
     all<{ gtin: string; product_id: string }>((a, b) => db.from("gtin_products").select("gtin, product_id").range(a, b)),
     all<{ gtin: string; pack_date: string; lot: string }>((a, b) => db.from("lots").select("gtin, pack_date, lot").range(a, b)),
     all<Record<string, unknown>>((a, b) => db.from("freezer_boxes").select(BOX_COLS).gt("qty_left", 0).order("added_on").range(a, b)),
@@ -160,7 +164,7 @@ export async function loadFreezerBundle(db: SupabaseClient): Promise<FreezerBund
 
 export type FreezerScreenData = {
   boxes: (FreezerBoxRow & Partial<Pick<ValuedBox, "price" | "price_unit" | "percent" | "value">> & { value_note: string })[];
-  takes: (ValuedTake & { note: string; count_id: string | null; created_at: string })[];
+  takes: (ValuedTake & { note: string; count_id: string | null; created_at: string; packing_weight_id: string | null })[];
   counts: FreezerCountRow[];
   /** Admins (and the P&L) only: the freezer value percent from dates on. */
   rates: { id: string; effective_from: string; percent: number; note: string }[];
@@ -169,8 +173,8 @@ export type FreezerScreenData = {
 export async function loadFreezerScreen(db: SupabaseClient, withValues: boolean): Promise<FreezerScreenData> {
   const [boxes, takes, counts, values, rates] = await Promise.all([
     all<Record<string, unknown>>((a, b) => db.from("freezer_boxes").select(BOX_COLS).order("added_on", { ascending: false }).range(a, b)),
-    all<ValuedTake & { note: string; count_id: string | null; created_at: string }>((a, b) =>
-      db.from("freezer_takes").select("id, box_id, qty, taken_on, week_id, reason, note, counts_in_pnl, count_id, created_at").range(a, b),
+    all<ValuedTake & { note: string; count_id: string | null; created_at: string; packing_weight_id: string | null }>((a, b) =>
+      db.from("freezer_takes").select("id, box_id, qty, taken_on, week_id, reason, note, counts_in_pnl, count_id, created_at, packing_weight_id").range(a, b),
     ),
     all<FreezerCountRow>((a, b) => db.from("freezer_counts").select(COUNT_COLS).neq("status", "open").order("started_at", { ascending: false }).range(a, b)),
     withValues
@@ -221,6 +225,60 @@ export async function confirmFreezerBox(db: SupabaseClient, boxId: string, produ
 
 export async function removeFreezerBox(db: SupabaseClient, boxId: string) {
   return msg((await db.rpc("remove_freezer_box", { p_id: boxId })).error);
+}
+
+/** A box's count (null: not recorded). Admin and packing; in the audit log. */
+export async function setFreezerBoxCount(db: SupabaseClient, boxId: string, count: number | null) {
+  return msg((await db.rpc("set_freezer_box_count", { p_id: boxId, p_count: count })).error);
+}
+
+/** Admin: a typed-in line becomes single boxes. A different total needs a reason. */
+export async function splitFreezerBox(db: SupabaseClient, boxId: string, boxes: { weight_lb: number; count_in_box: number | null }[], reason: string) {
+  return msg((await db.rpc("split_freezer_box", { p_id: boxId, p_boxes: boxes, p_reason: reason })).error);
+}
+
+/** Who a box packed out of the freezer went to ("Emerson, INV 3004-EMER"), by the Packing box's id. */
+export async function loadPackedFor(db: SupabaseClient, weightIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const ids = [...new Set(weightIds)];
+  if (!ids.length) return out;
+  const { data, error } = await db
+    .from("packing_weights")
+    .select("id, orders(week_id, customer_id, customers(name), weeks(invoice_number))")
+    .in("id", ids);
+  if (error) return out;
+  type R = {
+    id: string;
+    orders: { week_id: string; customer_id: string; customers: { name: string } | null; weeks: { invoice_number: number | null } | null } | null;
+  };
+  const rows = (data ?? []) as unknown as R[];
+  // The customer's own invoice number when this person can see invoices; else the week's.
+  const inv = new Map<string, string>();
+  const keys = rows.filter((r) => r.orders).map((r) => r.orders!);
+  if (keys.length) {
+    const { data: invs } = await db
+      .from("invoices")
+      .select("week_id, customer_id, number, status")
+      .in("week_id", [...new Set(keys.map((k) => k.week_id))])
+      .in("customer_id", [...new Set(keys.map((k) => k.customer_id))])
+      .neq("status", "void");
+    for (const i of (invs ?? []) as { week_id: string; customer_id: string; number: string | null }[])
+      if (i.number) inv.set(`${i.week_id}|${i.customer_id}`, i.number);
+  }
+  for (const r of rows) {
+    if (!r.orders) continue;
+    const o = r.orders;
+    const n = inv.get(`${o.week_id}|${o.customer_id}`) ?? (o.weeks?.invoice_number != null ? String(o.weeks.invoice_number) : null);
+    out.set(r.id, [o.customers?.name ?? "a customer", n ? `INV ${n}` : null].filter(Boolean).join(", "));
+  }
+  return out;
+}
+
+/** The week's invoice number (for printouts), or null. */
+export async function loadWeekInv(db: SupabaseClient, week: string): Promise<string | null> {
+  const { data } = await db.from("weeks").select("invoice_number").eq("id", week).maybeSingle();
+  const n = (data as { invoice_number: number | null } | null)?.invoice_number;
+  return n == null ? null : String(n);
 }
 
 export async function takeFromFreezer(db: SupabaseClient, p: { box_id: string; qty?: number; reason: string; note: string }) {

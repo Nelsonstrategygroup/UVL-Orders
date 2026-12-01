@@ -1,66 +1,145 @@
 "use client";
 
-// Freezer (SPEC 5.8), ported from the prototype's renderFreezer: what's on
-// hand, what pending half and whole orders are counting on, and what's free.
+// Freezer (SPEC 5.8, 17): what's in the freezer as boxes, pounds and counts
+// (Lucas, 11/30/26), what pending half and whole orders are counting on, and
+// what's free. Tap a product to see its boxes, oldest first. A scanned box
+// went in as "1" whatever was in it, so the count is only what someone
+// counted (count_in_box), never assumed.
 
 import Link from "next/link";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { useCan, useMe } from "@/components/CurrentUser";
 import ViewOnly from "@/components/ViewOnly";
-import { useCallback, useState } from "react";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { getDb, useStaffData } from "@/components/data/StaffData";
 import { useLive } from "@/components/data/useLive";
 import Sheet from "@/components/Sheet";
 import { useToast } from "@/components/Toast";
+import { CountSheet, SplitSheet } from "@/components/freezer/BoxEdits";
 import { halfWholeNeeds } from "@/lib/calc/halfWhole";
+import {
+  boxCount,
+  boxLb,
+  countText,
+  countWord,
+  daysIn,
+  freeText,
+  freezerRows,
+  freezerTotals,
+  heldText,
+  HOW_WORD,
+  type FreezerRow,
+  type ViewBox,
+} from "@/lib/calc/freezerView";
 import { fmt, num } from "@/lib/calc/num";
 import { countUnit } from "@/lib/calc/units";
-import { niceDate } from "@/lib/dates";
-import { addFreezerEntry, loadHalfWhole, removeFreezerEntry, type FreezerRow } from "@/lib/db/halfwhole";
+import { niceDate, todayISO } from "@/lib/dates";
+import { loadFreezerScreen, loadPackedFor, removeFreezerBox, setFreezerBoxCount, splitFreezerBox, takeFromFreezer, type FreezerScreenData } from "@/lib/db/freezer";
+import { addFreezerEntry, loadHalfWhole, removeFreezerEntry, type FreezerRow as LogRow } from "@/lib/db/halfwhole";
 import type { CatalogPart, CatalogProduct } from "@/lib/db/types";
-import { FreezerExtras } from "./FreezerExtras";
+import { FreezerExtras, TakeOut } from "./FreezerExtras";
 
-const RECENT = 40;
+const RECENT = 5;
+type Box = FreezerScreenData["boxes"][number];
 
 export default function FreezerScreen() {
   const { catalog, error: loadError } = useStaffData();
   const toast = useToast();
   const db = getDb();
+  const canChange = useCan("freezer").change;
+  const canPack = useCan("packing").change;
+  const isAdmin = useMe().role === "admin";
   const load = useCallback((d: SupabaseClient) => loadHalfWhole(d), []);
   const { data, error, refresh } = useLive("freezer", load, ["freezer_log", "half_whole_orders"]);
+  const loadBoxes = useCallback((d: SupabaseClient) => loadFreezerScreen(d, isAdmin), [isAdmin]);
+  const boxes = useLive(`freezer-extras:${isAdmin}`, loadBoxes, ["freezer_boxes", "freezer_takes", "freezer_counts"]);
   const [adding, setAdding] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [allRecent, setAllRecent] = useState(false);
+  const [counting, setCounting] = useState<Box | null>(null);
+  const [taking, setTaking] = useState<Box | null>(null);
+  const [splitting, setSplitting] = useState<Box | null>(null);
+  const [packedFor, setPackedFor] = useState<Map<string, string>>(new Map());
   const close = useCallback(() => setAdding(false), []);
-  const canChange = useCan("freezer").change;
-  const isAdmin = useMe().role === "admin";
+  // Admin and packing change counts (Lucas, 11/30/26).
+  const canCount = canChange || canPack;
+
+  // "Packed for an order: Emerson, INV 3004-EMER" in Recent changes.
+  const takes = boxes.data?.takes;
+  useEffect(() => {
+    const ids = (takes ?? []).filter((t) => t.reason === "packed" && t.packing_weight_id).map((t) => t.packing_weight_id!);
+    if (!ids.length) return;
+    let live = true;
+    void loadPackedFor(db, ids).then((m) => live && setPackedFor(m));
+    return () => {
+      live = false;
+    };
+  }, [db, takes]);
+
+  const today = todayISO();
+  const view = useMemo(() => {
+    if (!catalog || !data || !boxes.data) return null;
+    const { onHand, need } = halfWholeNeeds(data.freezer, data.orders, catalog.parts, catalog.products);
+    const inNow = boxes.data.boxes.filter((b) => b.qty_left > 0);
+    const rows = freezerRows({ products: catalog.products, boxes: inNow, need, onHand, showAll });
+    return { rows, totals: freezerTotals(rows), onHand };
+  }, [catalog, data, boxes.data, showAll]);
 
   // The freezer buttons work with no signal (they open pages kept on the phone), so they show even if this can't load.
-  const buttons = canChange && (
-    <div className="mb-3 grid gap-2 sm:flex sm:flex-wrap">
-      <Link className="scanbtn" href="/freezer/add">
-        Add to freezer
-      </Link>
-      <Link className="scanbtn alt" href="/freezer/count">
-        Freezer count
+  const buttons = (
+    <div className="fz-actions mb-3">
+      {canChange && (
+        <Link className="btn" href="/freezer/add">
+          Add to freezer
+        </Link>
+      )}
+      {canChange && (
+        <Link className="btn" href="/freezer/count">
+          Freezer count
+        </Link>
+      )}
+      <Link className="btn ghost" href="/freezer/sheet">
+        Print freezer sheet
       </Link>
     </div>
   );
-  if (loadError || error)
+  if (loadError || error || boxes.error)
     return (
       <>
         <h2>Freezer</h2>
         {buttons}
-        <p className="note bad">Couldn&apos;t load the freezer: {loadError || error}</p>
+        <p className="note bad">Couldn&apos;t load the freezer: {loadError || error || boxes.error}</p>
       </>
     );
-  if (!catalog || !data) return <div className="empty">Loading...</div>;
+  if (!catalog || !data || !view || !boxes.data) return <div className="empty">Loading...</div>;
 
-  const { onHand, need } = halfWholeNeeds(data.freezer, data.orders, catalog.parts, catalog.products);
-  // Fresh-only products are never filled from the freezer, so they aren't listed.
-  const products = catalog.products.filter((p) => !p.fresh_only && (p.active || (onHand[p.id] ?? 0) !== 0));
-  const recent = data.freezer.slice(0, RECENT);
+  const products = catalog.products.filter((p) => !p.fresh_only && (p.active || (view.onHand[p.id] ?? 0) !== 0));
+  const recentAll = data.freezer;
+  const recent = allRecent ? recentAll : recentAll.slice(0, RECENT);
   const nameOf = (id: string) => catalog.productById.get(id)?.name ?? id;
+  const unitOf = (id: string) => catalog.productById.get(id)?.unit ?? "each";
+  const takeById = new Map(boxes.data.takes.map((t) => [t.id, t]));
+  const refreshAll = () => {
+    refresh();
+    boxes.refresh();
+  };
+  const toggle = (k: string) =>
+    setOpen((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
 
-  async function remove(e: FreezerRow) {
+  async function run(p: Promise<string | null>, ok: string) {
+    const err = await p;
+    refreshAll();
+    toast(err ? `Couldn't save: ${err}` : ok);
+    return err;
+  }
+
+  async function remove(e: LogRow) {
     const err = await removeFreezerEntry(db, e.id);
     refresh();
     if (err) return toast("Couldn't remove it. Check the internet connection.");
@@ -70,12 +149,19 @@ export default function FreezerScreen() {
     });
   }
 
+  /** Recent changes: a box packed out of the freezer says who for. */
+  const logNote = (e: LogRow) => {
+    const t = e.freezer_take_id ? takeById.get(e.freezer_take_id) : undefined;
+    const who = t?.packing_weight_id ? packedFor.get(t.packing_weight_id) : undefined;
+    return who ? `${e.note}: ${who}` : e.note;
+  };
+
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-3">
+      <div className="mb-2 flex flex-wrap items-center gap-3">
         <h2 className="mr-auto">Freezer</h2>
         {canChange && (
-          <button type="button" className="btn" onClick={() => setAdding(true)}>
+          <button type="button" className="btn ghost" onClick={() => setAdding(true)}>
             Add or take out
           </button>
         )}
@@ -83,83 +169,152 @@ export default function FreezerScreen() {
       {!canChange && <ViewOnly what="the freezer" />}
       {buttons}
 
-      <div className="grid2">
-        <section className="panel">
-          <table className="simple">
-            <thead>
-              <tr>
-                <th>Cut</th>
-                <th className="num">On hand</th>
-                <th className="num">Held for orders</th>
-                <th className="num">Free</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((p) => {
-                const oh = onHand[p.id] ?? 0;
-                const held = need[p.id] ?? 0;
-                const free = oh - held;
-                return (
-                  <tr key={p.id}>
-                    <td>
-                      {p.name} <span className="small muted">{countUnit(p, catalog.parts)}</span>
-                    </td>
-                    <td className="num">
-                      <b>{fmt(oh)}</b>
-                    </td>
-                    <td className="num">{held ? fmt(held) : ""}</td>
-                    <td className={`num ${free < 0 ? "negative" : ""}`}>{fmt(free)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          <p className="small muted">
-            Held means pending half and whole orders are counting on it. When an order is marked filled, what the freezer
-            had comes off the on-hand count; the rest was cut fresh.
-          </p>
-        </section>
-
-        <section className="panel">
-          <h3>Recent changes</h3>
-          {recent.length ? (
-            <table className="simple">
+      <section className="panel">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h3 className="m-0 mr-auto">What&apos;s in the freezer</h3>
+          <label className="flex min-h-[44px] items-center gap-2">
+            <input type="checkbox" className="h-5 w-5" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+            <span className="small">Show all products</span>
+          </label>
+        </div>
+        {view.rows.length ? (
+          <div className="overflow-x-auto">
+            <table className="simple fz-table">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th className="num">Boxes</th>
+                  <th className="num">Total lb</th>
+                  <th>Count</th>
+                  <th>Held for orders</th>
+                  <th>Free</th>
+                </tr>
+              </thead>
               <tbody>
-                {recent.map((e) => (
-                  <tr key={e.id}>
-                    <td className="small whitespace-nowrap">{niceDate(e.entry_date)}</td>
-                    <td>{nameOf(e.product_id)}</td>
-                    <td className={`num ${e.qty < 0 ? "negative" : ""}`}>
-                      {e.qty > 0 ? "+" : ""}
-                      {fmt(e.qty)}
-                    </td>
-                    <td className="small muted">{e.note}</td>
-                    <td>
-                      {!canChange ? null : e.freezer_box_id || e.freezer_take_id ? (
-                        <span className="small muted" title="Change the box below (Boxes in the freezer)">
-                          Box
-                        </span>
-                      ) : e.half_whole_order_id ? (
-                        <span className="small muted" title="Change the order on Half and whole to put these back">
-                          Order
-                        </span>
-                      ) : (
-                        <button type="button" className="copy min-h-[44px]" aria-label={`Remove ${nameOf(e.product_id)} entry`} onClick={() => void remove(e)}>
-                          Remove
-                        </button>
+                {view.rows.map((r) => {
+                  const isOpen = open.has(r.key);
+                  const has = r.boxes.length > 0;
+                  return (
+                    <Fragment key={r.key}>
+                      <tr className={has ? "fz-row" : ""} onClick={has ? () => toggle(r.key) : undefined}>
+                        <td>
+                          {has ? (
+                            <button type="button" className="fz-name" aria-expanded={isOpen} onClick={(e) => (e.stopPropagation(), toggle(r.key))}>
+                              <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span> {r.name}
+                            </button>
+                          ) : (
+                            r.name
+                          )}
+                          {r.notInBox !== 0 && (
+                            <span className="small muted block">
+                              {r.notInBox > 0 ? "+" : ""}
+                              {fmt(r.notInBox)} {countWord(r.unit, r.notInBox)} not in a box (Add or take out)
+                            </span>
+                          )}
+                        </td>
+                        <td className="num">
+                          <b>{r.boxes.length}</b>
+                        </td>
+                        <td className="num">
+                          {r.boxes.length ? fmt(r.totalLb) : ""}
+                          {r.noWeight > 0 && <span className="small muted block">+{r.noWeight} not weighed</span>}
+                        </td>
+                        <td className="small">{countText(r)}</td>
+                        <td className="small">{heldText(r)}</td>
+                        <td className={`small ${r.free != null && r.free < 0 ? "negative" : ""}`}>{r.boxes.length || r.held || r.notInBox ? freeText(r) : ""}</td>
+                      </tr>
+                      {isOpen && (
+                        <tr className="fz-open">
+                          <td colSpan={6}>
+                            <BoxList
+                              row={r}
+                              boxes={r.boxes as Box[]}
+                              nameOf={nameOf}
+                              today={today}
+                              canChange={canChange}
+                              canCount={canCount}
+                              isAdmin={isAdmin}
+                              hasTakes={(id) => boxes.data!.takes.some((t) => t.box_id === id)}
+                              onCount={setCounting}
+                              onTake={setTaking}
+                              onSplit={setSplitting}
+                            />
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  );
+                })}
+                <tr className="fz-total">
+                  <td>
+                    <b>Total</b>
+                  </td>
+                  <td className="num">
+                    <b>{view.totals.boxes}</b>
+                  </td>
+                  <td className="num">
+                    <b>{fmt(view.totals.lb)}</b>
+                    {view.totals.noWeight > 0 && <span className="small muted block">+{view.totals.noWeight} not weighed</span>}
+                  </td>
+                  <td colSpan={3} />
+                </tr>
               </tbody>
             </table>
-          ) : (
-            <div className="empty">Nothing logged yet.</div>
-          )}
-        </section>
-      </div>
+          </div>
+        ) : (
+          <div className="empty">Nothing in the freezer. {showAll ? "" : "Tick Show all products to see every product."}</div>
+        )}
+        <p className="small muted mb-0">
+          Tap a product to see its boxes. Count is only what someone counted. Held means pending half and whole orders are counting on
+          it; when one is marked filled, what the freezer had comes out, oldest boxes first.
+        </p>
+      </section>
 
-      <FreezerExtras canChange={canChange} isAdmin={isAdmin} nameOf={nameOf} />
+      <section className="panel mt-4">
+        <h3>Recent changes</h3>
+        {recent.length ? (
+          <table className="simple">
+            <tbody>
+              {recent.map((e) => (
+                <tr key={e.id}>
+                  <td className="small whitespace-nowrap">{niceDate(e.entry_date)}</td>
+                  <td>{nameOf(e.product_id)}</td>
+                  <td className={`num ${e.qty < 0 ? "negative" : ""}`}>
+                    {e.qty > 0 ? "+" : ""}
+                    {fmt(e.qty)}
+                  </td>
+                  <td className="small muted">{logNote(e)}</td>
+                  <td>
+                    {!canChange ? null : e.freezer_box_id || e.freezer_take_id ? (
+                      <span className="small muted" title="Change the box in the table above">
+                        Box
+                      </span>
+                    ) : e.half_whole_order_id ? (
+                      <span className="small muted" title="Change the order on Half and whole to put these back">
+                        Order
+                      </span>
+                    ) : (
+                      <button type="button" className="copy min-h-[44px]" aria-label={`Remove ${nameOf(e.product_id)} entry`} onClick={() => void remove(e)}>
+                        Remove
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div className="empty">Nothing logged yet.</div>
+        )}
+        {recentAll.length > RECENT && (
+          <button type="button" className="btn ghost mt-2" onClick={() => setAllRecent((v) => !v)}>
+            {allRecent ? "Show the last 5" : `Show all (${recentAll.length})`}
+          </button>
+        )}
+        <p className="small muted mb-0">The + and − are in each product&apos;s amount: a box that wasn&apos;t counted is 1.</p>
+      </section>
+
+      <FreezerExtras data={boxes.data} refresh={refreshAll} isAdmin={isAdmin} nameOf={nameOf} unitOf={unitOf} onCount={canCount ? setCounting : undefined} onTake={canChange ? setTaking : undefined} onSplit={isAdmin ? setSplitting : undefined} />
 
       {adding && (
         <FreezerChange
@@ -175,7 +330,120 @@ export default function FreezerScreen() {
           }}
         />
       )}
+      {counting && (
+        <CountSheet
+          box={counting}
+          name={nameOf(counting.product_id)}
+          unit={unitOf(counting.product_id)}
+          onClose={() => setCounting(null)}
+          onSave={async (n) => {
+            const err = await run(setFreezerBoxCount(db, counting.id, n), n == null ? "Count cleared" : "Count saved");
+            if (!err) setCounting(null);
+          }}
+        />
+      )}
+      {splitting && (
+        <SplitSheet
+          box={splitting}
+          name={nameOf(splitting.product_id)}
+          unit={unitOf(splitting.product_id)}
+          onClose={() => setSplitting(null)}
+          onSave={async (pieces, reason) => {
+            const err = await run(splitFreezerBox(db, splitting.id, pieces, reason), "Split into boxes");
+            if (!err) setSplitting(null);
+            return err;
+          }}
+        />
+      )}
+      {taking && (
+        <TakeOut
+          b={taking}
+          name={nameOf(taking.product_id)}
+          onClose={() => setTaking(null)}
+          onRemoveMistake={async () => {
+            setTaking(null);
+            await run(removeFreezerBox(db, taking.id), "Box removed");
+          }}
+          onTake={async (qty, reason, note) => {
+            setTaking(null);
+            await run(takeFromFreezer(db, { box_id: taking.id, qty, reason, note }), "Taken out of the freezer");
+          }}
+        />
+      )}
     </>
+  );
+}
+
+/** A product's boxes, oldest first: one card each, big enough to tap with gloves. */
+function BoxList({
+  row,
+  boxes,
+  nameOf,
+  today,
+  canChange,
+  canCount,
+  isAdmin,
+  hasTakes,
+  onCount,
+  onTake,
+  onSplit,
+}: {
+  row: FreezerRow;
+  boxes: Box[];
+  nameOf: (id: string) => string;
+  today: string;
+  canChange: boolean;
+  canCount: boolean;
+  isAdmin: boolean;
+  hasTakes: (id: string) => boolean;
+  onCount: (b: Box) => void;
+  onTake: (b: Box) => void;
+  onSplit: (b: Box) => void;
+}) {
+  const grouped = row.productIds.length > 1;
+  return (
+    <ul className="fz-boxes">
+      {boxes.map((b: Box & ViewBox) => {
+        const lb = boxLb(b, row.unit);
+        const c = boxCount(b);
+        const days = daysIn(b.added_on, today);
+        return (
+          <li key={b.id}>
+            <div className="fz-boxline">
+              <b>{lb != null ? `${fmt(lb)} lb` : "Not weighed"}</b>
+              {row.unit !== "lb" && <span>{c != null ? `${fmt(c)} ${countWord(row.unit, c)}` : <span className="muted">Count not recorded</span>}</span>}
+              {grouped && <span className="muted">{nameOf(b.product_id)}</span>}
+              <span className="muted">{b.serial ? `Serial ${b.serial}` : "No label scanned"}</span>
+            </div>
+            <div className="small muted">
+              {b.lot ? `Lot ${b.lot} · ` : "No lot · "}
+              {b.pack_date ? `Packed ${niceDate(b.pack_date)} · ` : ""}In {niceDate(b.added_on)} ({days} {days === 1 ? "day" : "days"}) · {HOW_WORD[b.reason] ?? b.reason}
+              {b.qty_left < b.qty ? ` · part taken out` : ""}
+            </div>
+            {b.note && <div className="small muted">{b.note}</div>}
+            {(canCount || canChange) && (
+              <div className="mt-1 flex flex-wrap gap-2">
+                {canCount && row.unit !== "lb" && (
+                  <button type="button" className="btn ghost" onClick={() => onCount(b)}>
+                    {c != null ? "Change count" : "How many?"}
+                  </button>
+                )}
+                {canChange && (
+                  <button type="button" className="btn ghost" onClick={() => onTake(b)}>
+                    Take out
+                  </button>
+                )}
+                {isAdmin && !b.serial && b.qty_left === b.qty && !hasTakes(b.id) && (
+                  <button type="button" className="btn ghost" onClick={() => onSplit(b)}>
+                    Split into boxes
+                  </button>
+                )}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -221,21 +489,13 @@ function FreezerChange({
       </select>
       <label className="lbl" htmlFor="fz-qty">
         How many{" "}
-        {chosen && countUnit(chosen, parts) !== chosen.unit && (
-          <span className="font-normal">{countUnit(chosen, parts)}</span>
-        )}
+        {chosen && countUnit(chosen, parts) !== chosen.unit && <span className="font-normal">{countUnit(chosen, parts)}</span>}
       </label>
       <div className="stepper">
         <button type="button" aria-label="One less" onClick={() => setQty(fmt(Math.max(0, value - 1)))}>
           &minus;
         </button>
-        <input
-          id="fz-qty"
-          inputMode="decimal"
-          value={qty}
-          onFocus={(e) => e.target.select()}
-          onChange={(e) => setQty(e.target.value.replace(/[^0-9.]/g, ""))}
-        />
+        <input id="fz-qty" inputMode="decimal" value={qty} onFocus={(e) => e.target.select()} onChange={(e) => setQty(e.target.value.replace(/[^0-9.]/g, ""))} />
         <button type="button" aria-label="One more" onClick={() => setQty(fmt(value + 1))}>
           +
         </button>
@@ -243,13 +503,8 @@ function FreezerChange({
       <label className="lbl" htmlFor="fz-note">
         Note
       </label>
-      <input
-        id="fz-note"
-        className="field"
-        placeholder="Extra from this week, damaged, count correction"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-      />
+      <input id="fz-note" className="field" placeholder="Extra from this week, damaged, count correction" value={note} onChange={(e) => setNote(e.target.value)} />
+      <p className="small muted mt-2">This changes the amount without a box. For a box, use Add to freezer or Take out on the box.</p>
       {error && <p className="note bad mt-3">{error}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <button type="button" className="btn ghost" onClick={onClose}>

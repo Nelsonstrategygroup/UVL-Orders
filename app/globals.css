@@ -4463,3 +4463,111 @@ td.cb-neg {
     display: none !important;
   }
 }
+
+
+/* Freezer page (Lucas, 11/30/26): three normal buttons side by side so the
+   table is on the first screen of a phone; still 48px tall for gloves. */
+.fz-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.fz-actions .btn {
+  min-height: 48px;
+  padding: 0.4rem 0.5rem;
+  text-align: center;
+  line-height: 1.15;
+}
+@media (min-width: 640px) {
+  .fz-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+.fz-table th,
+.fz-table td {
+  vertical-align: top;
+}
+@media (max-width: 480px) {
+  .fz-table th,
+  .fz-table td {
+    padding: 0.35rem 0.3rem;
+    font-size: 0.9rem;
+  }
+}
+.fz-table tr.fz-row {
+  cursor: pointer;
+}
+.fz-name {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  text-align: left;
+  min-height: 44px;
+  cursor: pointer;
+}
+.fz-table tr.fz-open > td {
+  background: var(--stripe);
+}
+.fz-table tr.fz-total td {
+  border-top: 2px solid currentColor;
+}
+.fz-boxes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.fz-boxes li {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.5rem 0.6rem;
+}
+.fz-boxline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+}
+
+/* The freezer sheet on paper: letter portrait, a section per product, a blank to check off. */
+.fzsheet table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 0.75rem;
+}
+.fzsheet h2 {
+  margin: 0.6rem 0 0.25rem;
+  font-size: 1.15rem;
+}
+.fzsheet th,
+.fzsheet td {
+  border: 1px solid #999;
+  padding: 0.3rem 0.4rem;
+  text-align: left;
+}
+.fzsheet td.ck,
+.fzsheet th.ck {
+  width: 3.2rem;
+}
+.fzsheet td.num,
+.fzsheet th.num {
+  text-align: right;
+}
+@media print {
+  .fzsheet {
+    color: #000;
+    font: 11pt Arial, Helvetica, sans-serif;
+  }
+  .fzsheet section {
+    break-inside: avoid;
+  }
+  .fzsheet thead {
+    display: table-header-group;
+  }
+}

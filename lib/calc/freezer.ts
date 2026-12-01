@@ -217,6 +217,8 @@ export type CountItem = {
   voided: boolean;
   scanned_at: string;
   device_id: string;
+  /** How many were in it, if someone counted (11/30/26). */
+  count_in_box?: number | null;
 };
 
 export type InBox = {
