@@ -2,8 +2,8 @@
 // it until it's finalized, VOID once voided; payments and the balance once
 // paid; "Price needed" and "Count needed" where a line can't be worked out
 // yet, on screen only: warnings and "not ready" messages never print
-// (Lucas, 11/2/26). Shorted lines show at $0 so the customer sees
-// what didn't ship. With box detail on for the location, a second page lists
+// (Lucas, 11/2/26). Lines that were ordered but not shipped (shorted, $0)
+// don't print (Lucas, 12/1/26); they stay on the invoice screen. With box detail on for the location, a second page lists
 // every box. Shown as a sheet on screen, printed as is.
 
 import { Fragment } from "react";
@@ -113,7 +113,7 @@ export default function InvoiceSheet({ invoice: inv, lines, customerName, billTo
             </tr>
           </thead>
           <tbody>
-            {lines.map((l) => {
+            {lines.filter((l) => l.kind !== "shorted").map((l) => {
               // Two or more boxes: each box's weight, then the total Price multiplies (11/2/26).
               const list = l.kind === "packed" && !l.countNeeded ? (boxWeights.get(l.id) ?? []) : [];
               const many = list.length > 1;
