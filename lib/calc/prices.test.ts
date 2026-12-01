@@ -44,6 +44,21 @@ describe("priceFor", () => {
     // Not a location: chain prices don't apply.
     expect(priceFor(chain, "rack", "pcc10", "2026-10-27")?.id).toBe("d1");
   });
+  it("skips an ended customer or chain price (Lucas, 11/30/26)", () => {
+    const ended = [
+      ...prices.filter((p) => p.id !== "c1"),
+      { ...row("c1", "rack", "newport", 17.5, "2026-10-15"), ends_on: "2026-11-30" },
+      { ...row("p1", "rack", "pcc", 20, "2026-10-08"), ends_on: "2026-10-31" },
+      { ...row("n0", "legs", "newport", 8, "2026-10-01") },
+      { ...row("n1", "legs", "newport", 8.5, "2026-11-01"), ends_on: "2026-11-15" },
+    ];
+    expect(priceFor(ended, "rack", "newport", "2026-11-30")?.id).toBe("c1");
+    expect(priceFor(ended, "rack", "newport", "2026-12-01")?.id).toBe("d2");
+    expect(priceFor(ended, "rack", "pcc10", "2026-10-31", "pcc")?.id).toBe("p1");
+    expect(priceFor(ended, "rack", "pcc10", "2026-11-01", "pcc")?.id).toBe("d2");
+    // The older $8 doesn't come back after the $8.50 ends: the default.
+    expect(priceFor(ended, "legs", "newport", "2026-11-16")?.id).toBe("o1");
+  });
   it("is null when there's no price yet (Price needed)", () => {
     expect(priceFor(prices, "rack", null, "2026-09-30")).toBeNull();
     expect(priceFor(prices, "shanks", "newport", "2026-10-27")).toBeNull();

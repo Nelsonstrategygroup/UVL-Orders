@@ -26,6 +26,13 @@ export type PriceRow = {
   /** yyyy-mm-dd */
   effective_from: string;
   note: string;
+  /** A customer's or chain's own price: the last day it applies (Lucas, 11/30/26). Blank: until a newer one. */
+  ends_on?: string | null;
+  /** Why it changed, as typed when saving. */
+  reason?: string;
+  /** When it was typed in (timestamptz). */
+  entered_at?: string;
+  entered_by_name?: string;
 };
 
 /**
@@ -33,7 +40,10 @@ export type PriceRow = {
  * before the date, else its chain's (the customer it's a location of, like
  * PCC; Lucas, 11/14/26), else the newest default, else null ("Price
  * needed"). A store's own price wins while it exists, even over a newer
- * chain price. public.price_on() in the database does the same.
+ * chain price. A level's newest price that has ended (ends_on before the
+ * date) gives that level nothing: the next one down is used, and an older
+ * price of the same customer never comes back. public.price_on() in the
+ * database does the same.
  */
 export function priceFor(
   prices: PriceRow[],
@@ -42,8 +52,10 @@ export function priceFor(
   date: string,
   chainId: string | null = null,
 ): PriceRow | null {
-  const newest = (rows: PriceRow[]) =>
-    rows.filter((p) => p.effective_from <= date).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0] ?? null;
+  const newest = (rows: PriceRow[]) => {
+    const r = rows.filter((p) => p.effective_from <= date).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+    return r && (!r.ends_on || r.ends_on >= date) ? r : null;
+  };
   const mine = prices.filter((p) => p.product_id === productId);
   return (
     (customerId ? newest(mine.filter((p) => p.customer_id === customerId)) : null) ??
