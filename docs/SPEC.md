@@ -762,6 +762,7 @@ Until now the freezer was a count per product (`freezer_log`). Boxes are now rec
 - Product put in the freezer counts at a percent of its default sale price (customer_id blank) on the day it went in, because some of it never sells at full price. P&L Setup > "Freezer value: percent of default sale price": 90% from 2026-10-08, dated like the other rates, admins only.
 - Pound-priced products: weight × price × percent; case or each: count × price × percent; each box rounded half up to the cent. Products packed together use their group's price (Kidney uses Heart's, like invoices). No default price: no value, "No freezer value: no default price", listed in the week's checks.
 - The value is kept on the box (`freezer_box_values`, read by admins and the P&L only). What comes out is taken back at the value it went in at, never today's price.
+- A price entered later (Lucas, 11/30/26, migration 20261201000100): when a default price or the freezer percent is added, changed or deleted, every box that went in on or after its start date is priced again (boxes from before keep their value). A box that counts in a closed P&L week, going in or coming out, is held back with a note on its value ("Not re-priced: ... Reopen it to re-price."); reopening a week prices it again.
 - Take-outs by count (Half and whole marked filled, "Add or take out") come out of the oldest boxes first; removing the log line puts them back.
 - Freezer shows admins the freezer balance: what's in the freezer now, valued.
 

@@ -137,7 +137,11 @@ export function FreezerExtras({
                           {niceDate(b.added_on)}
                           <span className="muted block">{HOW_WORD[b.reason] ?? b.reason}</span>
                         </td>
-                        <td className="num">{b.value != null ? centsText(cents(b.value)) : <span className="small muted">{b.value_note.replace("No freezer value: ", "")}</span>}</td>
+                        <td className="num">
+                          {b.value != null ? centsText(cents(b.value)) : <span className="small muted">{b.value_note.replace("No freezer value: ", "")}</span>}
+                          {/* A price changed for a box held in a closed week (11/30/26). */}
+                          {b.value != null && b.value_note && <span className="small muted block">{b.value_note}</span>}
+                        </td>
                         <td>
                           <label className="flex items-center gap-2">
                             <input

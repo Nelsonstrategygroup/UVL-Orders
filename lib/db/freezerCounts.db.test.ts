@@ -133,3 +133,37 @@ describe("split a typed-in line", () => {
     expect(await as(ADMIN, "select public.split_freezer_box($1, $2::jsonb, 'x')", [scanned, JSON.stringify(less)])).toMatch(/single scanned box/);
   });
 });
+
+describe("re-pricing when a price is entered later (11/30/26)", () => {
+  const value = async (id: string) => {
+    const r = await db.query<{ value: string | null; note: string }>("select value, note from public.freezer_box_values where box_id = $1", [id]);
+    return { value: r.rows[0].value == null ? null : Number(r.rows[0].value), note: r.rows[0].note };
+  };
+  test("a backdated price reaches boxes from its start date on, not older ones; a closed week holds", async () => {
+    await db.exec(`insert into public.products (id, name, unit, group_name) values ('t-loin', 'Test Loin', 'each', 'Loins') on conflict (id) do nothing;`);
+    const old = await add(ADMIN, { product_id: "t-loin", qty: 1, weight_lb: 40, source: "manual", added_on: "2026-11-17", counts_as_income: true });
+    const late = await add(ADMIN, { product_id: "t-loin", qty: 1, weight_lb: 40, source: "manual", added_on: "2026-11-30", counts_as_income: true });
+    expect((await value(old)).value).toBeNull();
+
+    // A price from 11/1, entered after both boxes went in: both get it (40 x 10 x 90%).
+    await db.exec(`insert into public.prices (product_id, price, effective_from) values ('t-loin', 10, '2026-11-01')`);
+    expect((await value(old)).value).toBe(360);
+    expect((await value(late)).value).toBe(360);
+
+    // A new price from 11/26: only the box that went in after it.
+    await db.exec(`insert into public.prices (product_id, price, effective_from) values ('t-loin', 12, '2026-11-26')`);
+    expect((await value(old)).value).toBe(360);
+    expect((await value(late)).value).toBe(432);
+
+    // The week of Nov 16 closed: the 11/1 price corrected, the old box is held back with a note.
+    await db.exec(`insert into public.pnl_closed_weeks (week_id, snapshot) values ('2026-11-16', '{}')`);
+    await db.exec(`update public.prices set price = 11 where product_id = 't-loin' and effective_from = '2026-11-01'`);
+    const held = await value(old);
+    expect(held.value).toBe(360);
+    expect(held.note).toMatch(/closed/);
+    // Reopened: priced again.
+    await db.exec(`delete from public.pnl_closed_weeks where week_id = '2026-11-16'`);
+    expect(await value(old)).toEqual({ value: 396, note: "" });
+    expect((await value(late)).value).toBe(432);
+  });
+});
