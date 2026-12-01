@@ -4488,11 +4488,30 @@ td.cb-neg {
 .fz-table td {
   vertical-align: top;
 }
-@media (max-width: 480px) {
+.fz-held-inline {
+  display: none;
+}
+.fz-table {
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .fz-table th.fz-held,
+  .fz-table td.fz-held {
+    display: none;
+  }
+  .fz-held-inline {
+    display: block;
+  }
   .fz-table th,
   .fz-table td {
-    padding: 0.35rem 0.3rem;
-    font-size: 0.9rem;
+    padding: 0.35rem 0.25rem;
+    font-size: 0.88rem;
+  }
+  .fz-table tr.fz-open > td {
+    padding: 0.35rem 0;
+  }
+  .fz-boxes li {
+    overflow-wrap: anywhere;
   }
 }
 .fz-table tr.fz-row {

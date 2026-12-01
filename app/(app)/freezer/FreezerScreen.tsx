@@ -186,7 +186,7 @@ export default function FreezerScreen() {
                   <th className="num">Boxes</th>
                   <th className="num">Total lb</th>
                   <th>Count</th>
-                  <th>Held for orders</th>
+                  <th className="fz-held">Held for orders</th>
                   <th>Free</th>
                 </tr>
               </thead>
@@ -220,8 +220,12 @@ export default function FreezerScreen() {
                           {r.noWeight > 0 && <span className="small muted block">+{r.noWeight} not weighed</span>}
                         </td>
                         <td className="small">{countText(r)}</td>
-                        <td className="small">{heldText(r)}</td>
-                        <td className={`small ${r.free != null && r.free < 0 ? "negative" : ""}`}>{r.boxes.length || r.held || r.notInBox ? freeText(r) : ""}</td>
+                        <td className="small fz-held">{heldText(r)}</td>
+                        <td className={`small ${r.free != null && r.free < 0 ? "negative" : ""}`}>
+                          {/* On a phone, Held is shown here instead of its own column. */}
+                          {r.held ? <span className="fz-held-inline muted">Held {heldText(r)}</span> : null}
+                          {r.boxes.length || r.held || r.notInBox ? freeText(r) : ""}
+                        </td>
                       </tr>
                       {isOpen && (
                         <tr className="fz-open">
@@ -256,7 +260,8 @@ export default function FreezerScreen() {
                     <b>{fmt(view.totals.lb)}</b>
                     {view.totals.noWeight > 0 && <span className="small muted block">+{view.totals.noWeight} not weighed</span>}
                   </td>
-                  <td colSpan={3} />
+                  <td colSpan={2} />
+                  <td className="fz-held" />
                 </tr>
               </tbody>
             </table>
