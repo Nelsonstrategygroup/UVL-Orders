@@ -38,6 +38,7 @@ import { loadClosedWeeks } from "@/lib/db/pnl";
 import {
   deleteCharge,
   deletePrice,
+  endPrice,
   loadCharges,
   loadPriceChecks,
   loadPrices,
@@ -96,6 +97,7 @@ export default function Prices() {
     error: chargesError,
   } = useLive("carcass-charges", loadCh, ["carcass_charges"]);
   const [from, setFrom] = useState(todayISO());
+  const [reason, setReason] = useState("");
   const [listFor, setListFor] = useState("");
 
   const loadErr = error ?? checksError ?? chargesError;
@@ -178,15 +180,30 @@ export default function Prices() {
           price is used instead of the chain&apos;s or the default.
         </p>
         {canEdit ? (
-          <label className="grid max-w-[16rem] gap-1">
-            <span className="lbl m-0">New prices start on</span>
-            <input
-              type="date"
-              className="field"
-              value={from}
-              onChange={(e) => setFrom(e.target.value || todayISO())}
-            />
-          </label>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="grid max-w-[16rem] gap-1">
+              <span className="lbl m-0">New prices start on</span>
+              <input
+                type="date"
+                className="field"
+                value={from}
+                onChange={(e) => setFrom(e.target.value || todayISO())}
+              />
+            </label>
+            <label className="grid min-w-[14rem] flex-1 gap-1">
+              <span className="lbl m-0">Reason (you can leave it blank)</span>
+              <input
+                className="field"
+                placeholder="Like: PCC price sheet"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            <p className="small muted m-0 w-full">
+              The reason is saved with every price you save until you change
+              it. It shows in Reports &gt; Prices.
+            </p>
+          </div>
         ) : (
           <p className="note small">
             Only someone who can change prices can change these.
@@ -271,6 +288,7 @@ export default function Prices() {
                   prices={prices}
                   today={today}
                   from={from}
+                  reason={reason}
                   canEdit={canEdit}
                   chains={chains}
                   billable={billable}
@@ -293,6 +311,7 @@ function ProductRow({
   prices,
   today,
   from,
+  reason,
   canEdit,
   chains,
   billable,
@@ -306,6 +325,8 @@ function ProductRow({
   prices: PriceRow[];
   today: string;
   from: string;
+  /** Saved with each price (optional). */
+  reason: string;
   canEdit: boolean;
   chains: Customer[];
   billable: Customer[];
@@ -361,7 +382,7 @@ function ProductRow({
     if (!(await okForClosedWeeks(db, from, "price"))) return false;
     const who = customerId ? ` for ${customerName(customerId)}` : "";
     return after(
-      await setPrice(db, { productId: p.id, customerId, price: v, from }),
+      await setPrice(db, { productId: p.id, customerId, price: v, from, reason }),
       `Saved: ${priceText(v)}${unit}${who} from ${niceDate(from)}`,
     );
   };
@@ -375,15 +396,50 @@ function ProductRow({
       return;
     after(await deletePrice(db, row.id), "Deleted");
   };
+  /** End a customer's own price the day before New prices start on (Lucas, 11/30/26). */
+  const end = async (row: PriceRow) => {
+    const last = addDays(from, -1);
+    if (last < row.effective_from) {
+      toast(`Set New prices start on to a day after ${dateText(row.effective_from)} first.`);
+      return;
+    }
+    if (
+      !confirm(
+        `End the ${priceText(row.price)} price for ${customerName(row.customer_id!)}? It applies through ${dateText(last)}. From ${dateText(from)} they pay their chain's price, or the default. Earlier invoices keep this price.`,
+      )
+    )
+      return;
+    after(await endPrice(db, row.id, last), `Ended. From ${niceDate(from)} they pay their chain's price or the default.`);
+  };
+  const unEnd = async (row: PriceRow) => {
+    if (
+      !confirm(
+        `Take away the end date? The ${priceText(row.price)} price for ${customerName(row.customer_id!)} applies again after ${dateText(row.ends_on!)}.`,
+      )
+    )
+      return;
+    after(await endPrice(db, row.id, null), "The price applies again.");
+  };
   const historyList = (rows: PriceRow[]) => (
     <ul className="m-0 list-none p-0">
-      {rows.map((h) => (
+      {rows.map((h, i) => (
         <li key={h.id} className="flex flex-wrap items-center gap-x-3">
           <span className="num">
             {priceText(h.price)}
             {unit}
           </span>
           <span className="muted">from {dateText(h.effective_from)}</span>
+          {h.ends_on && <span className="muted">· ended after {dateText(h.ends_on)}</span>}
+          {canEdit && h.customer_id && i === 0 && !h.ends_on && (
+            <button type="button" className="copy min-h-[44px] px-2" onClick={() => void end(h)}>
+              End
+            </button>
+          )}
+          {canEdit && h.customer_id && i === 0 && h.ends_on && (
+            <button type="button" className="copy min-h-[44px] px-2" onClick={() => void unEnd(h)}>
+              Undo end
+            </button>
+          )}
           {canEdit && (
             <button
               type="button"

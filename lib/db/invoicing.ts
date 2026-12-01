@@ -15,6 +15,7 @@ function plain(e: { message: string; code?: string } | null): string | null {
   if (e.code === "23505" && /invoice_code/.test(e.message)) return "Another location already has that code.";
   if (e.code === "23505" && /invoice_number|already used/.test(e.message)) return "Another week already has that invoice number.";
   if (e.code === "23505" && /prices_one_per_day/.test(e.message)) return "There's already a price starting that day.";
+  if (e.code === "23514" && /prices_ends_on/.test(e.message)) return "A price can only end on or after the day it starts.";
   if (e.code === "23514" && /invoice_code/.test(e.message)) return "A code is 3 to 5 capital letters or digits.";
   if (e.code === "42501") return "You can't change this.";
   return e.message;
@@ -23,7 +24,7 @@ function plain(e: { message: string; code?: string } | null): string | null {
 export async function loadPrices(db: SupabaseClient): Promise<PriceRow[]> {
   const { data, error } = await db
     .from("prices")
-    .select("id, product_id, customer_id, price, effective_from, note")
+    .select("id, product_id, customer_id, price, effective_from, note, reason, entered_at, entered_by_name, ends_on")
     .order("effective_from", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as PriceRow[];
@@ -31,20 +32,32 @@ export async function loadPrices(db: SupabaseClient): Promise<PriceRow[]> {
 
 /**
  * Set a price from a date on: the default (customerId null) or one
- * customer's. A price already starting that day is replaced.
+ * customer's. A price already starting that day is replaced (the last save
+ * of a day is the one that counts). The reason is optional; one reason can
+ * cover many saves. Who and when it was typed in, the database records.
  */
 export async function setPrice(
   db: SupabaseClient,
-  p: { productId: string; customerId: string | null; price: string; from: string; note?: string },
+  p: { productId: string; customerId: string | null; price: string; from: string; note?: string; reason?: string },
 ): Promise<string | null> {
   let q = db.from("prices").select("id").eq("product_id", p.productId).eq("effective_from", p.from);
   q = p.customerId ? q.eq("customer_id", p.customerId) : q.is("customer_id", null);
   const { data: same, error: findErr } = await q.maybeSingle();
   if (findErr) return plain(findErr);
-  const row = { price: p.price, note: p.note ?? "" };
+  const row = { price: p.price, note: p.note ?? "", reason: (p.reason ?? "").trim(), ends_on: null };
   const { error } = same
     ? await db.from("prices").update(row).eq("id", (same as { id: string }).id)
     : await db.from("prices").insert({ ...row, product_id: p.productId, customer_id: p.customerId, effective_from: p.from });
+  return plain(error);
+}
+
+/**
+ * End a customer's or chain's own price: endsOn is the last day it applies;
+ * from the next day they pay their chain's price, else the default. null
+ * takes the end away. Earlier invoices keep it.
+ */
+export async function endPrice(db: SupabaseClient, id: string, endsOn: string | null): Promise<string | null> {
+  const { error } = await db.from("prices").update({ ends_on: endsOn }).eq("id", id);
   return plain(error);
 }
 
