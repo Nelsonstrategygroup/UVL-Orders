@@ -220,7 +220,7 @@ export default function SetupScreen({
       </Link>
       <h2 className="noprint mt-1 mb-2">{titleOf(section)}</h2>
       {/* Prices and Invoicing have their own permissions (SPEC 15). */}
-      {section !== "prices" && section !== "invoicing" && section !== "lamb-cost" && editNote}
+      {section !== "prices" && section !== "invoicing" && section !== "lamb-cost" && section !== "label-sheets" && editNote}
       {body}
       {after}
       {editingProduct && (
