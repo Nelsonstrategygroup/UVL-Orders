@@ -4682,3 +4682,21 @@ td.cb-neg {
     display: table-header-group;
   }
 }
+
+/* Product group headings on price lists and the Pricing report (Lucas,
+   11/30/26): a clear divider, on screen and on paper. */
+table.simple tr.price-group th {
+  font-family: var(--display);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--forest-deep);
+  background: var(--field);
+  border-top: 2px solid var(--forest);
+  border-bottom: 1px solid var(--line);
+  padding: 0.6rem 0.5rem 0.45rem;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+table.simple tr.price-group:first-child th {
+  border-top: 0;
+}

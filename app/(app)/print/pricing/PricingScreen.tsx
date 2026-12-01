@@ -275,8 +275,8 @@ function CurrentList({ ctx }: { ctx: Ctx }) {
           <tbody>
             {groups.map((g) => (
               <Fragment key={g.group}>
-                <tr>
-                  <th colSpan={3 + cols.length} className="pt-3 text-left">
+                <tr className="price-group">
+                  <th colSpan={3 + cols.length} className="text-left">
                     {g.group}
                   </th>
                 </tr>
@@ -630,8 +630,8 @@ function ChangeLog({ ctx }: { ctx: Ctx }) {
         <tbody>
           {groups.map((g) => (
             <Fragment key={`${g.effective}|${g.reason}`}>
-              <tr>
-                <th colSpan={7} className="pt-3 text-left">
+              <tr className="price-group">
+                <th colSpan={7} className="text-left">
                   {dateText(g.effective)} · {g.reason} · {g.events.length} {g.events.length === 1 ? "change" : "changes"}
                 </th>
               </tr>
@@ -823,8 +823,8 @@ function CustomerView({
                   if (!body.length) return null;
                   return (
                     <Fragment key={g.group}>
-                      <tr>
-                        <th colSpan={3} className="pt-3 text-left">
+                      <tr className="price-group">
+                        <th colSpan={3} className="text-left">
                           {g.group}
                         </th>
                       </tr>
@@ -832,8 +832,8 @@ function CustomerView({
                     </Fragment>
                   );
                 })}
-                <tr>
-                  <th colSpan={3} className="pt-3 text-left">
+                <tr className="price-group">
+                  <th colSpan={3} className="text-left">
                     Mohawk charges and freight
                   </th>
                 </tr>

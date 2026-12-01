@@ -172,8 +172,8 @@ function PriceListGroup({
 }) {
   return (
     <>
-      <tr>
-        <th colSpan={3} className="pt-3 text-left">
+      <tr className="price-group">
+        <th colSpan={3} className="text-left">
           {group}
         </th>
       </tr>
