@@ -202,6 +202,11 @@ export default function Prices() {
               The reason is saved with every price you save until you change
               it. It shows in Reports &gt; Prices.
             </p>
+            <p className="small m-0 w-full">
+              <b>Save for everyone</b> changes the price everyone pays. For one
+              customer&apos;s own price (like Emerson), open <b>Past prices and
+              customer prices</b> under the product.
+            </p>
           </div>
         ) : (
           <p className="note small">
@@ -275,7 +280,7 @@ export default function Prices() {
               <tr>
                 <th>Product</th>
                 <th>Price today</th>
-                {canEdit && <th>New price from {niceDate(from)}</th>}
+                {canEdit && <th>New price for everyone from {niceDate(from)}</th>}
               </tr>
             </thead>
             <tbody>
@@ -379,7 +384,7 @@ function ProductRow({
       return false;
     }
     if (!(await okForClosedWeeks(db, from, "price"))) return false;
-    const who = customerId ? ` for ${customerName(customerId)}` : "";
+    const who = customerId ? ` for ${customerName(customerId)}` : " for everyone";
     return after(
       await setPrice(db, { productId: p.id, customerId, price: v, from, reason }),
       `Saved: ${priceText(v)}${unit}${who} from ${niceDate(from)}`,
@@ -585,7 +590,7 @@ function ProductRow({
               onChange={(e) => setText(e.target.value)}
             />
             <button type="submit" className="btn ghost" disabled={!text.trim()}>
-              Save
+              Save for everyone
             </button>
           </form>
           <RoundWarning typed={text} />
