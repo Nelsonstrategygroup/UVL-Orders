@@ -283,7 +283,7 @@ function CurrentList({ ctx }: { ctx: Ctx }) {
                   const d = priceFor(prices, p.id, null, on);
                   return (
                     <tr key={p.id}>
-                      <td>
+                      <td className="whitespace-nowrap">
                         <Link href={`/print/pricing?product=${encodeURIComponent(p.id)}`} className="copy">
                           {title(p)}
                         </Link>
@@ -382,6 +382,33 @@ function EventRows({ ctx, events, withProduct }: { ctx: Ctx; events: PriceEvent[
   );
 }
 
+/** On a phone: one block per change instead of a wide table. */
+function EventCards({ ctx, events, withProduct }: { ctx: Ctx; events: PriceEvent[]; withProduct?: boolean }) {
+  return (
+    <ul className="m-0 grid list-none gap-0 p-0 sm:hidden print:hidden">
+      {events.map((e) => {
+        const entered = e.kind === "ended" ? "" : dateText(pacificDay(e.row.entered_at));
+        const by = e.kind === "ended" ? "" : (e.row.entered_by_name ?? "");
+        return (
+          <li key={`${e.kind}|${e.row.id}`} className="border-b border-black/10 py-2">
+            <div className="small">
+              <b>{dateText(e.effective)}</b>
+              {withProduct && <> · {ctx.keyName(e.row.key)}</>} · {ctx.whoName(e.row.customer_id)}
+            </div>
+            <div className={e.kind === "ended" ? "" : "num text-lg font-bold"}>{ctx.eventPrice(e)}</div>
+            <div className="small muted">
+              {eventReason(e)}
+              {e.kind !== "ended" && e.row.note && e.row.note !== e.row.reason ? ` · ${e.row.note}` : ""}
+              {entered ? ` · entered ${entered}` : ""}
+              {by ? ` by ${by}` : ""}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function EventHead({ withProduct }: { withProduct?: boolean }) {
   return (
     <thead>
@@ -418,14 +445,17 @@ function ProductHistory({ ctx, productId }: { ctx: Ctx; productId: string }) {
       <h3 className="mt-1">{name}</h3>
       <p className="small muted mt-0">Newest first. Price {unit.replace("/", "per ")}.</p>
       {events.length ? (
-        <div className="overflow-x-auto">
-          <table className="simple">
-            <EventHead />
-            <tbody>
-              <EventRows ctx={ctx} events={events} />
-            </tbody>
-          </table>
-        </div>
+        <>
+          <EventCards ctx={ctx} events={events} />
+          <div className="hidden overflow-x-auto sm:block print:block">
+            <table className="simple">
+              <EventHead />
+              <tbody>
+                <EventRows ctx={ctx} events={events} />
+              </tbody>
+            </table>
+          </div>
+        </>
       ) : (
         <p>No prices yet.</p>
       )}
@@ -575,7 +605,8 @@ function ChangeLog({ ctx }: { ctx: Ctx }) {
             <summary className="copy">
               <b>{dateText(g.effective)}</b> · {g.reason} · {g.events.length} {g.events.length === 1 ? "change" : "changes"}
             </summary>
-            <div className="mt-2 overflow-x-auto">
+            <EventCards ctx={ctx} events={g.events} withProduct />
+            <div className="mt-2 hidden overflow-x-auto sm:block">
               <table className="simple">
                 <EventHead withProduct />
                 <tbody>
@@ -699,16 +730,22 @@ function CustomerView({
     const s = priceSource(r, c.id);
     return s === "own" ? "Their own price" : s === "chain" ? `${chainName} price` : "Default";
   };
+  /** "Oct 8, 2026 to Nov 25, 2026", "Nov 26, 2026 to today". */
+  const when = (p: { from: string; to: string | null }) => (
+    <>
+      <span className="whitespace-nowrap">{dateText(p.from)}</span> to{" "}
+      <span className="whitespace-nowrap">{p.to ? dateText(p.to) : "today"}</span>
+    </>
+  );
   const periodRows = (label: string, periods: PricePeriod[], unit: string) =>
     periods.map((p, i) => (
       <tr key={`${label}|${p.from}`}>
         <td>{i === 0 ? <b>{label}</b> : ""}</td>
-        <td className="whitespace-nowrap">{dateText(p.from)}</td>
-        <td className="whitespace-nowrap">{p.to ? dateText(p.to) : "Today"}</td>
-        <td className="num whitespace-nowrap text-right">
-          {p.row ? `${priceText(p.row.price)}${unit}` : <span className="tag extra">Price needed</span>}
+        <td className="small">{when(p)}</td>
+        <td className="whitespace-nowrap">
+          <span className="num">{p.row ? `${priceText(p.row.price)}${unit}` : <span className="tag extra">Price needed</span>}</span>
+          <span className="small muted block">{fromText(p.row)}</span>
         </td>
-        <td className="small">{fromText(p.row)}</td>
       </tr>
     ));
   // Freight: their own setting, else their chain's, over time.
@@ -767,10 +804,8 @@ function CustomerView({
               <thead>
                 <tr>
                   <th>Product</th>
-                  <th>From</th>
-                  <th>To</th>
-                  <th className="text-right">Price</th>
-                  <th>Where it comes from</th>
+                  <th>When</th>
+                  <th>Price</th>
                 </tr>
               </thead>
               <tbody>
@@ -782,7 +817,7 @@ function CustomerView({
                   return (
                     <Fragment key={g.group}>
                       <tr>
-                        <th colSpan={5} className="pt-3 text-left">
+                        <th colSpan={3} className="pt-3 text-left">
                           {g.group}
                         </th>
                       </tr>
@@ -791,7 +826,7 @@ function CustomerView({
                   );
                 })}
                 <tr>
-                  <th colSpan={5} className="pt-3 text-left">
+                  <th colSpan={3} className="pt-3 text-left">
                     Mohawk charges and freight
                   </th>
                 </tr>
@@ -801,20 +836,23 @@ function CustomerView({
                 {freightPeriods.map((p, i) => (
                   <tr key={`freight|${p.from}`}>
                     <td>{i === 0 ? <b>Freight</b> : ""}</td>
-                    <td className="whitespace-nowrap">{dateText(p.from)}</td>
-                    <td className="whitespace-nowrap">{p.to ? dateText(p.to) : "Today"}</td>
-                    <td className="num whitespace-nowrap text-right">
-                      {!p.row || p.row.method === "none"
-                        ? "None"
-                        : `${priceText(p.row.amount)} ${FREIGHT_LABEL[p.row.method].toLowerCase()}`}
+                    <td className="small">{when(p)}</td>
+                    <td>
+                      <span className="num">
+                        {!p.row || p.row.method === "none"
+                          ? "None"
+                          : `${priceText(p.row.amount)} ${FREIGHT_LABEL[p.row.method].toLowerCase()}`}
+                      </span>
+                      <span className="small muted block">
+                        {p.row?.customer_id === c.id ? "Their own" : p.row ? `${chainName} freight` : ""}
+                      </span>
                     </td>
-                    <td className="small">{p.row?.customer_id === c.id ? "Their own" : p.row ? `${chainName}` : ""}</td>
                   </tr>
                 ))}
                 {!freightPeriods.length && (
                   <tr>
                     <td>Freight</td>
-                    <td colSpan={4} className="small">
+                    <td colSpan={2} className="small">
                       None set
                     </td>
                   </tr>
