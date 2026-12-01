@@ -59,6 +59,9 @@ export default function CorrectBoxSheet({
       (id) => order.lines[id] > 0 && (id === productId || (!!group && data.products.get(id)?.packed_with === group)),
     );
     if (onOrder) return false;
+    // Same unit only: 15 packs of Chops 4 pk can't become Labeled Chops, which is ordered by the lb.
+    const lineUnit = order.units[w.product_id] ?? data.products.get(w.product_id)?.unit;
+    if (lineUnit !== data.products.get(productId)?.unit) return false;
     return !order.weights.some((x) => x.id !== w.id && x.product_id === w.product_id);
   })();
   const qtyText = order ? `${order.lines[w.product_id]} ${order.units[w.product_id] ?? data.products.get(w.product_id)?.unit ?? ""}`.trim() : "";

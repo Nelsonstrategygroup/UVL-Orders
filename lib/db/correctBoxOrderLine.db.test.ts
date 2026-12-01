@@ -16,14 +16,15 @@ const box = (n: number, i = 1) => `00000000-0000-4000-8000-0000000ce0${n}${i}`;
 
 beforeAll(async () => {
   db = await migratedDb();
-  const orders = [1, 2, 3, 4, 5, 6];
+  const orders = [1, 2, 3, 4, 5, 6, 7];
   await db.exec(`
     insert into auth.users (id) values ('${ADMIN}'), ('${PACKER}');
     insert into public.profiles (id, display_name, role) values ('${ADMIN}', 'Raven', 'admin'), ('${PACKER}', 'Chris', 'packing');
     insert into public.products (id, name, unit, group_name, price_unit) values
       ('cx-chops', 'CX Chops 4 pk', 'pack', 'Loins', 'lb'),
       ('cx-labeled', 'CX Labeled Chops', 'pack', 'Loins', 'lb'),
-      ('cx-racks', 'CX Racks', 'each', 'Racks', 'lb');
+      ('cx-racks', 'CX Racks', 'each', 'Racks', 'lb'),
+      ('cx-bylb', 'CX Chops by lb', 'lb', 'Loins', 'lb');
     insert into public.weeks (id) values ('${WEEK}');
     insert into public.customers (id, name) values ${orders.map((n) => `('${cust(n)}', 'CX store ${n}')`).join(", ")};
     insert into public.orders (id, week_id, customer_id, status) values
@@ -111,6 +112,21 @@ describe("change a box's product and the order line", () => {
     expect(await lines(6)).toEqual(["cx-chops 15", "cx-racks 2"]);
     expect(await as(PACKER, correct(6, "cx-labeled", false))).toBeNull();
     expect((await theBox(6)).product_id).toBe("cx-labeled");
+  });
+
+  test("refused when the new product isn't ordered in the line's unit; the box isn't changed", async () => {
+    expect(await as(ADMIN, correct(7, "cx-bylb", true))).toMatch(/The order is in packs/);
+    expect(await lines(7)).toEqual(["cx-chops 15"]);
+    expect((await theBox(7)).product_id).toBe("cx-chops");
+  });
+
+  test("the line keeps its unit: packs stay packs when the new product can be ordered in packs", async () => {
+    await db.exec("update public.products set alt_unit = 'pack' where id = 'cx-bylb'");
+    expect(await as(ADMIN, correct(7, "cx-bylb", true))).toBeNull();
+    const r = await db.query<{ product_id: string; unit: string | null }>(
+      `select product_id, unit from public.order_lines where order_id = '${ord(7)}'`,
+    );
+    expect(r.rows).toEqual([{ product_id: "cx-bylb", unit: "pack" }]);
   });
 
   test("the three-argument call still works (the box only)", async () => {
