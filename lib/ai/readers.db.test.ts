@@ -141,9 +141,10 @@ describe("each role sees what its screens allow (role defaults)", () => {
     }
   });
 
-  test("Operations lead (office): no money", async () => {
+  test("Operations lead (office): prices to look at (Lucas, 11/30/26), no other money", async () => {
     expect(await canSelect("ai_reader_office", "orders")).toBe(true);
-    for (const v of ["prices", "invoices", "pnl_income", "kill_lambs", "freezer_box_values"]) {
+    expect(await canSelect("ai_reader_office", "prices")).toBe(true);
+    for (const v of ["invoices", "pnl_income", "kill_lambs", "freezer_box_values"]) {
       expect(await canSelect("ai_reader_office", v), v).toBe(false);
     }
   });

@@ -353,9 +353,9 @@ Columns: order_id (uuid), part_id (text), slot (integer), product_id (text)
 <!-- /columns -->
 
 ### prices
-Sale prices: a default per product (`customer_id` blank) and customer prices, each from `effective_from`. A sale uses the newest price effective on the invoice date, the customer's own first. Heart, Liver and Kidney share one price (on Heart).
+Sale prices: a default per product (`customer_id` blank) and customer prices, each from `effective_from`. A sale uses the newest price effective on the invoice date, the customer's own first. Heart, Liver and Kidney share one price (on Heart). A customer or chain price with `ends_on` set stops after that day: from the next day that level has no price (the chain’s, else the default, applies), and an older price of the same customer does not come back. `reason` is why it changed (optional), `entered_at` / `entered_by_name` when and by whom it was typed in.
 <!-- columns -->
-Columns: id (uuid), product_id (text), customer_id (uuid), price (numeric), effective_from (date), note (text)
+Columns: id (uuid), product_id (text), customer_id (uuid), price (numeric), effective_from (date), note (text), reason (text), entered_at (timestamp with time zone), entered_by_name (text), ends_on (date)
 <!-- /columns -->
 
 ### carcass_charges
@@ -551,7 +551,7 @@ Packing and the box labels split each order line into boxes the same way:
 ### A draft invoice's total (needs: invoices, invoice_lines, prices, carcass_charges, freight_charges, customers, products, payments)
 A finalized or sent invoice's `total` is stored and official. A draft's total is worked out on the Invoices screen:
 - Its packed lines come from packing: for products priced per lb (`products.price_unit` = 'lb'), the quantity is the sum of the packed boxes' net weights; otherwise the count. What was ordered doesn't change the bill.
-- Price: the line's own `unit_price` if it has one; else the newest `prices` row on or before the invoice date for that location, else for its chain (`customers.parent_customer_id`, PCC), else the default (`customer_id` blank). A store's own price wins even over a newer chain price. No price: the line shows "Price needed" and adds nothing.
+- Price: the line's own `unit_price` if it has one; else the newest `prices` row on or before the invoice date for that location (unless its `ends_on` is before the date), else for its chain (`customers.parent_customer_id`, PCC), else the default (`customer_id` blank). A store's own price wins even over a newer chain price. No price: the line shows "Price needed" and adds nothing.
 - Line total = quantity × price, rounded half up to the cent, minus the discount (a dollar amount, or a percent of the line rounded to the cent).
 - Mohawk carcass charges: under a line whose product has a charge on the date (`carcass_charges`, looked up like a price), carcasses ordered (else boxes) × the charge.
 - Freight: one line from the location's newest `freight_charges` row on or before the date (else its chain's): `method` per_delivery = 1, per_box = boxes, per_pallet = pallets carrying its boxes, per_lb = the boxes' net weight; × `amount`. None when the method is 'none' or the amount is 0.
