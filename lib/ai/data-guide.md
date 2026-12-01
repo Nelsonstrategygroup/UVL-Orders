@@ -299,9 +299,9 @@ Columns: id (uuid), entry_date (date), product_id (text), qty (numeric), note (t
 <!-- /columns -->
 
 ### freezer_boxes
-Boxes put in the freezer, each with count and weight, lot and barcode. `qty_left` is what's still in it. `counts_as_income` = counted as that week's freezer income.
+Boxes put in the freezer, each with its weight, lot and barcode. `qty` is NOT a count of pieces: a box nobody counted went in as qty 1 (one box), or its weight for a product sold by the pound. `count_in_box` is how many pieces or packs are in the box when someone counted; blank = not recorded (say "not counted", never 1). `qty_left` is what's still in it, in qty's terms. For what's in the freezer give boxes, pounds (`weight_lb`) and the counts that are known. `counts_as_income` = counted as that week's freezer income.
 <!-- columns -->
-Columns: id (uuid), product_id (text), qty (numeric), qty_left (numeric), weight_lb (numeric), gtin (text), serial (text), serial_date (date), case_no (text), pack_date (date), lot (text), product_confirmed (boolean), source (text), reason (text), note (text), added_on (date), week_id (date), counts_as_income (boolean), count_id (uuid), created_by (uuid)
+Columns: id (uuid), product_id (text), qty (numeric), qty_left (numeric), weight_lb (numeric), gtin (text), serial (text), serial_date (date), case_no (text), pack_date (date), lot (text), product_confirmed (boolean), source (text), reason (text), note (text), added_on (date), week_id (date), counts_as_income (boolean), count_id (uuid), created_by (uuid), count_in_box (numeric)
 <!-- /columns -->
 
 ### freezer_takes
@@ -319,7 +319,7 @@ Columns: id (uuid), kind (text), product_ids (text[]), status (text), count_date
 ### freezer_count_items
 Boxes scanned or counted by hand in a freezer count, and what was decided for each.
 <!-- columns -->
-Columns: id (uuid), count_id (uuid), kind (text), product_id (text), qty (numeric), weight_lb (numeric), gtin (text), serial (text), pack_date (date), lot (text), decision (text), voided (boolean), scanned_at (timestamp with time zone)
+Columns: id (uuid), count_id (uuid), kind (text), product_id (text), qty (numeric), weight_lb (numeric), gtin (text), serial (text), pack_date (date), lot (text), decision (text), voided (boolean), scanned_at (timestamp with time zone), count_in_box (numeric)
 <!-- /columns -->
 
 ### freezer_box_values

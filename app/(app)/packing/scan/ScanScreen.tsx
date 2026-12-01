@@ -72,6 +72,8 @@ import {
   type MoveTarget,
 } from "../MoveBox";
 import { setBoxLot, type BoxUpload } from "@/lib/db/scanning";
+import { freezerBoxFor, maybeFreezerBoxes, needsFreezerAsk, type ScanFreezerBox } from "@/lib/calc/freezerOut";
+import { niceDate } from "@/lib/dates";
 import { badScan, goodScan, unlockSound } from "@/lib/scan/feedback";
 import {
   decideScan,
@@ -124,6 +126,12 @@ type Base = {
   warnings: string[];
   /** "GTIN:serial", to stop a second scan of the same box before it uploads. */
   serialKey: string | null;
+  /**
+   * A box from the freezer (Lucas, 11/30/26): saved to a store, it comes out of
+   * the freezer. `label`: a box typed in with no label that Chris said is this
+   * one; it gets this label first.
+   */
+  freezer?: { box: ScanFreezerBox; label: boolean };
 };
 
 /**
@@ -141,6 +149,8 @@ type Pending = {
   route: Route;
   tag: string;
   palletPick: string | null;
+  /** A freezer box going to an order without the product: Chris said yes. */
+  freezerYes?: boolean;
 };
 
 export default function ScanScreen() {
@@ -175,6 +185,9 @@ export default function ScanScreen() {
   const scanInput = useRef<HTMLInputElement>(null);
   const [question, setQuestion] = useState<Question | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  // A freezer box (11/30/26): "Is this the 39.85 lb Racks box from the freezer?" and "Add it to X's order?"
+  const [maybe, setMaybe] = useState<{ base: Base; boxes: ScanFreezerBox[] } | null>(null);
+  const [freezerAsk, setFreezerAsk] = useState<{ p: Pending; customer: string } | null>(null);
   // A box scanned again: shown as recorded, with That's right / Wrong store / Wrong pallet / Remove scan.
   const [dup, setDup] = useState<FoundBox | null>(null);
   // Move a box: to another store and its pallet, or another pallet (opened with that choice first).
@@ -207,7 +220,7 @@ export default function ScanScreen() {
     return () => clearTimeout(t);
   }, [scanning, pending, shown]);
   // Bluetooth scanner: the box it types into keeps the focus whenever nothing else is open, so the next label goes in.
-  const scannerReady = mode === "bluetooth" && !pending && !dup && !moving && !question && !manual;
+  const scannerReady = mode === "bluetooth" && !pending && !dup && !moving && !question && !manual && !maybe && !freezerAsk;
   useEffect(() => {
     if (!scannerReady) return;
     const t = setTimeout(() => scanInput.current?.focus({ preventScroll: true }), 60);
@@ -255,6 +268,11 @@ export default function ScanScreen() {
     if (!data) return;
     const { base } = p;
     const name = products ? boxName(base.productId, products) : "Box";
+    // A freezer box with no store stays in the freezer: nothing is saved (11/30/26).
+    if (p.pick == null && base.freezer) {
+      setPending(null);
+      return show({ ok: true, title: `${name} · ${fmt(base.upload.weight)} lb`, big: "In the freezer", detail: "Left in the freezer. Nothing was saved." });
+    }
     if (p.pick == null) {
       // Chris tapped this by accident on 11/16/26.
       if (!window.confirm("Unassign this box? It will move to Not assigned at the top of Packing.")) return;
@@ -304,7 +322,26 @@ export default function ScanScreen() {
     let pallet = chosenPallet(p, ro, routePallets(data));
     let tag = pallet?.tag ?? p.tag.trim();
     if (!tag) return toast("Write a tag on the pallet, then type it here.");
+    // A freezer box for an order without that product: ask first (Lucas, 11/30/26).
+    if (!p.freezerYes && needsFreezerAsk(!!base.freezer, !!onOrderAs(base.productId, order.lines, data.packing.products))) {
+      setPending(null);
+      badScan();
+      return setFreezerAsk({ p, customer: order.labelCustomer });
+    }
     try {
+      // A box typed into the freezer with no label: it gets this label first, so packing takes it out of the freezer.
+      if (base.freezer?.label && base.upload.gtin && base.upload.serial)
+        await enqueue({
+          type: "freezer-label",
+          box_id: base.freezer.box.id,
+          gtin: base.upload.gtin,
+          serial: base.upload.serial,
+          serial_date: base.upload.serial_date ?? null,
+          case_no: base.upload.case_no ?? null,
+          pack_date: base.upload.pack_date ?? null,
+          lot: base.upload.lot ?? null,
+          raw_scan: base.upload.raw_scan ?? null,
+        });
       if (!pallet) {
         const id = crypto.randomUUID();
         await enqueue({
@@ -378,9 +415,24 @@ export default function ScanScreen() {
       ok: true,
       title: `${name} · ${fmt(base.upload.weight)} lb`,
       big: `→ ${tag}`,
-      detail: `${order.labelCustomer}${order.group ? ` · via ${order.group}` : ""}${online ? "" : " · on this phone"}`,
+      detail: `${order.labelCustomer}${order.group ? ` · via ${order.group}` : ""}${base.freezer ? " · out of the freezer" : ""}${online ? "" : " · on this phone"}`,
       warnings: base.warnings,
     });
+  }
+
+  /** A box read: a freezer box is marked; one that may be a box typed into the freezer asks first. */
+  function readBox(base: Base) {
+    if (!data) return;
+    const fb = base.upload.gtin ? freezerBoxFor(data.freezerBoxes, base.upload.gtin, base.upload.serial ?? null) : null;
+    if (fb) return routeBox({ ...base, freezer: { box: fb, label: false } });
+    const maybeBoxes = base.upload.serial
+      ? maybeFreezerBoxes(data.freezerBoxes, { productId: base.productId, lot: base.upload.lot ?? null, weightLb: base.upload.weight }, data.packing.products)
+      : [];
+    if (maybeBoxes.length) {
+      goodScan();
+      return setMaybe({ base, boxes: maybeBoxes });
+    }
+    routeBox(base);
   }
 
   /** A box is read: lock mode saves it straight away; otherwise suggest. */
@@ -431,6 +483,14 @@ export default function ScanScreen() {
     const step = decideScan(raw, ctx, answers);
     if (step.kind === "misread")
       return show({ ok: false, title: "Scan again", detail: step.message });
+    // Locked, and the product isn't on the order: a freezer box gets its own question when it's saved (11/30/26).
+    if (step.kind === "off-order" && data) {
+      const lot = step.box.lot ?? ctx.lots.get(lotKey(step.box.gtin, step.box.packDate)) ?? null;
+      const fromFreezer =
+        !!freezerBoxFor(data.freezerBoxes, step.box.gtin, step.box.serial) ||
+        (!!step.box.serial && maybeFreezerBoxes(data.freezerBoxes, { productId: step.productId, lot, weightLb: step.box.weightLb }, data.packing.products).length > 0);
+      if (fromFreezer) return handle(raw, { ...answers, addOffOrder: true, productId: step.productId });
+    }
     if (step.kind === "duplicate") {
       // Show the box as recorded, with ways to put it right (10/26/26).
       const found = findBox(data!, step.box.gtin, step.box.serial);
@@ -466,7 +526,7 @@ export default function ScanScreen() {
           detail: 'Use "Label won\'t scan" and type the weight.',
         });
       setShown(null);
-      return routeBox({
+      return readBox({
         productId: step.productId,
         upload: {
           client_id: crypto.randomUUID(),
@@ -646,6 +706,59 @@ export default function ScanScreen() {
           />
         )}
 
+        {maybe && (
+          <MaybeFreezerCard
+            base={maybe.base}
+            boxes={maybe.boxes}
+            products={data.packing.products}
+            onPick={(fb) => {
+              const b = maybe.base;
+              setMaybe(null);
+              routeBox({ ...b, freezer: { box: fb, label: true } });
+            }}
+            onNo={() => {
+              const b = maybe.base;
+              setMaybe(null);
+              routeBox(b);
+            }}
+          />
+        )}
+
+        {freezerAsk && (
+          <div className="route-card" role="alertdialog" aria-label="A box from the freezer">
+            <h3 className="mt-0 mb-1 text-[1.35rem]">
+              This box is from the freezer. Add it to {freezerAsk.customer}&apos;s order?
+            </h3>
+            <p className="m-0 mb-2">
+              {freezerAsk.customer} didn&apos;t order {products ? boxName(freezerAsk.p.base.productId, products) : "this"}. Yes packs it for them, and
+              their invoice bills it by its weight, marked &quot;not on the order&quot;. No leaves it in the freezer.
+            </p>
+            <div className="grid gap-2">
+              <button
+                type="button"
+                className="bigbtn mt-0!"
+                onClick={() => {
+                  const a = freezerAsk;
+                  setFreezerAsk(null);
+                  void confirm({ ...a.p, freezerYes: true });
+                }}
+              >
+                Yes, add it to {freezerAsk.customer}&apos;s order
+              </button>
+              <button
+                type="button"
+                className="bigbtn alt mt-0!"
+                onClick={() => {
+                  setFreezerAsk(null);
+                  show({ ok: true, title: "Left in the freezer", detail: "Nothing was saved." });
+                }}
+              >
+                No, leave it in the freezer
+              </button>
+            </div>
+          </div>
+        )}
+
         {dup?.earlier && !moving && (
           <EarlierCard
             b={dup}
@@ -675,7 +788,7 @@ export default function ScanScreen() {
           />
         )}
 
-        {!pending && !dup && !mode && (
+        {!pending && !maybe && !freezerAsk && !dup && !mode && (
           <div className="mt-3 grid gap-2">
             <p className="lbl m-0">How are you scanning?</p>
             <button
@@ -702,7 +815,7 @@ export default function ScanScreen() {
             </button>
           </div>
         )}
-        {!pending && !dup && mode && (
+        {!pending && !maybe && !freezerAsk && !dup && mode && (
           <div className="scanmode mt-3">
             <span className="flex-1">
               <b>{mode === "bluetooth" ? "Bluetooth scanner" : "Phone camera"}</b>
@@ -718,7 +831,7 @@ export default function ScanScreen() {
             </button>
           </div>
         )}
-        {mode === "bluetooth" && !pending && !dup && (
+        {mode === "bluetooth" && !pending && !maybe && !freezerAsk && !dup && (
           <ScannerBox
             inputRef={scanInput}
             label="Scanner reads into here"
@@ -726,7 +839,7 @@ export default function ScanScreen() {
             onRead={onRead}
           />
         )}
-        {shown && !pending && !dup && (
+        {shown && !pending && !maybe && !freezerAsk && !dup && (
           <div
             className={`scanresult ${shown.ok ? "ok" : "bad"}`}
             role="status"
@@ -746,7 +859,7 @@ export default function ScanScreen() {
           </div>
         )}
         <CameraScanner
-          active={mode === "camera" && !pending && !dup && !moving}
+          active={mode === "camera" && !pending && !maybe && !freezerAsk && !dup && !moving}
           onRead={onRead}
         />
       </div>
@@ -1032,6 +1145,11 @@ function SuggestCard({
       <p className="m-0 text-[1.1rem]">
         <b>{product ? boxName(product.id, data.packing.products, order?.lines) : "Box"}</b> · {fmt(weight)} lb
       </p>
+      {p.base.freezer && (
+        <div className="scanwarn">
+          From the freezer (in since {niceDate(p.base.freezer.box.added_on)}). Saved to a store, it comes out of the freezer.
+        </div>
+      )}
       {p.base.warnings.map((w) => (
         <div key={w} className="scanwarn">
           ⚠ {w}
@@ -1083,11 +1201,13 @@ function SuggestCard({
         </>
       ) : !order ? (
         <>
-          <div className="route-tag none">Unassigned</div>
+          <div className="route-tag none">{p.base.freezer ? "Stays in the freezer" : "Unassigned"}</div>
           <p className="m-0 text-[1.1rem]">
-            {p.list.length
-              ? "Kathy will choose who it goes to."
-              : "No open orders need this product."}
+            {p.base.freezer
+              ? `${p.list.length ? "" : "No open orders need this product. "}Leave it in the freezer, or pick a customer.`
+              : p.list.length
+                ? "Kathy will choose who it goes to."
+                : "No open orders need this product."}
           </p>
         </>
       ) : (
@@ -1200,7 +1320,9 @@ function SuggestCard({
           >
             {order
               ? `${over ? "Yes, add it anyway: " : ""}${pallet ? `Put on ${pallet.tag}` : `Start ${p.tag.trim() || "pallet"} and put it on`}`
-              : "Save as unassigned"}
+              : p.base.freezer
+                ? "Leave it in the freezer"
+                : "Save as unassigned"}
           </button>
           {several && !over && (
             <button
@@ -1263,11 +1385,67 @@ function SuggestCard({
               })
             }
           >
-            Unassigned (extras)
+            {p.base.freezer ? "Leave it in the freezer" : "Unassigned (extras)"}
           </button>
         )}
         <button type="button" className="btn ghost" onClick={onCancel}>
           Cancel, scan again
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The scanned box may be one typed into the freezer with no label: the same
+ * product (or packed with it) and lot (Lucas, 11/30/26). Closest weight first.
+ */
+function MaybeFreezerCard({
+  base,
+  boxes,
+  products,
+  onPick,
+  onNo,
+}: {
+  base: Base;
+  boxes: ScanFreezerBox[];
+  products: Map<string, PackProduct>;
+  onPick: (b: ScanFreezerBox) => void;
+  onNo: () => void;
+}) {
+  const name = boxName(base.productId, products);
+  const one = boxes.length === 1 ? boxes[0] : null;
+  const lb = (b: ScanFreezerBox) => (b.weight_lb != null ? `${fmt(b.weight_lb)} lb` : "unweighed");
+  return (
+    <div className="route-card" role="dialog" aria-label="A box from the freezer?">
+      <p className="m-0 text-[1.1rem]">
+        <b>{name}</b> · {fmt(base.upload.weight)} lb · lot {base.upload.lot}
+      </p>
+      <h3 className="mt-2 mb-1 text-[1.35rem]">
+        {one ? `Is this the ${lb(one)} ${products.get(one.product_id)?.name ?? name} box from the freezer?` : "Is this a box from the freezer?"}
+      </h3>
+      <p className="small m-0 mb-2">
+        {one
+          ? `It went in ${niceDate(one.added_on)} without its label scanned.`
+          : `The freezer has ${boxes.length} boxes of this lot without their labels scanned. Tap the one this is (closest weight first).`}
+      </p>
+      <div className="grid gap-2">
+        {one ? (
+          <button type="button" className="bigbtn mt-0!" onClick={() => onPick(one)}>
+            Yes, it&apos;s from the freezer
+          </button>
+        ) : (
+          boxes.slice(0, 6).map((b) => (
+            <button key={b.id} type="button" className="route-store" onClick={() => onPick(b)}>
+              <span className="route-store-name">{lb(b)}</span>
+              <small>
+                {products.get(b.product_id)?.name ?? ""} · in {niceDate(b.added_on)}
+              </small>
+            </button>
+          ))
+        )}
+        <button type="button" className="bigbtn alt mt-0!" onClick={onNo}>
+          No, it&apos;s a new box
         </button>
       </div>
     </div>

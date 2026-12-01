@@ -2,6 +2,7 @@
 // remembered per GTIN + pack date. Packing's scan screen and Setup use these.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ScanFreezerBox } from "../calc/freezerOut";
 import type { DuplicateScanRow } from "../calc/notSaved";
 import { withSource } from "./source";
 
@@ -225,6 +226,29 @@ export async function loadEarlierBoxes(db: SupabaseClient, week: string): Promis
   }
   earlierCache = { week, at: Date.now(), rows };
   return rows;
+}
+
+/** Boxes in the freezer, for Scan boxes: a freezer box scanned comes out of the freezer (Lucas, 11/30/26). */
+export async function loadScanFreezerBoxes(db: SupabaseClient): Promise<ScanFreezerBox[]> {
+  const out: ScanFreezerBox[] = [];
+  for (let from = 0; ; from += EARLIER_PAGE) {
+    const { data, error } = await db
+      .from("freezer_boxes")
+      .select("id, product_id, gtin, serial, lot, weight_lb, count_in_box, added_on")
+      .gt("qty_left", 0)
+      .order("id")
+      .range(from, from + EARLIER_PAGE - 1);
+    if (error) throw new Error(error.message);
+    const page = (data ?? []) as Record<string, unknown>[];
+    for (const r of page)
+      out.push({
+        ...(r as unknown as ScanFreezerBox),
+        weight_lb: r.weight_lb == null ? null : Number(r.weight_lb),
+        count_in_box: r.count_in_box == null ? null : Number(r.count_in_box),
+      });
+    if (page.length < EARLIER_PAGE) break;
+  }
+  return out;
 }
 
 /** Scans refused because their label was already used, not yet dealt with. */
