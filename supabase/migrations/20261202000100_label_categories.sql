@@ -101,7 +101,7 @@ update public.products set label_category_id = 'trim' where id = 'letrim';
 -- Products offered now, with Kathy's order within each category. AO Legs are
 -- the H-out legs, last. Chops go with Loins (Lucas, 11/30/26). Misc follows
 -- Kathy's list: ground lamb, stew meat, whole lambs, organ meats, then the rest.
--- Boneless Sirloin, Tenderloin and Organ Grind wait in Misc for Kathy.
+-- Boneless Sirloin and Tenderloin go with Loins, Organ Grind in Misc (Lucas, 11/30/26).
 with place (id, cat, n) as (values
   ('cp-bi-legs', 'legs', 10),
   ('cp-bls-legs', 'legs', 20),
@@ -142,9 +142,9 @@ with place (id, cat, n) as (values
   ('6f08df7c-784a-4e9b-8e63-ce7e2c674497', 'misc', 150),         -- Pepper Sticks
   ('0e143437-77db-403e-97ae-8b2ae3ce8d9f', 'misc', 160),         -- Jalapeno Honey Pepper Sticks
   ('63ac1711-d20c-4ffe-8947-00afedc60b3b', 'misc', 170),         -- Lamb Breast
-  ('335f0ae7-311e-4859-8a37-d95b942f1aa3', 'misc', 180),         -- Boneless Sirloin (ask Kathy)
-  ('1ed2606a-3bb2-423b-94c1-56b7fa3e1d56', 'misc', 190),         -- Tenderloin (ask Kathy)
-  ('fe6ef79a-386c-444d-a479-3a71b304a64f', 'misc', 200)          -- Organ Grind (ask Kathy)
+  ('335f0ae7-311e-4859-8a37-d95b942f1aa3', 'loins', 33),         -- Boneless Sirloin
+  ('1ed2606a-3bb2-423b-94c1-56b7fa3e1d56', 'loins', 36),         -- Tenderloin
+  ('fe6ef79a-386c-444d-a479-3a71b304a64f', 'misc', 180)          -- Organ Grind
 )
 update public.products p set label_category_id = place.cat, label_sort = place.n
   from place where p.id = place.id;
