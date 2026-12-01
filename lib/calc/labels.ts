@@ -89,6 +89,8 @@ export type LabelTable = {
   noBox: boolean;
   /** Packed together (Organs): one write-in label per store; these tables come last. */
   together?: boolean;
+  /** The box label category it prints in ("Legs"; lib/calc/labelCategories.ts); "" or missing: none set up. */
+  category?: string;
 };
 
 export type LabelList = {
@@ -269,6 +271,6 @@ export function labelState(row: Pick<LabelRow, "print">, stored: StoredLabel | u
 }
 
 /** Every box row of the report, in report order (grouped by product), as the labels to print. */
-export function reportLabels(list: LabelList): (LabelRow & { productId: string })[] {
-  return list.tables.flatMap((t) => t.rows.map((r) => ({ ...r, productId: t.product.id })));
+export function reportLabels(list: LabelList): (LabelRow & { productId: string; category: string })[] {
+  return list.tables.flatMap((t) => t.rows.map((r) => ({ ...r, productId: t.product.id, category: t.category ?? "" })));
 }

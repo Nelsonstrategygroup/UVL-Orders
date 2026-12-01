@@ -2,7 +2,7 @@
 
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
-import { alignmentPdf, labelsPdf, PAGE, parseRange, placeLabels, slotBox, type PrintLabel } from "./avery5963";
+import { alignmentPdf, headingLine, labelsPdf, PAGE, parseRange, placeLabels, placeSections, slotBox, type PrintLabel } from "./avery5963";
 
 const label = (n: number): PrintLabel => ({ number: n, name: "PCC", location: "#02 Kirkland", qty: "6", unit: "", product: "BLS Legs", boxNo: 1, boxCount: 2, boxType: "MVM" });
 
@@ -45,6 +45,46 @@ describe("start at label", () => {
     const p = placeLabels(12, 1);
     expect(p[9]).toEqual({ page: 0, slot: 10 });
     expect(p[11]).toEqual({ page: 1, slot: 2 });
+  });
+});
+
+describe("each category on its own sheets (Kathy, 11/29/26)", () => {
+  it("each category starts at position 1 of a new sheet; the rest of its last sheet is blank", () => {
+    const { places, headings, blanks } = placeSections([
+      { name: "Legs", count: 12 },
+      { name: "Shoulders", count: 0 },
+      { name: "Loins", count: 3 },
+      { name: "Misc", count: 10 },
+    ]);
+    expect(places).toHaveLength(25);
+    expect(places[0]).toEqual({ page: 0, slot: 1 });
+    expect(places[11]).toEqual({ page: 1, slot: 2 }); // Legs ends partway down sheet 2: positions 3 to 10 blank
+    expect(places[12]).toEqual({ page: 2, slot: 1 }); // Shoulders has none: skipped, no empty page. Loins starts top left.
+    expect(places[14]).toEqual({ page: 2, slot: 3 });
+    expect(places[15]).toEqual({ page: 3, slot: 1 }); // Misc fills a sheet exactly: no blanks
+    expect(places[24]).toEqual({ page: 3, slot: 10 });
+    expect(blanks).toBe(8 + 7);
+    expect(headings).toEqual([
+      { page: 0, name: "Legs", pageNo: 1, pageCount: 2 },
+      { page: 1, name: "Legs", pageNo: 2, pageCount: 2 },
+      { page: 2, name: "Loins", pageNo: 1, pageCount: 1 },
+      { page: 3, name: "Misc", pageNo: 1, pageCount: 1 },
+    ]);
+  });
+
+  it("the heading sits in the top margin, off the labels: 'Legs · page 1 of 2'", () => {
+    const h = headingLine({ page: 0, name: "Legs", pageNo: 1, pageCount: 2 });
+    expect(h.text).toBe("Legs · page 1 of 2");
+    const top = slotBox(1).y + slotBox(1).h; // top edge of the first label row
+    expect(h.y - 0.207 * h.size).toBeGreaterThan(top); // descenders stay above the labels
+    expect(PAGE.h - (h.y + 0.718 * h.size)).toBeGreaterThan(0.2 * 72); // clear of the paper's edge
+  });
+
+  it("the PDF has one page per category sheet, and every label once", async () => {
+    const labels = Array.from({ length: 15 }, (_, i) => label(i + 1));
+    const doc = await PDFDocument.load(await labelsPdf(labels, { start: 7, sections: [{ name: "Legs", count: 12 }, { name: "Loins", count: 3 }] }));
+    expect(doc.getPageCount()).toBe(3);
+    await expect(labelsPdf(labels, { sections: [{ name: "Legs", count: 2 }] })).rejects.toThrow();
   });
 });
 

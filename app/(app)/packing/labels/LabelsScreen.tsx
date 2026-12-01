@@ -80,6 +80,7 @@ export default function LabelsScreen() {
           print: l.print,
           productId: l.productId,
           customer: l.customer,
+          category: l.category,
           number: nums.get(l.key)!.number,
           name: l.name,
           location: l.location,
@@ -204,9 +205,11 @@ export default function LabelsScreen() {
         {!list.tables.length && <p className="empty">No orders to label for this week.</p>}
 
         <div className="ls-cols">
-          {list.tables.map((t) => (
+          {list.tables.map((t, ti) => (
             <table key={t.product.id} id={`lt-${t.product.id}`} className={`ls-table${t.together ? " ls-together" : ""}`}>
               <caption>
+                {/* The box label category, over its first product (Kathy, 11/29/26). */}
+                {t.category && t.category !== list.tables[ti - 1]?.category && <span className="ls-cat">{t.category}</span>}
                 {t.product.name}
                 <span>
                   {" "}

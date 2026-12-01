@@ -8,6 +8,7 @@ import { boxName, groupLead, packedWith } from "../calc/packTogether";
 import { qtyText } from "../orders";
 import { customerRank, displayName } from "../calc/customers";
 import { labelCustomer, labelList, reportLabels, type LabelList } from "../calc/labels";
+import { orderTablesByCategory, type LabelCategory } from "../calc/labelCategories";
 import { sheetRows, type SheetLabel, type SheetRow } from "../calc/packSheet";
 import type { BoxSetup } from "../calc/boxes";
 import { num } from "../calc/num";
@@ -39,6 +40,9 @@ export type PackProduct = {
   label_name: string;
   /** Weight blanks on the packing sheet when the box count isn't known; null: the setting. */
   pack_blanks: number | null;
+  /** Its box label category and place in it (12/2/26); missing on a copy kept before then. */
+  label_category_id?: string | null;
+  label_sort?: number | null;
 };
 
 /** Marks on one line: an optional piece count, not filled, and a flag. */
@@ -133,6 +137,8 @@ export type PackingData = {
   labelNumbers: Map<string, number>;
   /** Weight blanks on the packing sheet: when the box count isn't known, and spares after known boxes. */
   blanks: { unknown: number; spare: number };
+  /** Box label categories (12/2/26), in any order; missing on a copy kept before then (labels print by product group). */
+  labelCategories?: LabelCategory[];
 };
 
 /** A distributor as the paperwork needs it (Setup > Ships to; 11/2/26). */
@@ -234,7 +240,7 @@ const WEIGHT_COLS =
   "id, product_id, weight, box_no, slot, label_no, box_type_id, off_order, extra_ok_by, extra_ok_at, created_by, created_at, source, gtin, serial, lot, case_no, pallet_id, client_id, label_product_id, corrected_at, corrected_by, correction_reason";
 
 export async function loadPacking(db: SupabaseClient, week: string): Promise<PackingData> {
-  const [weekRow, orders, customers, groups, products, people, sheet, labels, settings, loose] = await Promise.all([
+  const [weekRow, orders, customers, groups, products, people, sheet, labels, settings, loose, labelCats] = await Promise.all([
     db.from("weeks").select("process_date, labels_hash, labels_printed_at").eq("id", week).maybeSingle(),
     db
       .from("orders")
@@ -245,7 +251,8 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     db.from("customers").select("id, name, active, call_day, parent_customer_id, notes, ships_to_point_id"),
     // Everything, so the paperwork's fields (short name, code, color) can't break Packing before their migration runs.
     db.from("consolidation_points").select("*"),
-    db.from("products").select("id, name, unit, sort, lb_per_unit, pieces_per_pack, per_box, active, group_name, box_lb_min, box_lb_max, label_name, pack_blanks, packed_with, fills_product_id").order("sort"),
+    // Everything, so the label category columns (12/2/26) can't break Packing before their migration runs.
+    db.from("products").select("*").order("sort"),
     db.from("profiles").select("id, display_name"),
     // The INV#: the week's invoice number (the same on the cut sheet, manifest and invoices).
     db.from("weeks").select("invoice_number").eq("id", week).maybeSingle(),
@@ -257,6 +264,8 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
       .select(WEIGHT_COLS)
       .eq("week_id", week)
       .is("order_id", null),
+    // Box label categories (12/2/26): without them the labels print by product group, as before.
+    db.from("label_categories").select("id, name, sort, is_default"),
   ]);
 
   const custList = must(customers) as {
@@ -409,6 +418,7 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     box_lb_min: x.box_lb_min == null ? null : num(x.box_lb_min),
     box_lb_max: x.box_lb_max == null ? null : num(x.box_lb_max),
     pack_blanks: x.pack_blanks == null ? null : num(x.pack_blanks),
+    label_sort: x.label_sort == null ? null : num(x.label_sort),
   }));
   const set = must(settings) as {
     pack_unknown_blanks: number;
@@ -426,6 +436,7 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     labelsPrintedAt: wr?.labels_printed_at ?? null,
     invNumber: inv?.trim() || null,
     products: new Map(prods.map((p) => [p.id, p])),
+    labelCategories: labelCats.error ? [] : ((labelCats.data ?? []) as LabelCategory[]),
     unassigned: ((loose.error ? [] : loose.data) as WeightRow[]).map((w) => toWeight(w)),
     points: pointName,
     distributors,
@@ -495,7 +506,7 @@ export async function savePallet(db: SupabaseClient, orderId: string, pallet: st
 
 /** The box label list for a week's packing data (SPEC 12.5). With `palletOf` (customer -> planned pallet tag), each label carries its store's pallet. */
 export function packingLabels(data: PackingData, boxes: BoxSetup, palletOf?: Map<string, string>): LabelList {
-  return labelList(
+  const list = labelList(
     data.orders.map((o) => ({
       ...(palletOf ? { pallet: palletOf.get(o.customerId) ?? null } : {}),
       customer: o.labelCustomer,
@@ -509,6 +520,8 @@ export function packingLabels(data: PackingData, boxes: BoxSetup, palletOf?: Map
     data.products,
     boxes,
   );
+  // Category by category (Kathy, 11/29/26), so every screen numbers the boxes in the same order.
+  return { ...list, tables: orderTablesByCategory(list.tables, data.products, data.labelCategories) };
 }
 
 /** The box rows the packing sheet needs, from the week's box label list. */

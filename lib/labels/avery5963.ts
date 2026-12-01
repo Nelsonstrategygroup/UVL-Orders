@@ -49,6 +49,42 @@ export function placeLabels(count: number, start = 1): { page: number; slot: num
   });
 }
 
+/** A run of labels that starts on a sheet of its own: a category ("Legs") and how many labels it has. */
+export type SheetSection = { name: string; count: number };
+
+/** The small line in the top margin of a sheet: "Legs · page 1 of 3". */
+export type SheetHeading = { page: number; name: string; pageNo: number; pageCount: number };
+
+/**
+ * Each section on sheets of its own (Kathy, 11/29/26): it starts at position
+ * 1 of a new sheet, and the rest of its last sheet is left blank. Sections
+ * with no labels are skipped. Returns where each label goes, in order, and
+ * the heading for each sheet.
+ */
+export function placeSections(sections: SheetSection[]): { places: { page: number; slot: number }[]; headings: SheetHeading[]; blanks: number } {
+  const places: { page: number; slot: number }[] = [];
+  const headings: SheetHeading[] = [];
+  let page = 0;
+  let blanks = 0;
+  for (const s of sections) {
+    if (s.count <= 0) continue;
+    const pageCount = Math.ceil(s.count / PER_SHEET);
+    for (let i = 0; i < s.count; i++) places.push({ page: page + Math.floor(i / PER_SHEET), slot: (i % PER_SHEET) + 1 });
+    for (let n = 0; n < pageCount; n++) headings.push({ page: page + n, name: s.name, pageNo: n + 1, pageCount });
+    blanks += pageCount * PER_SHEET - s.count;
+    page += pageCount;
+  }
+  return { places, headings, blanks };
+}
+
+/** The heading's text and where it goes: in the top margin (0.5" on Avery 5963), above the first label, off every label. */
+export function headingLine(h: SheetHeading, offset: Offset = { x: 0, y: 0 }): { text: string; x: number; y: number; size: number } {
+  const size = 10;
+  // Baseline 0.36" from the top edge: the text sits about 0.22" to 0.4" down, clear of the label below (0.5")
+  // and of most printers' unprintable edge (about 0.17" to 0.25").
+  return { text: `${h.name} · page ${h.pageNo} of ${h.pageCount}`, x: (SHEET.left + 0.1 + offset.x) * IN, y: PAGE.h - (0.36 + offset.y) * IN, size };
+}
+
 /** "14-20, 25" -> the label numbers 14 to 20 and 25. Ignores anything else. */
 export function parseRange(text: string): Set<number> {
   const out = new Set<number>();
@@ -427,16 +463,29 @@ function drawLabel(page: PDFPage, box: ReturnType<typeof slotBox>, l: PrintLabel
   }
 }
 
-/** The labels as a PDF: US Letter, exact sizes, starting at a position on the first sheet. */
-export async function labelsPdf(labels: PrintLabel[], opts: { start?: number; offset?: Offset } = {}): Promise<Uint8Array> {
+/**
+ * The labels as a PDF: US Letter, exact sizes. Continuous from a position on
+ * the first sheet (`start`), or, with `sections`, each section on sheets of
+ * its own with a heading in the top margin (`start` is then ignored). The
+ * sections' counts add up to the labels, in order.
+ */
+export async function labelsPdf(labels: PrintLabel[], opts: { start?: number; offset?: Offset; sections?: SheetSection[] } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle("Box labels (Avery 5963)");
   const fonts = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
   const pages: PDFPage[] = [];
-  placeLabels(labels.length, opts.start).forEach(({ page, slot }, i) => {
-    while (pages.length <= page) pages.push(doc.addPage([PAGE.w, PAGE.h]));
-    drawLabel(pages[page], slotBox(slot, opts.offset), labels[i], fonts);
-  });
+  const bySection = opts.sections ? placeSections(opts.sections) : null;
+  if (bySection && bySection.places.length !== labels.length) throw new Error("Sections don't add up to the labels.");
+  const places = bySection ? bySection.places : placeLabels(labels.length, opts.start);
+  const pageAt = (n: number) => {
+    while (pages.length <= n) pages.push(doc.addPage([PAGE.w, PAGE.h]));
+    return pages[n];
+  };
+  places.forEach(({ page, slot }, i) => drawLabel(pageAt(page), slotBox(slot, opts.offset), labels[i], fonts));
+  for (const h of bySection?.headings ?? []) {
+    const t = headingLine(h, opts.offset);
+    pageAt(h.page).drawText(plain(t.text), { x: t.x, y: t.y, size: t.size, font: fonts.bold, color: rgb(0.3, 0.3, 0.3) });
+  }
   if (!pages.length) doc.addPage([PAGE.w, PAGE.h]);
   return doc.save();
 }

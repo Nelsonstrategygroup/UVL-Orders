@@ -4,11 +4,17 @@
 // request 10/23/26): Print all or Print selected, starting at any position
 // on a partly used sheet, as a PDF drawn at exact sizes. Selecting is done
 // on the report rows; this is the panel above them.
+//
+// Box label sheets by category (Kathy, 11/29/26): "Print all" can start each
+// category (Legs, Shoulders...) on a new sheet, the rest of its last sheet
+// left blank, with "Legs · page 1 of 2" in the top margin. Reprints (Print
+// selected, Print one category) always print continuously from "Start at
+// label" (Lucas, 11/30/26).
 
 import { useState } from "react";
 import { getLabelOffset } from "@/components/labelOffset";
 import { useToast } from "@/components/Toast";
-import { alignmentPdf, labelsPdf, parseRange, PER_SHEET, type PrintLabel } from "@/lib/labels/avery5963";
+import { alignmentPdf, labelsPdf, parseRange, PER_SHEET, type PrintLabel, type SheetSection } from "@/lib/labels/avery5963";
 
 /** Open a PDF in a new tab to print. The tab is opened on the tap, so it isn't blocked. */
 async function openPdf(make: () => Promise<Uint8Array>, name: string) {
@@ -26,7 +32,18 @@ async function openPdf(make: () => Promise<Uint8Array>, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export type PrintRow = PrintLabel & { key: string; print: string; productId: string; customer: string };
+export type PrintRow = PrintLabel & { key: string; print: string; productId: string; customer: string; category: string };
+
+/** Rows in report order as runs of one category each: "Legs" 12, "Loins" 3. */
+export function categoryRuns(rows: { category: string }[]): SheetSection[] {
+  const runs: SheetSection[] = [];
+  for (const r of rows) {
+    const last = runs[runs.length - 1];
+    if (last && last.name === r.category) last.count++;
+    else runs.push({ name: r.category, count: 1 });
+  }
+  return runs;
+}
 
 export default function PrintLabels({
   rows,
@@ -57,18 +74,27 @@ export default function PrintLabels({
   const [start, setStart] = useState(1);
   const [range, setRange] = useState("");
   const [busy, setBusy] = useState(false);
+  // Print all: each category on a new sheet (on by default), or continuously as before.
+  const [bySheet, setBySheet] = useState(true);
+  const [oneCat, setOneCat] = useState("");
   const onReport = new Set(rows.map((r) => r.customer));
   const customers = [...new Set(customerOrder)].filter((c) => onReport.has(c));
   const chosen = rows.filter((r) => selected.has(r.key));
+  const runs = categoryRuns(rows);
+  const hasCats = rows.some((r) => r.category);
+  const sheetsOn = hasCats && bySheet;
+  const sheetBlanks = runs.reduce((n, r) => n + (PER_SHEET - (r.count % PER_SHEET)) % PER_SHEET, 0);
+  const sheetCount = runs.reduce((n, r) => n + Math.ceil(r.count / PER_SHEET), 0);
+  const catRows = rows.filter((r) => r.category === oneCat);
 
-  async function print(list: PrintRow[], all: boolean) {
+  async function print(list: PrintRow[], all: boolean, sections?: SheetSection[]) {
     if (!list.length) return;
     setBusy(true);
     try {
-      await openPdf(() => labelsPdf(list, { start, offset: getLabelOffset() }), "box-labels.pdf");
+      await openPdf(() => labelsPdf(list, { start, offset: getLabelOffset(), sections }), "box-labels.pdf");
       await onPrinted(list, all);
-      // The next print starts where this one ended, for a partly used sheet.
-      setStart(((start - 1 + list.length) % PER_SHEET) + 1);
+      // The next print starts where this one ended, for a partly used sheet (a new sheet after printing by category).
+      setStart(sections ? 1 : ((start - 1 + list.length) % PER_SHEET) + 1);
     } catch {
       toast("Couldn't make the labels. Try again.");
     }
@@ -97,13 +123,38 @@ export default function PrintLabels({
             </div>
             <div className="grid flex-1 gap-2">
               <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn" disabled={busy || !rows.length} onClick={() => void print(rows, true)}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy || !rows.length}
+                  onClick={() => void print(rows, true, sheetsOn ? runs : undefined)}
+                >
                   Print all ({rows.length})
                 </button>
                 <button type="button" className="btn ghost" disabled={busy || !chosen.length} onClick={() => void print(chosen, false)}>
                   Print selected ({chosen.length})
                 </button>
               </div>
+              {hasCats && (
+                <fieldset className="grid gap-1">
+                  <legend className="sr-only">How Print all lays out the sheets</legend>
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="sheets" className="h-5 w-5 accent-forest" checked={bySheet} onChange={() => setBySheet(true)} />
+                    <span>Start each category on a new sheet</span>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="sheets" className="h-5 w-5 accent-forest" checked={!bySheet} onChange={() => setBySheet(false)} />
+                    <span>Print continuously</span>
+                  </label>
+                  {sheetsOn && (
+                    <span className="small muted">
+                      {sheetCount} sheet{sheetCount === 1 ? "" : "s"}, {runs.length} categor{runs.length === 1 ? "y" : "ies"}
+                      {sheetBlanks ? `, ${sheetBlanks} label${sheetBlanks === 1 ? "" : "s"} left blank` : ""}. Print all starts at label 1. Reprints
+                      print continuously.
+                    </span>
+                  )}
+                </fieldset>
+              )}
               <p className="small m-0">
                 <b>Print at Actual size / 100%, not Fit to page.</b>
               </p>
@@ -128,6 +179,24 @@ export default function PrintLabels({
               <button type="button" className="btn ghost text-barn" onClick={() => pick(changedKeys)}>
                 Select changed ({changedKeys.length})
               </button>
+            )}
+            {hasCats && (
+              <label className="grid gap-1">
+                <span className="lbl m-0">Print one category</span>
+                <span className="flex gap-1">
+                  <select className="field" value={oneCat} onChange={(e) => setOneCat(e.target.value)}>
+                    <option value="">Pick...</option>
+                    {runs.map((r) => (
+                      <option key={r.name} value={r.name}>
+                        {r.name} ({r.count})
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" className="btn ghost" disabled={busy || !catRows.length} onClick={() => void print(catRows, false)}>
+                    Print
+                  </button>
+                </span>
+              </label>
             )}
             <label className="grid gap-1">
               <span className="lbl m-0">Select product</span>

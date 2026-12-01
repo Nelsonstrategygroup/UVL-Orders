@@ -2611,6 +2611,16 @@ tr.zebra td,
 .ls-nobox-top a {
   color: inherit;
 }
+/* The box label category over its first product's table (Kathy, 11/29/26). */
+.ls-table caption .ls-cat {
+  display: block;
+  font-size: 9pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #3b5e27;
+  margin-bottom: 1pt;
+}
 .ls-table caption .ls-nobox-note {
   display: block;
   color: #b00020;
