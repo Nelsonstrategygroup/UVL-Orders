@@ -3,6 +3,7 @@
 // numbers. Money goes to the database as decimal strings, never floats.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { ReportLine } from "../calc/priceHistory";
 import type { FreightChargeRow, FreightMethod } from "../calc/invoice";
 import type { ChargeRow, PriceRow } from "../calc/prices";
 import { withSource } from "./source";
@@ -21,10 +22,11 @@ function plain(e: { message: string; code?: string } | null): string | null {
   return e.message;
 }
 
+/** Every price row, with its reason, who and when it was typed in, and its end (every column: a small table). */
 export async function loadPrices(db: SupabaseClient): Promise<PriceRow[]> {
   const { data, error } = await db
     .from("prices")
-    .select("id, product_id, customer_id, price, effective_from, note, reason, entered_at, entered_by_name, ends_on")
+    .select("*")
     .order("effective_from", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as PriceRow[];
@@ -59,6 +61,13 @@ export async function setPrice(
 export async function endPrice(db: SupabaseClient, id: string, endsOn: string | null): Promise<string | null> {
   const { error } = await db.from("prices").update({ ends_on: endsOn }).eq("id", id);
   return plain(error);
+}
+
+/** Invoice lines with their own price and the price list's, for the Pricing report (public.price_report_lines()). */
+export async function loadReportLines(db: SupabaseClient): Promise<ReportLine[]> {
+  const { data, error } = await db.rpc("price_report_lines");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ReportLine[];
 }
 
 export async function deletePrice(db: SupabaseClient, id: string): Promise<string | null> {
