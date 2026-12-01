@@ -17,8 +17,10 @@ const lead: Perms = {
   setup: 2,
   downloads: 1,
   trucks: 2,
+  // Prices to look at (Lucas, 11/30/26).
+  prices: 1,
 };
-const accountant: Perms = { ...NO_ACCESS, orders: 1, downloads: 1, pnl: 1, carcass: 1, invoices: 2, trucks: 2 };
+const accountant: Perms = { ...NO_ACCESS, orders: 1, downloads: 1, pnl: 1, carcass: 1, invoices: 2, trucks: 2, prices: 2 };
 const viewer: Perms = { ...permsFrom(Object.fromEntries(Object.keys(NO_ACCESS).map((a) => [a, 1]))), setup: 0, invoices: 0, prices: 0, pnl: 0, carcass: 0 };
 const tabs = (p: Perms, role: Parameters<typeof navFor>[1]) => navFor(p, role).map((n) => `${n.label}: ${n.sections.map((s) => s.label).join(", ")}`);
 
@@ -43,7 +45,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
     expect(nav.filter((n) => !n.bottom).map((n) => n.label)).toEqual(["Sales", "Office", "Setup"]);
   });
 
-  it("gives an operations lead the week, sales, orders, packing, trucks and operations setup; no money screens", () => {
+  it("gives an operations lead the week, sales, orders, packing, trucks, operations setup and prices to look at; no other money screens", () => {
     expect(tabs(lead, "office")).toEqual([
       "This week: This week, Cut sheet",
       "Sales: Calls, Customers, Half and whole",
@@ -53,16 +55,17 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
       "Reports: Reports",
       "Setup: Setup",
     ]);
-    for (const p of ["/pnl", "/pnl/entries", "/carcass-weights", "/weigh-sheets/abc", "/users", "/setup/lamb-cost", "/setup/records", "/invoices", "/setup/prices"])
+    for (const p of ["/pnl", "/pnl/entries", "/carcass-weights", "/weigh-sheets/abc", "/users", "/setup/lamb-cost", "/setup/records", "/invoices"])
       expect(canOpen(lead, "office", p), p).toBe(false);
-    for (const p of ["/setup/products", "/setup/parts", "/setup/boxes", "/cut-sheet", "/freezer", "/print"]) expect(canOpen(lead, "office", p), p).toBe(true);
+    for (const p of ["/setup/products", "/setup/parts", "/setup/boxes", "/cut-sheet", "/freezer", "/print", "/setup/prices", "/print/pricing"]) expect(canOpen(lead, "office", p), p).toBe(true);
     expect(can(lead, "setup", "change")).toBe(true);
+    expect(can(lead, "prices", "change")).toBe(false);
   });
 
   it("gives an accountant orders, print, invoices, the P&L, carcass weights and truck runs; nothing operational", () => {
     expect(tabs(accountant, "billing")).toEqual(["Orders: Orders", "Office: Invoices, Weekly P&L, Carcass weights, Truck runs", "Reports: Reports", "Setup: Setup"]);
-    for (const p of ["/pnl", "/pnl/detail", "/carcass-weights/abc", "/print", "/invoices/x", "/setup/invoicing"]) expect(canOpen(accountant, "billing", p), p).toBe(true);
-    for (const p of ["/half-whole", "/customers", "/customers/abc", "/calls", "/week", "/packing", "/freezer", "/setup/products", "/setup/prices", "/pnl/activity", "/users"])
+    for (const p of ["/pnl", "/pnl/detail", "/carcass-weights/abc", "/print", "/invoices/x", "/setup/invoicing", "/setup/prices", "/print/pricing"]) expect(canOpen(accountant, "billing", p), p).toBe(true);
+    for (const p of ["/half-whole", "/customers", "/customers/abc", "/calls", "/week", "/packing", "/freezer", "/setup/products", "/pnl/activity", "/users"])
       expect(canOpen(accountant, "billing", p), p).toBe(false);
     expect(can(accountant, "orders", "change")).toBe(false);
     expect(homeFor(accountant, "billing")).toBe("/orders");
@@ -72,7 +75,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
     expect(navFor(packing, "packing").map((n) => n.href)).toEqual(["/packing"]);
     expect(onlyPacking(packing, "packing")).toBe(true);
     expect(homeFor(packing, "packing")).toBe("/packing");
-    for (const p of ["/calls", "/users", "/pnl", "/invoices", "/half-whole", "/print"]) expect(canOpen(packing, "packing", p), p).toBe(false);
+    for (const p of ["/calls", "/users", "/pnl", "/invoices", "/half-whole", "/print", "/print/pricing"]) expect(canOpen(packing, "packing", p), p).toBe(false);
     expect(canOpen(packing, "packing", "/packingx")).toBe(true); // not a screen; the page itself 404s
     // Everyone can change their own password, read the help, and see the no-access page.
     for (const p of ["/password", "/help", "/no-access"]) expect(canOpen(packing, "packing", p)).toBe(true);

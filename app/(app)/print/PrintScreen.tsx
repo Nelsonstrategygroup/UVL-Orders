@@ -141,6 +141,7 @@ export default function PrintScreen() {
   const seeCutSheet = useCan("cutsheet").view;
   const seePacking = useCan("packing").view;
   const seeInvoices = useCan("invoices").view;
+  const seePrices = useCan("prices").view;
   const [tab, setTab] = useTab();
   const [busy, setBusy] = useState<string | null>(null);
   const [fileType, setFileType] = useFileType();
@@ -342,6 +343,11 @@ export default function PrintScreen() {
                 ok={qbOk}
                 note={`Invoices dated ${niceDate(qbFrom)} through ${niceDate(qbTo)}.`}
               />
+            </Item>
+          )}
+          {seePrices && (
+            <Item heading title="Prices" action={open("/print/pricing")}>
+              The price list on any date, each product&apos;s price history, every change, and what one customer paid over time.
             </Item>
           )}
           <Item heading title="Sales over a date range" action={both("sales", rangeOk, { from, to })}>

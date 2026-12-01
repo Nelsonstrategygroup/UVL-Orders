@@ -205,6 +205,7 @@ const ROUTES: Section[] = [
   { href: "/weigh-sheets", label: "Carcass weights", area: "carcass" },
   { href: "/pnl/activity", label: "P&L activity", adminOnly: true },
   { href: "/setup/prices", label: "Prices", area: "prices" },
+  { href: "/print/pricing", label: "Prices", area: "prices" },
   { href: "/setup/invoicing", label: "Invoicing", area: "invoices" },
   { href: "/setup/lamb-cost", label: "P&L Setup", adminOnly: true },
   { href: "/setup/records", label: "Your records", adminOnly: true },
