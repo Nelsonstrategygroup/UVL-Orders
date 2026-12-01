@@ -4,6 +4,8 @@
 export const SETUP_SECTIONS = [
   { slug: "products", title: "Products", sub: "What customers order, how, and what part of the lamb it comes from", area: "setup" },
   { slug: "boxes", title: "Boxes", sub: "How much of each product fits in each box, and the 45 lb cap", area: "setup" },
+  // Kathy, 11/29/26: the box labels print category by category. Admins only (Lucas).
+  { slug: "label-sheets", title: "Box label sheets", sub: "The categories box labels print in, their order, and what's in each", adminOnly: true },
   { slug: "parts", title: "Parts per lamb", sub: "What one lamb gives you, and which parts set the lamb count", area: "setup" },
   { slug: "instructions", title: "Instructions for Mohawk", sub: "The cut sheet wording, and what each line counts as", area: "setup" },
   { slug: "sizes", title: "Lamb sizes", sub: "Size names and weights on the cut sheet", area: "setup" },

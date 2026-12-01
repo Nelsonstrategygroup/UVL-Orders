@@ -148,3 +148,6 @@ with place (id, cat, n) as (values
 )
 update public.products p set label_category_id = place.cat, label_sort = place.n
   from place where p.id = place.id;
+
+-- Setup and the Box Label Report reload when the categories change on another device.
+alter publication supabase_realtime add table public.label_categories;

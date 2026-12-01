@@ -38,6 +38,7 @@ import { addCutSpec } from "@/lib/db/cutsheet";
 import type { CatalogProduct } from "@/lib/db/types";
 import EditProduct from "./EditProduct";
 import Invoicing from "./Invoicing";
+import LabelSheets from "./LabelSheets";
 import LambCost from "./LambCost";
 import Prices from "./Prices";
 
@@ -629,6 +630,10 @@ export default function SetupScreen({
           />
         </section>,
       );
+
+    case "label-sheets":
+      if (!isAdmin) return page(<p className="note">Only an admin can change the box label sheets.</p>);
+      return page(<LabelSheets />);
 
     case "lamb-cost":
       // Admins only (SPEC 16); the tables' own security says the same.
