@@ -2,8 +2,9 @@
 // it until it's finalized, VOID once voided; payments and the balance once
 // paid; "Price needed" and "Count needed" where a line can't be worked out
 // yet, on screen only: warnings and "not ready" messages never print
-// (Lucas, 11/2/26). Lines that were ordered but not shipped (shorted, $0)
-// don't print (Lucas, 12/1/26); they stay on the invoice screen. With box detail on for the location, a second page lists
+// (Lucas, 11/2/26). What was ordered against what shipped is for us, not the
+// customer (Lucas, 12/1/26): the Ordered amounts, "not on the order", and
+// lines not shipped ($0) show on screen only and never print. With box detail on for the location, a second page lists
 // every box. Shown as a sheet on screen, printed as is.
 
 import { Fragment } from "react";
@@ -113,17 +114,17 @@ export default function InvoiceSheet({ invoice: inv, lines, customerName, billTo
             </tr>
           </thead>
           <tbody>
-            {lines.filter((l) => l.kind !== "shorted").map((l) => {
+            {lines.map((l) => {
               // Two or more boxes: each box's weight, then the total Price multiplies (11/2/26).
               const list = l.kind === "packed" && !l.countNeeded ? (boxWeights.get(l.id) ?? []) : [];
               const many = list.length > 1;
               return (
               <Fragment key={l.id}>
-                <tr className={`${l.kind === "shorted" ? "inv-short" : ""}${many ? " inv-many" : ""}`}>
+                <tr className={`${l.kind === "shorted" ? "inv-short screen-only" : ""}${many ? " inv-many" : ""}`}>
                   <td>
                     {l.description}
-                    {l.not_on_order && <span className="inv-small"> · not on the order</span>}
-                    {l.kind !== "manual" && l.kind !== "charge" && l.kind !== "freight" && ordered(l) && <span className="inv-small block">{ordered(l)}</span>}
+                    {l.not_on_order && <span className="inv-small screen-only"> · not on the order</span>}
+                    {l.kind !== "manual" && l.kind !== "charge" && l.kind !== "freight" && ordered(l) && <span className="inv-small block screen-only">{ordered(l)}</span>}
                     {l.detail && <span className="inv-small block">{l.detail}</span>}
                     {l.note && !l.discount && <span className="inv-small block">{l.note}</span>}
                   </td>
