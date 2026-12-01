@@ -255,7 +255,8 @@ function CurrentList({ ctx }: { ctx: Ctx }) {
       </div>
       <PrintHeader className="print-only" label="" title="UVL Price List" when={`As of ${dateText(on)} · Printed ${dateText(ctx.today)}`} />
       <p className="small mt-0">
-        <b>As of {dateText(on)}</b> · printed {dateText(ctx.today)}. Blank means they pay the default. Tap a product to see its history.
+        <b>As of {dateText(on)}</b> · printed {dateText(ctx.today)}. Blank means they pay the default. <span className="text-black/35">Grey</span> is their own price, the
+        same as the default now: it stays if the default changes. Tap a product to see its history.
       </p>
       <div className="overflow-x-auto">
         <table className="simple">
@@ -294,8 +295,14 @@ function CurrentList({ ctx }: { ctx: Ctx }) {
                       </td>
                       {cols.map((c) => {
                         const own = ownPriceOn(prices, p.id, c, on);
+                        // Their own price, the same as the default today: grey (Lucas, 11/30/26).
+                        const same = !!own && !!d && priceValue(own.price) === priceValue(d.price);
                         return (
-                          <td key={c} className="num whitespace-nowrap text-right">
+                          <td
+                            key={c}
+                            className={`num whitespace-nowrap text-right ${same ? "text-black/35" : ""}`}
+                            title={same ? "Their own price, the same as the default" : undefined}
+                          >
                             {own ? priceText(own.price) : ""}
                           </td>
                         );
