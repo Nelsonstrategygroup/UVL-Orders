@@ -567,10 +567,22 @@ export function sheetRowText(o: PackOrder, data: PackingData, pid: string): { na
 /**
  * Change a mislabeled box's product, with the reason (11/18/26). Needs signal:
  * the database keeps the label's product, who and when. Picking the label's
- * product again undoes it.
+ * product again undoes it. orderLine (12/1/26): the order was wrong too, so
+ * its line for the box's old product becomes the new product, same quantity.
  */
-export async function correctBoxProduct(db: SupabaseClient, weightId: string, productId: string, reason: string): Promise<string | null> {
-  const { error } = await db.rpc("correct_box_product", { p_box: weightId, p_product: productId, p_reason: reason });
+export async function correctBoxProduct(
+  db: SupabaseClient,
+  weightId: string,
+  productId: string,
+  reason: string,
+  orderLine = false,
+): Promise<string | null> {
+  const { error } = await db.rpc("correct_box_product", {
+    p_box: weightId,
+    p_product: productId,
+    p_reason: reason,
+    p_order_line: orderLine,
+  });
   return error ? error.message : null;
 }
 
