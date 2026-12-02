@@ -37,6 +37,7 @@ export type PalletManifest = {
 /** A shipment's name: the distributor, or the customer shipping direct. */
 export function shipName(data: PackingBundle, key: string): string {
   const [kind, id] = key.split(":");
+  if (kind === "route") return data.packing.routes?.find((r) => r.id === id)?.name ?? "Route";
   if (kind === "point") return data.packing.points.get(id) ?? "Distributor";
   return (
     data.packing.orders.find((o) => o.customerId === id)?.labelCustomer ??

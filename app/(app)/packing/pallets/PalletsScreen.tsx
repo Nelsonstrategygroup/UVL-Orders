@@ -16,6 +16,7 @@ import { usePackingBundle } from "@/components/offline/usePackingBundle";
 import { useToast } from "@/components/Toast";
 import { useWeek, WeekBar } from "@/components/Week";
 import { fmt } from "@/lib/calc/num";
+import { isSharedShipKey } from "@/lib/calc/routes";
 import { palletTotals, typedBoxPallet } from "@/lib/calc/routing";
 import { boxName } from "@/lib/calc/packTogether";
 import { assignBox, type PackWeight } from "@/lib/db/packing";
@@ -83,7 +84,7 @@ export default function PalletsScreen() {
   const pointNames = new Map([...weekPoints(data).values()].map((d) => [d.id, d.name]));
   const labelHref = (palletId: string) => `/packing/pallets/pallet-labels?week=${week}&pallet=${palletId}&print=1`;
   const isPoint = (pl: PalletRow) =>
-    pl.shipKeys.some((k) => k.startsWith("point:"));
+    pl.shipKeys.some(isSharedShipKey);
   const onPallet = (id: string) => all.filter((b) => b.pallet_id === id);
   const noPallet = all.filter((b) => !b.pallet_id && b.customerId);
   /** Delete a pallet started by mistake: only when nothing is on it. */

@@ -53,6 +53,8 @@ type ActionBody =
       tag: string;
       ship_to_customer_id: string | null;
       ship_to_point_id: string | null;
+      /** The route (12/2/26). Missing on a pallet queued by a phone before routes: start_pallet maps its distributor. */
+      route_id?: string | null;
       at: string;
       /** "planned" when set up ahead on the Pallets page; open otherwise. */
       status?: "planned" | "open";

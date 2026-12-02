@@ -41,7 +41,7 @@ export type PalletRow = {
   tag: string;
   status: "planned" | "open" | "full" | "shipped";
   created_at: string;
-  /** Its shipments: "point:<id>" for a distributor, "customer:<id>" for Direct. */
+  /** Its shipments: "route:<id>" on a route, "customer:<id>" for Direct ("point:<id>": a distributor, before routes). */
   shipKeys: string[];
   /** Planned boxes (empty until the planner). */
   plan: { customerId: string; productId: string; boxes: number }[];
@@ -58,20 +58,24 @@ type PalletDb = {
   status: PalletRow["status"];
   created_at: string;
   ship_date: string | null;
-  pallet_shipments: { shipments: { ship_to_customer_id: string | null; ship_to_point_id: string | null } | null }[] | null;
+  pallet_shipments: { shipments: { ship_to_customer_id: string | null; ship_to_point_id: string | null; route_id?: string | null } | null }[] | null;
   pallet_plan_lines: { customer_id: string; product_id: string; planned_boxes: number }[] | null;
   pallet_customers: { customer_id: string }[] | null;
 };
 
 /** The week's pallets, oldest first. */
 export async function loadPallets(db: SupabaseClient, week: string): Promise<PalletRow[]> {
-  const { data, error } = await db
-    .from("pallets")
-    .select(
-      "id, week_id, tag, status, created_at, ship_date, pallet_shipments(shipments(ship_to_customer_id, ship_to_point_id)), pallet_plan_lines(customer_id, product_id, planned_boxes), pallet_customers(customer_id)",
-    )
-    .eq("week_id", week)
-    .order("created_at");
+  const query = (shipCols: string) =>
+    db
+      .from("pallets")
+      .select(
+        `id, week_id, tag, status, created_at, ship_date, pallet_shipments(shipments(${shipCols})), pallet_plan_lines(customer_id, product_id, planned_boxes), pallet_customers(customer_id)`,
+      )
+      .eq("week_id", week)
+      .order("created_at");
+  // route_id is new (12/2/26): before its migration, load without it.
+  let { data, error } = await query("ship_to_customer_id, ship_to_point_id, route_id");
+  if (error && /route_id/.test(error.message)) ({ data, error } = await query("ship_to_customer_id, ship_to_point_id"));
   if (error) throw new Error(error.message);
   return ((data ?? []) as unknown as PalletDb[]).map((p) => ({
     id: p.id,
@@ -82,7 +86,7 @@ export async function loadPallets(db: SupabaseClient, week: string): Promise<Pal
     shipKeys: (p.pallet_shipments ?? [])
       .map((l) => l.shipments)
       .filter((x): x is NonNullable<typeof x> => !!x)
-      .map((x) => (x.ship_to_point_id ? `point:${x.ship_to_point_id}` : `customer:${x.ship_to_customer_id}`)),
+      .map((x) => (x.route_id ? `route:${x.route_id}` : x.ship_to_point_id ? `point:${x.ship_to_point_id}` : `customer:${x.ship_to_customer_id}`)),
     plan: (p.pallet_plan_lines ?? []).map((l) => ({ customerId: l.customer_id, productId: l.product_id, boxes: l.planned_boxes })),
     customers: (p.pallet_customers ?? []).map((c) => c.customer_id),
     ship_date: p.ship_date ?? null,

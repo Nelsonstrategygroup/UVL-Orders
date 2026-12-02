@@ -16,6 +16,7 @@ import { toProductUnit } from "../calc/units";
 import { boxCount, orderPacked, type BoxCount, type BoxCountRow, type PackLine, type Weight } from "../calc/packing";
 import type { Qty } from "../calc/types";
 import { withSource } from "./source";
+import { destination, routeIdFor, routeOfParty, shipKeyFor, sortLegs, sortRoutes, type Route, type RouteLeg, type WeekRoute } from "../calc/routes";
 
 export type PackProduct = {
   id: string;
@@ -93,12 +94,14 @@ export type PackOrder = {
   standingNotes: string;
   /** Notes on this week's order. */
   orderNotes: string;
-  /** The distributor it ships through ("PCC distributor"), or null for Direct (Ships to; change request 10/26/26). */
+  /** Where its route ends ("Plymouth Poultry"), or null for Direct (Ships to 10/26/26; routes 12/2/26). */
   group: string | null;
+  /** Its route this week (the week's change, else its default); null: Direct. Missing on a copy kept before routes. */
+  routeId?: string | null;
   spot: string;
-  /** Its shipment: "point:<id>" through a distributor, "customer:<id>" for Direct. */
+  /** Its shipment: "route:<id>" on a route, "customer:<id>" for Direct ("point:<id>" before routes). */
   shipKey: string;
-  /** Ships to: the distributor's id, or null for Direct. */
+  /** Where its shipment goes: the party its route ends at (the distributor), or null for Direct. */
   shipsToPointId: string | null;
   lines: Qty;
   /** Lines taken in another unit than the product's own ("lb" for a piece product). */
@@ -124,8 +127,16 @@ export type PackingData = {
   orders: PackOrder[];
   /** Boxes scanned this week that no open order needed (no customer yet). */
   unassigned: PackWeight[];
-  /** Distributors (Ships to), by id. */
+  /** Distributors (where routes end), by id. */
   points: Map<string, string>;
+  /** Routes with their legs (12/2/26); missing on a copy kept before routes. */
+  routes?: Route[];
+  /** Party names, by id (12/2/26). */
+  partyNames?: Map<string, string>;
+  /** The week's route changes (Pallets page). */
+  weekRoutes?: WeekRoute[];
+  /** A distributor's id to the route ending there, for pallets started before routes. */
+  routeOf?: Map<string, string>;
   /** Distributors with their paperwork details (short name, code, carrier, color), by id (11/2/26). Missing on a copy saved on a phone before then. */
   distributors?: Map<string, Distributor>;
   /** The primary and secondary contacts printed on the paperwork (blank ones left out). */
@@ -240,7 +251,7 @@ const WEIGHT_COLS =
   "id, product_id, weight, box_no, slot, label_no, box_type_id, off_order, extra_ok_by, extra_ok_at, created_by, created_at, source, gtin, serial, lot, case_no, pallet_id, client_id, label_product_id, corrected_at, corrected_by, correction_reason";
 
 export async function loadPacking(db: SupabaseClient, week: string): Promise<PackingData> {
-  const [weekRow, orders, customers, groups, products, people, sheet, labels, settings, loose, labelCats] = await Promise.all([
+  const [weekRow, orders, customers, groups, products, people, sheet, labels, settings, loose, labelCats, routesRes, partiesRes, weekRoutesRes] = await Promise.all([
     db.from("weeks").select("process_date, labels_hash, labels_printed_at").eq("id", week).maybeSingle(),
     db
       .from("orders")
@@ -248,7 +259,8 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
         `id, customer_id, notes, order_lines(product_id, qty, unit, only_if_extra, fill_qty), packing_lines(product_id, packed_qty, shorted, flagged, flag_note, packed_by, packed_at), packing_weights(${WEIGHT_COLS}), packing_orders(pallet, updated_by, updated_at, created_at)`,
       )
       .eq("week_id", week),
-    db.from("customers").select("id, name, active, call_day, parent_customer_id, notes, ships_to_point_id"),
+    // Everything, so route_id (12/2/26) can't break Packing before its migration runs.
+    db.from("customers").select("*"),
     // Everything, so the paperwork's fields (short name, code, color) can't break Packing before their migration runs.
     db.from("consolidation_points").select("*"),
     // Everything, so the label category columns (12/2/26) can't break Packing before their migration runs.
@@ -266,6 +278,10 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
       .is("order_id", null),
     // Box label categories (12/2/26): without them the labels print by product group, as before.
     db.from("label_categories").select("id, name, sort, is_default"),
+    // Routes (12/2/26). Before their migration these fail, and Packing uses Ships to as before.
+    db.from("routes").select("*, route_legs(*)"),
+    db.from("parties").select("*"),
+    db.from("week_routes").select("customer_id, route_id, note").eq("week_id", week),
   ]);
 
   const custList = must(customers) as {
@@ -276,11 +292,36 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     parent_customer_id: string | null;
     notes: string;
     ships_to_point_id: string | null;
+    route_id?: string | null;
   }[];
   const byId = new Map(custList.map((c) => [c.id, c]));
-  const pointList = (must(groups) ?? []) as (Partial<Distributor> & { id: string; name: string })[];
+  // Routes (12/2/26): where each route ends is the "distributor" the paperwork names,
+  // with the route's carrier and cross dock. Without them (before the migration): Ships to.
+  const useRoutes = !routesRes.error && !partiesRes.error;
+  const routes: Route[] = useRoutes
+    ? sortRoutes(
+        ((routesRes.data ?? []) as (Omit<Route, "legs"> & { route_legs: RouteLeg[] | null })[]).map(({ route_legs, ...r }) => ({
+          ...r,
+          legs: sortLegs(route_legs ?? []),
+        })),
+      )
+    : [];
+  const partyList = useRoutes ? ((partiesRes.data ?? []) as (Partial<Distributor> & { id: string; name: string; short_name?: string; code?: string; color?: string; active?: boolean })[]) : [];
+  const partyNames = new Map(partyList.map((x) => [x.id, x.name]));
+  const weekRoutes = useRoutes && !weekRoutesRes.error ? ((weekRoutesRes.data ?? []) as WeekRoute[]) : [];
+  const routeById = new Map(routes.map((r) => [r.id, r]));
+  const pointList = useRoutes ? partyList : ((must(groups) ?? []) as (Partial<Distributor> & { id: string; name: string })[]);
   const pointName = new Map(pointList.map((g) => [g.id, g.name]));
   const distributors = new Map(pointList.map((g) => [g.id, toDistributor(g)]));
+  if (useRoutes)
+    for (const r of [...routes].reverse()) {
+      // The first route (by sort) ending at a party gives its carrier and cross dock.
+      const end = destination(r);
+      const d = end ? distributors.get(end) : undefined;
+      if (!end || !d) continue;
+      const named = (role: RouteLeg["role"]) => r.legs.filter((l) => l.role === role && l.to_party_id !== end).map((l) => partyNames.get(l.to_party_id) ?? "").filter(Boolean).join(", ");
+      distributors.set(end, { ...d, carrier: named("carrier") || d.carrier, crossDock: named("cross_dock") || d.crossDock, color: r.color || d.color });
+    }
   const names = new Map((must(people) as { id: string; display_name: string }[]).map((p) => [p.id, p.display_name]));
   const toWeight = (w: WeightRow): PackWeight => ({
     id: w.id,
@@ -373,7 +414,9 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     if (po) touch(po.updated_at ?? po.created_at, po.updated_by);
 
     const cust = byId.get(o.customer_id);
-    const pointId = cust?.ships_to_point_id ?? null;
+    const routeId = useRoutes ? routeIdFor(o.customer_id, byId, weekRoutes) : null;
+    const route = routeId ? routeById.get(routeId) : undefined;
+    const pointId = useRoutes ? (route ? destination(route) : null) : (cust?.ships_to_point_id ?? null);
     const group = pointId ? { name: pointName.get(pointId) ?? "Distributor" } : undefined;
     const name = cust ? displayName(cust, byId) : "Unknown customer";
     const parent = cust?.parent_customer_id ? byId.get(cust.parent_customer_id) : undefined;
@@ -390,8 +433,9 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
       orderNotes: (o.notes ?? "").trim(),
       group: group?.name ?? null,
       spot: "",
-      shipKey: pointId ? `point:${pointId}` : `customer:${o.customer_id}`,
+      shipKey: useRoutes ? shipKeyFor(o.customer_id, route ? routeId : null) : pointId ? `point:${pointId}` : `customer:${o.customer_id}`,
       shipsToPointId: pointId,
+      routeId: route ? routeId : null,
       lines,
       units,
       marks,
@@ -440,6 +484,7 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     unassigned: ((loose.error ? [] : loose.data) as WeightRow[]).map((w) => toWeight(w)),
     points: pointName,
     distributors,
+    ...(useRoutes ? { routes, partyNames, weekRoutes, routeOf: routeOfParty(routes) } : {}),
     contacts: [1, 2]
       .map((n) => ({
         name: (set?.[`contact${n as 1 | 2}_name`] ?? "").trim(),

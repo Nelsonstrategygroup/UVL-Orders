@@ -51,6 +51,7 @@ import {
   type RouteOrder,
   type RoutePallet,
 } from "@/lib/calc/routing";
+import { shipToFor } from "@/lib/calc/routes";
 import { isLocal } from "@/lib/offline/outbox";
 import { boxName, onOrderAs, productsOnOrder } from "@/lib/calc/packTogether";
 import { notAssignedBoxes } from "@/lib/calc/notAssigned";
@@ -349,8 +350,7 @@ export default function ScanScreen() {
           id,
           week_id: week,
           tag,
-          ship_to_customer_id: order.shipsToPointId ? null : order.customerId,
-          ship_to_point_id: order.shipsToPointId,
+          ...shipToFor(order.shipKey),
           at: new Date().toISOString(),
         });
         pallet = {
@@ -1603,6 +1603,7 @@ function shipNames(keys: string[], data: PackingBundle): string {
   return keys
     .map((k) => {
       const [kind, id] = k.split(":");
+      if (kind === "route") return data.packing.routes?.find((r) => r.id === id)?.name ?? "Route";
       if (kind === "point") return data.packing.points.get(id) ?? "Distributor";
       return (
         data.packing.orders.find((o) => o.customerId === id)?.labelCustomer ??

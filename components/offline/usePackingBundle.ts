@@ -12,6 +12,7 @@ import { useLive } from "@/components/data/useLive";
 import { snapshotGet, snapshotSave } from "@/lib/offline/idb";
 import { applyQueue } from "@/lib/offline/outbox";
 import { loadPacking, type PackingData } from "@/lib/db/packing";
+import { normalizeShipKey } from "@/lib/calc/routes";
 import type { BoxSetup } from "@/lib/calc/boxes";
 import { loadBoxSetup } from "@/lib/db/boxes";
 import { loadEarlierBoxes, loadGtins, loadLots, loadPallets, loadRefusedScans, loadScanFreezerBoxes, type EarlierBox, type GtinRow, type LotRow, type PalletRow } from "@/lib/db/scanning";
@@ -114,7 +115,9 @@ export function usePackingBundle(week: string) {
     if (!live.data) return null;
     const b = live.data.bundle;
     const waiting = outbox.queue.filter((q) => !q.stuck);
-    const pallets = [...b.pallets];
+    // Pallets started before routes (a distributor) count as the route ending there (12/2/26).
+    const routeOf = b.packing.routeOf ?? new Map<string, string>();
+    const pallets = b.pallets.map((p) => ({ ...p, shipKeys: p.shipKeys.map((k) => normalizeShipKey(k, routeOf)) }));
     // Pallets started or marked full on this phone show straight away.
     for (const q of waiting) {
       const a = q.action;
@@ -125,7 +128,12 @@ export function usePackingBundle(week: string) {
           tag: a.tag,
           status: a.status ?? "open",
           created_at: a.at,
-          shipKeys: [a.ship_to_point_id ? `point:${a.ship_to_point_id}` : `customer:${a.ship_to_customer_id}`],
+          shipKeys: [
+            normalizeShipKey(
+              a.route_id ? `route:${a.route_id}` : a.ship_to_point_id ? `point:${a.ship_to_point_id}` : `customer:${a.ship_to_customer_id}`,
+              routeOf,
+            ),
+          ],
           plan: [],
           customers: [],
         });

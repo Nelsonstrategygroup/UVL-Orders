@@ -138,7 +138,7 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
     case "pallet-start": {
       const r = await withTimeout(
         db.rpc("start_pallet", {
-          p: { id: a.id, week_id: a.week_id, tag: a.tag, ship_to_customer_id: a.ship_to_customer_id, ship_to_point_id: a.ship_to_point_id, status: a.status ?? "open" },
+          p: { id: a.id, week_id: a.week_id, tag: a.tag, ship_to_customer_id: a.ship_to_customer_id, ship_to_point_id: a.ship_to_point_id, route_id: a.route_id ?? null, status: a.status ?? "open" },
         }).setHeader(SOURCE_HEADER, src),
       );
       return classify(r.error, r.status);

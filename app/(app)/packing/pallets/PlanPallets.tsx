@@ -13,14 +13,10 @@ import { useOutbox } from "@/components/offline/OutboxProvider";
 import type { PackingBundle } from "@/components/offline/usePackingBundle";
 import { useToast } from "@/components/Toast";
 import { nextTag } from "@/lib/calc/routing";
+import { isSharedShipKey, normalizeShipKey, shipToFor } from "@/lib/calc/routes";
 import { addDays, weekName } from "@/lib/dates";
 import { loadPallets } from "@/lib/db/scanning";
 
-/** "point:<id>" or "customer:<id>" as the ship-to for start_pallet. */
-const shipTo = (key: string) => {
-  const [kind, id] = key.split(":");
-  return kind === "point" ? { ship_to_customer_id: null, ship_to_point_id: id } : { ship_to_customer_id: id, ship_to_point_id: null };
-};
 
 export default function PlanPallets({ week, data, canPlan }: { week: string; data: PackingBundle; canPlan: boolean }) {
   const toast = useToast();
@@ -37,7 +33,7 @@ export default function PlanPallets({ week, data, canPlan }: { week: string; dat
     shipments.set(o.shipKey, s);
   }
   const list = [...shipments.entries()].sort(
-    ([a, x], [b, y]) => Number(b.startsWith("point:")) - Number(a.startsWith("point:")) || x.name.localeCompare(y.name),
+    ([a, x], [b, y]) => Number(isSharedShipKey(b)) - Number(isSharedShipKey(a)) || x.name.localeCompare(y.name),
   );
   const live = data.pallets.filter((x) => x.status !== "shipped");
   const palletsFor = (key: string) => live.filter((x) => x.shipKeys.includes(key));
@@ -47,7 +43,7 @@ export default function PlanPallets({ week, data, canPlan }: { week: string; dat
   async function addPallet(key: string) {
     const tag = (tags[key] ?? "").trim().toUpperCase() || nextTag(data.pallets);
     if (data.pallets.some((x) => x.tag.trim().toUpperCase() === tag)) return toast(`${tag} is already used this week. Use a different tag.`);
-    await save({ type: "pallet-start", id: crypto.randomUUID(), week_id: week, tag, ...shipTo(key), status: "planned", at: new Date().toISOString() });
+    await save({ type: "pallet-start", id: crypto.randomUUID(), week_id: week, tag, ...shipToFor(key), status: "planned", at: new Date().toISOString() });
     setTags((t) => ({ ...t, [key]: "" }));
   }
 
@@ -59,12 +55,12 @@ export default function PlanPallets({ week, data, canPlan }: { week: string; dat
       const ordering = new Set(p.orders.map((o) => o.customerId));
       let made = 0;
       for (const old of prev) {
-        const key = old.shipKeys[0];
+        const key = old.shipKeys[0] && normalizeShipKey(old.shipKeys[0], p.routeOf ?? new Map());
         if (!key) continue;
         const stores = old.customers.filter((c) => ordering.has(c));
-        if (!stores.length && !key.startsWith("point:")) continue;
+        if (!stores.length && !isSharedShipKey(key)) continue;
         const id = crypto.randomUUID();
-        await enqueue({ type: "pallet-start", id, week_id: week, tag: old.tag, ...shipTo(key), status: "planned", at: new Date().toISOString() });
+        await enqueue({ type: "pallet-start", id, week_id: week, tag: old.tag, ...shipToFor(key), status: "planned", at: new Date().toISOString() });
         for (const c of stores) await enqueue({ type: "pallet-customer", week_id: week, pallet_id: id, customer_id: c, on: true });
         made++;
       }
