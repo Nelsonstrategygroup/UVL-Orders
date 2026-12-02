@@ -806,3 +806,17 @@ Migration 20261130000100 (revert in `supabase/rollback`). Freezer value, how pac
 - **A box typed in with no label:** when a scanned label isn't in the freezer but a typed-in box of the same product (or HLK) and lot is, Scan boxes asks "Is this the 39.85 lb Racks box from the freezer?" (several: closest weight first). Yes gives that box the label (`label_freezer_box`, sent from the phone just before the box) so packing takes it out.
 - **Add to freezer** refuses a box still in Not assigned on Packing ("Use Leftover? Put in freezer there").
 - Data Lucas OK'd 11/30/26 (in the migration): Ground Lamb 5 lb lot 111326 count 40 packs (Mohawk's count; its 200 lb is 40 x 5 lb, not weighed: Mohawk doesn't weigh product with no customer, and ground is done after Chris and Kathy leave); the two Nov 17 HLK boxes to Kidney; the six boxes scanned in on 11/30 count as freezer income for the week of Nov 30.
+
+## 18. Routes, standard shipping documents, other invoices and the print center (Lucas, 12/2/26)
+
+The plan, decisions and open questions are in `docs/shipping-documents-plan.md`. Built in five stages, stopping for review after each.
+
+### 18.1 Stage 1: parties and routes (migration 20261205000100; revert in `supabase/rollback`)
+- **Parties** (`parties`, `party_roles`, `party_contacts`): one list of companies, each with roles (customer, carrier, cross dock, distributor, other), each role in use or not. Plymouth Poultry and Corfini Gourmet moved over from `consolidation_points` with the same ids; Heritage (cross dock) and Peterson (carrier) added; each active top-level customer and Windy River Livestock got a party (`customers.party_id`; PCC is "PCC Community Markets", vendor number 212689). Corfini Gourmet's customer row and carrier are one party.
+- **Routes** (`routes`, `route_legs`): legs in order, each to a party as cross dock, carrier or distributor, a ship day (weekday or days after packing Monday) and the P&L freight category whose rate applies (no rate stored on the leg). `customers.route_id` is a location's default route; none is Direct. Starting routes: Plymouth (Heritage Tue → Peterson Tue → Plymouth Poultry) for the 16 PCC stores, Key City and Port Townsend; Corfini (Corfini Gourmet, carrier, Tue) for Newport Ave; Emerson, McClendons and Seven Feathers Direct.
+- **Setup > Routes** (was Ships to; `/setup/pallets` redirects): legs reorder by drag and drop or ▲ ▼; locations as cards (a chain's stores on one card) that drag to another route or pick one from the card; companies with roles, address, contacts, email group, vendor number; recent changes for admins (audit log).
+- **This week** (`week_routes`, Pallets page): "Change for this week" with a required note; "Back to usual". Needs signal.
+- **Scanning**: a location's shipment is its route this week (`route:<id>`) or itself for Direct, in place of its distributor; nothing else changed. `start_pallet()` takes `route_id`; a distributor sent by a phone on the old version goes on the route ending there. Open weeks' distributor shipments moved to their route; closed weeks untouched.
+- **Ship dates**: a new pallet gets its route's first ship day that week, else the Tuesday after packing; editable on each pallet on the Pallets page.
+- Freight coverage on the P&L is unchanged (Lucas, 12/2/26: decide later whether a category's locations come from its route).
+- `consolidation_points` and `customers.ships_to_point_id` stay, unused, until the cleanup after review.
