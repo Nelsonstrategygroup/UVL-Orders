@@ -69,7 +69,7 @@ export default function CrossDockScreen() {
         {picked.blocked.map(({ pallet, problem }) => (
           <p key={pallet.id} className="note warn">
             <b>{pallet.tag || "A pallet"}</b> isn&apos;t on a cross dock sheet: {problem}{" "}
-            <Link href="/setup/pallets" className="copy">
+            <Link href="/setup/routes" className="copy">
               Setup &gt; Ships to
             </Link>
           </p>

@@ -172,7 +172,7 @@ export default function PalletsScreen() {
               {problem && (
                 <p className="note warn mt-2 mb-0">
                   ⚠ {problem}{" "}
-                  <Link href="/setup/pallets" className="copy">
+                  <Link href="/setup/routes" className="copy">
                     Setup &gt; Ships to
                   </Link>
                 </p>

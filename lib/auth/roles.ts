@@ -210,7 +210,7 @@ const ROUTES: Section[] = [
   { href: "/setup/lamb-cost", label: "P&L Setup", adminOnly: true },
   { href: "/setup/records", label: "Your records", adminOnly: true },
   { href: "/customers/import", label: "Import customers", adminOnly: true },
-  ...["products", "boxes", "parts", "instructions", "sizes", "pallets", "gtins", "le-trim", "processor"].map((slug) => ({
+  ...["products", "boxes", "parts", "instructions", "sizes", "pallets", "routes", "gtins", "le-trim", "processor"].map((slug) => ({
     href: `/setup/${slug}`,
     label: "Operations setup",
     area: "setup" as Area,

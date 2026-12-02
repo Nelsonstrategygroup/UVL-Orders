@@ -6,7 +6,6 @@
 // admins can change things.
 
 import { deleteGtin, loadGtins, saveGtin } from "@/lib/db/scanning";
-import { DISTRIBUTOR_COLORS, nextDistributorColor } from "@/lib/calc/distributorColors";
 import BoxLimits from "./BoxLimits";
 import Link from "next/link";
 import { SETUP_SECTIONS, type SetupSlug } from "./sections";
@@ -22,21 +21,17 @@ import { drivesLambCount, needsChecking, partAmountRow } from "@/lib/calc/produc
 import { unitWord } from "@/lib/calc/units";
 import {
   addPart,
-  addPoint,
   deleteCutSpec,
-  loadPoints,
-  setShipsTo,
   swapSpecSort,
-  updatePoint,
   updateRow,
   updateSettings,
   saveProductPackBlanks,
 } from "@/lib/db/save";
 import { useLive } from "@/components/data/useLive";
-import { displayName, sortByDisplayName } from "@/lib/calc/customers";
 import { addCutSpec } from "@/lib/db/cutsheet";
 import type { CatalogProduct } from "@/lib/db/types";
 import EditProduct from "./EditProduct";
+import RoutesSetup from "./RoutesSetup";
 import Invoicing from "./Invoicing";
 import LabelSheets from "./LabelSheets";
 import LambCost from "./LambCost";
@@ -456,13 +451,12 @@ export default function SetupScreen({
         </section>,
       );
 
-    case "pallets":
+    case "routes":
       return page(
         <section className="panel">
-          <p className="small muted mt-0">
-            Each customer or location ships direct (its own shipment and pallets), or through a distributor that takes every
-            store&apos;s boxes together and sends them on (PCC). Scan boxes uses this to choose the pallet.
-          </p>
+          <RoutesSetup canEdit={canEdit} isAdmin={isAdmin} />
+          <h3 className="mt-5">Paperwork</h3>
+          <p className="small muted mt-0">These move to Setup &gt; Documents with the new shipping documents.</p>
           <label className="grid gap-1 mb-4">
             <span className="lbl m-0">Ship-from address (printed on pallet manifests)</span>
             <textarea
@@ -506,7 +500,6 @@ export default function SetupScreen({
               </div>
             ))}
           </div>
-          <ShipsTo canEdit={canEdit} />
         </section>,
       );
 
@@ -876,149 +869,6 @@ function CutSpecs({ canEdit, done }: { canEdit: boolean; done: (err: string | nu
           </button>
         </div>
       )}
-    </>
-  );
-}
-
-/** Pallet groups: name, order, and the customers in each with their spot. */
-function ShipsTo({ canEdit }: { canEdit: boolean }) {
-  const { customers, reloadCustomers } = useStaffData();
-  const toast = useToast();
-  const db = getDb();
-  const load = useCallback((d: SupabaseClient) => loadPoints(d), []);
-  const { data: points, refresh } = useLive("consolidation-points", load, ["consolidation_points"]);
-  const [name, setName] = useState("");
-  if (!points || !customers) return <p className="small muted">Loading...</p>;
-
-  const after = async (err: string | null) => {
-    if (err) toast(`Couldn't save: ${err}`);
-    else toast("Saved");
-    refresh();
-    await reloadCustomers();
-  };
-  const byId = customers.byId;
-  // Customers that get boxes: locations, and customers without locations.
-  const hasLocations = new Set(customers.list.map((c) => c.parent_customer_id).filter(Boolean));
-  const list = sortByDisplayName(
-    customers.list.filter((c) => c.active && !hasLocations.has(c.id)),
-    byId,
-  );
-  const pointName = (id: string | null) => (id ? (points.find((p) => p.id === id)?.name ?? "Distributor") : "Direct");
-
-  return (
-    <>
-      <h3>Distributors</h3>
-      <p className="small muted mt-0">
-        Printed on the cross dock sheets and pallet labels: the short name (&ldquo;Plymouth 1 of 3&rdquo;), the short code, the
-        carrier, the cross dock, and the distributor&apos;s color.
-      </p>
-      <ul className="m-0 mt-1 grid list-none gap-3 p-0">
-        {points.map((p) => {
-          const field = (key: "name" | "short_name" | "code" | "carrier" | "cross_dock", label: string, width: string, upper = false) => (
-            <label className="grid gap-1">
-              <span className="lbl m-0">{label}</span>
-              <input
-                key={`${p.id}:${key}:${p[key] ?? ""}`}
-                className={`field ${width}`}
-                defaultValue={p[key] ?? ""}
-                disabled={!canEdit}
-                maxLength={key === "code" ? 4 : undefined}
-                onBlur={(e) => {
-                  const v = upper ? e.target.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, "") : e.target.value.trim();
-                  if (key === "name" && !v) return;
-                  if (v !== (p[key] ?? "")) void updatePoint(db, p.id, { [key]: v }).then(after);
-                }}
-              />
-            </label>
-          );
-          return (
-            <li key={p.id} className="grid gap-2 rounded-lg border border-line p-3">
-              <div className="flex flex-wrap items-end gap-2">
-                {field("name", "Name", "max-w-[18rem]")}
-                {field("short_name", "Short name", "w-36!")}
-                {field("code", "Code", "w-20!", true)}
-                {field("carrier", "Carrier", "w-40!")}
-                {field("cross_dock", "Cross dock", "w-48!")}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="lbl m-0">Color</span>
-                {DISTRIBUTOR_COLORS.map((c) => (
-                  <button
-                    key={c.hex}
-                    type="button"
-                    className="swatch"
-                    style={{ background: c.hex }}
-                    aria-label={c.name}
-                    aria-pressed={(p.color ?? "").toUpperCase() === c.hex.toUpperCase()}
-                    title={c.name}
-                    disabled={!canEdit}
-                    onClick={() => void updatePoint(db, p.id, { color: c.hex }).then(after)}
-                  />
-                ))}
-                <span className="small muted">
-                  {customers.list.filter((c) => c.ships_to_point_id === p.id).length} customers ship here
-                </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
-      {canEdit && (
-        <form
-          className="mt-2 flex flex-wrap gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!name.trim()) return;
-            void addPoint(db, name.trim(), nextDistributorColor(points.map((p) => p.color ?? ""))).then((err) => {
-              setName("");
-              void after(err);
-            });
-          }}
-        >
-          <input className="field max-w-[22rem]" placeholder="New distributor's name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="btn ghost" disabled={!name.trim()}>
-            Add distributor
-          </button>
-        </form>
-      )}
-
-      <h3 className="mt-5">Ships to</h3>
-      <table className="simple mt-2">
-        <thead>
-          <tr>
-            <th>Customer</th>
-            <th>Ships to</th>
-          </tr>
-        </thead>
-        <tbody>
-          {list.map((c) => (
-            <tr key={c.id}>
-              <td>{displayName(c, byId)}</td>
-              <td>
-                {canEdit ? (
-                  <select
-                    className="field w-auto!"
-                    aria-label={`Ships to for ${displayName(c, byId)}`}
-                    value={c.ships_to_point_id ?? ""}
-                    onChange={(e) => void setShipsTo(db, [c.id], e.target.value || null).then(after)}
-                  >
-                    <option value="">Direct</option>
-                    {points
-                      .filter((p) => p.active || p.id === c.ships_to_point_id)
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                  </select>
-                ) : (
-                  pointName(c.ships_to_point_id)
-                )}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </>
   );
 }

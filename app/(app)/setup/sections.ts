@@ -9,7 +9,8 @@ export const SETUP_SECTIONS = [
   { slug: "parts", title: "Parts per lamb", sub: "What one lamb gives you, and which parts set the lamb count", area: "setup" },
   { slug: "instructions", title: "Instructions for Mohawk", sub: "The cut sheet wording, and what each line counts as", area: "setup" },
   { slug: "sizes", title: "Lamb sizes", sub: "Size names and weights on the cut sheet", area: "setup" },
-  { slug: "pallets", title: "Ships to", sub: "Who ships direct, and who ships through a distributor (PCC)", area: "setup" },
+  // Was "Ships to" at /setup/pallets (12/2/26: routes; the old address redirects here).
+  { slug: "routes", title: "Routes", sub: "How boxes travel: routes and their legs, which locations ride each, and the companies", area: "setup" },
   { slug: "gtins", title: "Box labels (GTINs)", sub: "Which product each Mohawk box label is", area: "setup" },
   { slug: "le-trim", title: "Le Trim", sub: "Average shoulder and leg weights, to work out Le Trim by weight", area: "setup" },
   { slug: "prices", title: "Prices", sub: "Each product's price, and customer prices, from a date on", area: "prices" },

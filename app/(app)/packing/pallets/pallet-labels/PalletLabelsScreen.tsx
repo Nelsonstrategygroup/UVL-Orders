@@ -63,7 +63,7 @@ export default function PalletLabelsScreen() {
         {picked.blocked.map(({ pallet, problem }) => (
           <p key={pallet.id} className="note bad" role="alert">
             <b>No label for {pallet.tag || "this pallet"}:</b> {problem}{" "}
-            <Link href="/setup/pallets" className="copy">
+            <Link href="/setup/routes" className="copy">
               Setup &gt; Ships to
             </Link>
           </p>
