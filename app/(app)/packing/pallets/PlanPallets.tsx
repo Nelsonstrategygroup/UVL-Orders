@@ -25,10 +25,11 @@ export default function PlanPallets({ week, data, canPlan }: { week: string; dat
   const [copying, setCopying] = useState(false);
   const p = data.packing;
 
-  // The week's shipments, from the orders: a distributor's stores together; direct customers on their own.
+  // The week's shipments, from the orders: a route's stores together, named by the route; direct customers on their own.
   const shipments = new Map<string, { name: string; orders: typeof p.orders }>();
   for (const o of p.orders) {
-    const s = shipments.get(o.shipKey) ?? { name: o.group ?? o.labelCustomer, orders: [] };
+    const route = o.routeId ? p.routes?.find((r) => r.id === o.routeId) : undefined;
+    const s = shipments.get(o.shipKey) ?? { name: route?.name ?? o.group ?? o.labelCustomer, orders: [] };
     s.orders.push(o);
     shipments.set(o.shipKey, s);
   }
