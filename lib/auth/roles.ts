@@ -54,7 +54,7 @@ export const AREA_INFO: Record<Area, { label: string; sub: string }> = {
   customers: { label: "Customers", sub: "Customer list, contacts, standing notes" },
   callnotes: { label: "Call notes", sub: "The history of calls and follow-ups" },
   downloads: { label: "Reports", sub: "Order sheets, labels, manifests, spreadsheets (looking only)" },
-  setup: { label: "Operations setup", sub: "Products, parts per lamb, boxes, lamb sizes, box labels, Ships to" },
+  setup: { label: "Operations setup", sub: "Products, parts per lamb, boxes, lamb sizes, box labels, routes" },
   invoices: { label: "Invoices", sub: "Invoices, payments, invoice codes and terms" },
   prices: { label: "Prices", sub: "Product prices (Setup > Prices)" },
   trucks: { label: "Truck runs", sub: "Delivery runs: driver, stops, fuel" },

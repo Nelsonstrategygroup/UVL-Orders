@@ -70,7 +70,7 @@ export default function CrossDockScreen() {
           <p key={pallet.id} className="note warn">
             <b>{pallet.tag || "A pallet"}</b> isn&apos;t on a cross dock sheet: {problem}{" "}
             <Link href="/setup/routes" className="copy">
-              Setup &gt; Ships to
+              Setup &gt; Routes
             </Link>
           </p>
         ))}

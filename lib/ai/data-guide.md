@@ -101,9 +101,9 @@ Columns: product_id (text), box_type_id (text), max_count (numeric), max_lb (num
 <!-- /columns -->
 
 ### customers
-One row per customer or chain location (see General: chains, PCC store numbers, Emerson). `type`: Retail, Wholesale, Restaurant, Distributor, Other. `call_day` is the day Kathy calls them; `delivery_day` the day they get deliveries (a location with none uses its chain's). `ships_to_point_id` (join `consolidation_points`): blank = shipped direct; set = goes through that distributor (every PCC store). `notes` are standing notes.
+One row per customer or chain location (see General: chains, PCC store numbers, Emerson). `type`: Retail, Wholesale, Restaurant, Distributor, Other. `call_day` is the day Kathy calls them; `delivery_day` the day they get deliveries (a location with none uses its chain's). `route_id` (join `routes`): the location's usual route; blank = shipped direct (a store with none uses its chain's; `week_routes` can change it for one week). `party_id` (join `parties`): the company it is (stores use their chain's). `ships_to_point_id` is the old Ships to, no longer used since 12/2/26. `notes` are standing notes.
 <!-- columns -->
-Columns: id (uuid), name (text), type (text), parent_customer_id (uuid), active (boolean), call_day (text), delivery_day (text), ships_to_point_id (uuid), bills_for_locations (boolean), lines_only_if_extra (boolean), notes (text), pallet_group_id (uuid)
+Columns: id (uuid), name (text), type (text), parent_customer_id (uuid), active (boolean), call_day (text), delivery_day (text), ships_to_point_id (uuid), bills_for_locations (boolean), lines_only_if_extra (boolean), notes (text), pallet_group_id (uuid), route_id (uuid), party_id (uuid)
 <!-- /columns -->
 
 ### customer_contacts
@@ -125,9 +125,45 @@ Columns: id (uuid), customer_id (uuid), kind (text), summary (text), follow_up_d
 <!-- /columns -->
 
 ### consolidation_points
-Distributors ("Ships to"): shipments to these are broken down and sent on to each store (PCC's stores go through one). The paperwork uses the full `name`.
+The old distributor list ("Ships to"), replaced by `parties` on 12/2/26 (same ids). Kept for history.
 <!-- columns -->
 Columns: id (uuid), name (text), short_name (text), code (text), carrier (text), cross_dock (text), active (boolean), note (text)
+<!-- /columns -->
+
+### parties
+Companies UVL deals with (12/2/26): customers, carriers (Peterson, Corfini Gourmet), cross docks (Heritage), distributors (Plymouth Poultry), and others billed for services (Windy River Livestock). What each one is to UVL is in `party_roles`; people in `party_contacts`. Customer locations point here with `customers.party_id`. `vendor_number` is UVL's vendor number with them (PCC: 212689).
+<!-- columns -->
+Columns: id (uuid), name (text), short_name (text), code (text), address (text), vendor_number (text), notes (text), active (boolean)
+<!-- /columns -->
+
+### party_roles
+A party's roles: customer, carrier, cross_dock, distributor, other (billed for services). `active` false = the role is kept but not in use (Corfini Gourmet is an inactive customer and an active carrier).
+<!-- columns -->
+Columns: party_id (uuid), role (text), active (boolean)
+<!-- /columns -->
+
+### party_contacts
+People at each party, with phone and email.
+<!-- columns -->
+Columns: id (uuid), party_id (uuid), name (text), phone (text), email (text), sort (integer)
+<!-- /columns -->
+
+### routes
+How boxes travel (12/2/26): a name and legs in order (`route_legs`). A location rides its `customers.route_id` unless `week_routes` changes it for a week; no route = Direct. `code` goes in the bill of lading number.
+<!-- columns -->
+Columns: id (uuid), name (text), code (text), short_name (text), sort (integer), active (boolean), note (text)
+<!-- /columns -->
+
+### route_legs
+A route's legs in order (`leg_no`): to a party (`to_party_id`, join `parties`) as cross dock, carrier or distributor, shipping on `ship_weekday` or `ship_days_after` packing Monday. `freight_category_id` (join `expense_categories`) is the P&L freight category whose rate applies; rates are never stored on the leg.
+<!-- columns -->
+Columns: id (uuid), route_id (uuid), leg_no (integer), to_party_id (uuid), role (text), ship_weekday (text), ship_days_after (integer), freight_category_id (uuid), note (text)
+<!-- /columns -->
+
+### week_routes
+A location's route for one week only (blank `route_id` = Direct that week), with the reason in `note`.
+<!-- columns -->
+Columns: id (uuid), week_id (date), customer_id (uuid), route_id (uuid), note (text), created_at (timestamp with time zone)
 <!-- /columns -->
 
 ### pallet_groups
@@ -263,9 +299,9 @@ Columns: id (uuid), week_id (date), tag (text), status (text), ship_date (date),
 <!-- /columns -->
 
 ### shipments
-A ship-to for a week: a customer shipped direct (`ship_to_customer_id`) or a distributor (`ship_to_point_id`). Ship dates aren't set yet.
+A ship-to for a week: a customer shipped direct (`ship_to_customer_id`), a route (`route_id`, since 12/2/26), or, for older weeks, a distributor (`ship_to_point_id`, a party). Pallets carry their own ship date.
 <!-- columns -->
-Columns: id (uuid), week_id (date), ship_to_customer_id (uuid), ship_to_point_id (uuid), ship_date (date)
+Columns: id (uuid), week_id (date), ship_to_customer_id (uuid), ship_to_point_id (uuid), ship_date (date), route_id (uuid)
 <!-- /columns -->
 
 ### pallet_shipments

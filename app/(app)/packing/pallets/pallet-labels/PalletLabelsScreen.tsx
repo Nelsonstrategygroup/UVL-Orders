@@ -3,7 +3,7 @@
 // Pallet labels (Lucas, 11/2/26): one Letter landscape label for the outside
 // of each pallet, two copies by default (one for each side). A pallet with
 // no distributor, or mixed distributors, gets no label: the message says
-// which customer to fix in Setup > Ships to.
+// which customer to fix in Setup > Routes.
 
 import Link from "next/link";
 import { useState } from "react";
@@ -64,7 +64,7 @@ export default function PalletLabelsScreen() {
           <p key={pallet.id} className="note bad" role="alert">
             <b>No label for {pallet.tag || "this pallet"}:</b> {problem}{" "}
             <Link href="/setup/routes" className="copy">
-              Setup &gt; Ships to
+              Setup &gt; Routes
             </Link>
           </p>
         ))}

@@ -2,7 +2,7 @@
 // the per-customer manifests. All three are built from the same scanned box
 // records (packing_weights), so their counts and weights always agree;
 // nothing is recalculated, estimated or stored separately. A pallet takes the
-// distributor its customers ship through (Setup > Ships to); pallets are
+// distributor its customers ship through (Setup > Routes); pallets are
 // numbered within their distributor for the week ("Plymouth 2 of 3"),
 // whichever of them are being printed (Lucas, 11/10/26).
 
@@ -95,7 +95,7 @@ export function palletPoint(p: Pick<PwPallet, "boxes" | "planned">): PalletPoint
 export function palletPointProblem(pp: PalletPoint, names: Map<string, string>): string | null {
   if (pp.mixed.length) return `This pallet mixes distributors (${pp.mixed.map((id) => names.get(id) ?? "a distributor").join(" and ")}).`;
   if (pp.noPoint.length)
-    return `${pp.noPoint.join(", ")} ${pp.noPoint.length === 1 ? "needs" : "need"} a distributor in Setup > Ships to.`;
+    return `${pp.noPoint.join(", ")} ${pp.noPoint.length === 1 ? "needs" : "need"} a route in Setup > Routes.`;
   if (!pp.pointId) return "No boxes or stores on this pallet yet.";
   return null;
 }

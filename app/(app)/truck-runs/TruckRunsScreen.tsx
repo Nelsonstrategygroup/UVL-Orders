@@ -25,7 +25,15 @@ import { FileButton } from "../pnl/Adjustments";
 
 const KIND_LABEL: Record<StopKind, string> = { stop: "Stop", extra: "Extra stop", skipped: "Skipped" };
 
+/** Companies a run can stop at: distributors, cross docks and carriers (Setup > Routes; 12/2/26). Before routes: the distributors. */
 async function loadPoints(db: SupabaseClient) {
+  const parties = await db.from("parties").select("id, name, short_name, active, party_roles(role, active)").order("name");
+  if (!parties.error) {
+    type Row = { id: string; name: string; short_name: string; active: boolean; party_roles: { role: string; active: boolean }[] | null };
+    return ((parties.data ?? []) as Row[])
+      .filter((p) => p.active && (p.party_roles ?? []).some((r) => r.active && ["distributor", "cross_dock", "carrier"].includes(r.role)))
+      .map(({ id, name, short_name, active }) => ({ id, name, short_name, active }));
+  }
   const { data } = await db.from("consolidation_points").select("id, name, short_name, active").order("name");
   return ((data ?? []) as { id: string; name: string; short_name: string; active: boolean }[]).filter((p) => p.active);
 }
@@ -44,7 +52,7 @@ export default function TruckRunsScreen() {
   const loadD = useCallback((d: SupabaseClient) => loadDrivers(d), []);
   const { data: drivers } = useLive("truck-drivers", loadD, ["truck_drivers", "truck_driver_rates"]);
   const loadP = useCallback((d: SupabaseClient) => loadPoints(d), []);
-  const { data: points } = useLive("consolidation-points", loadP, ["consolidation_points"]);
+  const { data: points } = useLive("truck-stop-companies", loadP, ["parties", "party_roles"]);
   const [editing, setEditing] = useState<string | "new" | null>(null);
 
   const head = (
@@ -204,7 +212,7 @@ function RunForm({
       )
     : [];
   const options = [
-    ...points.map((p) => ({ value: `p:${p.id}`, label: `${p.name} (distributor)` })),
+    ...points.map((p) => ({ value: `p:${p.id}`, label: `${p.name} (company)` })),
     ...locations.map((c) => ({ value: `c:${c.id}`, label: customers ? displayName(c, customers.byId) : c.name })),
   ];
 

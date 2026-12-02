@@ -26,6 +26,9 @@ import { palletPoint, palletPointProblem } from "@/lib/calc/paperwork";
 import { weekPallets, weekPoints } from "@/lib/paperworkData";
 import { shipName as shipNameOf } from "./Manifest";
 import PlanPallets from "./PlanPallets";
+import WeekRoutes from "./WeekRoutes";
+import { longDate } from "@/lib/dates";
+import { setPalletShipDate } from "@/lib/db/scanning";
 
 type Box = PackWeight & { customerId: string | null; customer: string };
 
@@ -138,6 +141,7 @@ export default function PalletsScreen() {
             on this phone. The manifest may be missing boxes until they upload.
           </p>
         )}
+        <WeekRoutes week={week} data={data} canChange={canPack || canWeek} onSaved={bundle.refresh} />
         <PlanPallets week={week} data={data} canPlan={canPack || canWeek} />
         {!data.pallets.length && (
           <div className="empty">
@@ -163,6 +167,7 @@ export default function PalletsScreen() {
                     · {t.boxes} box{t.boxes === 1 ? "" : "es"} · {fmt(t.lb)} lb
                   </span>
                 </span>
+                <ShipDate pallet={pl} canChange={canPack || canWeek} onSaved={bundle.refresh} />
                 <span
                   className={`tag ${pl.status === "open" ? "even" : "plain"}`}
                 >
@@ -173,7 +178,7 @@ export default function PalletsScreen() {
                 <p className="note warn mt-2 mb-0">
                   ⚠ {problem}{" "}
                   <Link href="/setup/routes" className="copy">
-                    Setup &gt; Ships to
+                    Setup &gt; Routes
                   </Link>
                 </p>
               )}
@@ -357,5 +362,32 @@ export default function PalletsScreen() {
         )}
       </div>
     </>
+  );
+}
+
+/** A pallet's ship date (from its route when it was started; 12/2/26). Changing it needs signal. */
+function ShipDate({ pallet, canChange, onSaved }: { pallet: PalletRow; canChange: boolean; onSaved: () => void }) {
+  const toast = useToast();
+  const d = pallet.ship_date ?? null;
+  if (!canChange) return <span className="small">{d ? `Ships ${longDate(d)}` : "No ship date yet"}</span>;
+  return (
+    <label className="flex items-center gap-1 small">
+      Ships
+      <input
+        type="date"
+        className="field w-auto!"
+        aria-label={`Ship date for ${pallet.tag}`}
+        defaultValue={d ?? ""}
+        key={`${pallet.id}:${d ?? ""}`}
+        onChange={(e) => {
+          const v = e.target.value || null;
+          if (v === d) return;
+          void setPalletShipDate(getDb(), [pallet.id], v).then((err) => {
+            toast(err ? (/fetch|network/i.test(err) ? "This needs signal. Try again with signal." : `Couldn't save: ${err}`) : "Ship date saved");
+            onSaved();
+          });
+        }}
+      />
+    </label>
   );
 }

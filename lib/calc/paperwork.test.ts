@@ -56,7 +56,7 @@ describe("the pallet paperwork (11/2/26)", () => {
     const mixed = palletPoint({ boxes: [box("PCC #10 Issaquah", "Racks", 1), box("Newport Ave", "Racks", 1)], planned: [] });
     expect(palletPointProblem(mixed, names)).toBe("This pallet mixes distributors (Plymouth Poultry and Corfini Gourmet).");
     const none = palletPoint({ boxes: [box("Emerson", "Racks", 1)], planned: [] });
-    expect(palletPointProblem(none, names)).toBe("Emerson needs a distributor in Setup > Ships to.");
+    expect(palletPointProblem(none, names)).toBe("Emerson needs a route in Setup > Routes.");
     // An unassigned box has no store yet: it doesn't decide the distributor.
     expect(palletPoint({ boxes: [box("PCC #10 Issaquah", "Racks", 1), box("Unassigned", "Racks", 1, { customerId: null, pointId: null })], planned: [] }).pointId).toBe("pp");
   });
@@ -76,7 +76,7 @@ describe("the pallet paperwork (11/2/26)", () => {
       ["CG", ["P4=Corfini 1 1 of 1"], 1, 7.25, 0],
       ["PP", ["P1=Plymouth 1 1 of 3", "P2=Plymouth 2 2 of 3", "P3=Plymouth 3 3 of 3"], 4, 31.75, 1],
     ]);
-    expect(blocked.map((b) => [b.pallet.tag, b.problem])).toEqual([["P5", "Emerson needs a distributor in Setup > Ships to."]]);
+    expect(blocked.map((b) => [b.pallet.tag, b.problem])).toEqual([["P5", "Emerson needs a route in Setup > Routes."]]);
     expect(lbWords(2770.05)).toBe("2,770.05 lb");
   });
 
