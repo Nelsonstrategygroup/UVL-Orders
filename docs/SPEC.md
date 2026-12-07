@@ -820,3 +820,61 @@ The plan, decisions and open questions are in `docs/shipping-documents-plan.md`.
 - **Ship dates**: a new pallet gets its route's first ship day that week, else the Tuesday after packing; editable on each pallet on the Pallets page.
 - Freight coverage on the P&L is unchanged (Lucas, 12/2/26: decide later whether a category's locations come from its route).
 - `consolidation_points` and `customers.ships_to_point_id` stay, unused, until the cleanup after review.
+
+## 19. Deleted records and restore (Lucas, 12/7/26; migration 20261207000100; revert in `supabase/rollback`)
+
+Nothing is deleted without a full copy first. A box scanned by mistake (Emerson's Short Loin, serial 2634110123, week of Dec 7, Inv 3006) had to go as if it was never scanned; the copy means it can always come back, from the app or from the back end.
+
+### 19.1 The table: `deleted_records`
+One row per delete. Never deleted (a trigger refuses DELETE and TRUNCATE, even for the back end); only `restored_at`, `restored_by`, `restored_by_name` (and `updated_at`) ever change. RLS: admins read it; nobody writes it directly (no insert, update or delete for signed-in people; only the functions below write it). Changes are in the audit log. No foreign keys, so it outlives what it points to.
+
+| Column | What |
+|---|---|
+| `id` | uuid |
+| `deleted_at` | when |
+| `deleted_by`, `deleted_by_name` | the person's id and display name at the time ("Back end" when run from SQL with nobody signed in) |
+| `reason` | optional free text ("Scanned by mistake, box is wrong") |
+| `entity_type` | `box` for now |
+| `entity_key` | the box serial (2634110123); a box with no serial: "label N", else the box id |
+| `summary` | one line for people: "Short Loin · 43.85 lb · Emerson · Inv 3006 · P5" (product, weight, customer or "Not assigned", Inv or week, pallet tag) |
+| `snapshot` | jsonb: every deleted row, by table name, each `to_jsonb(row)`: every column exactly as stored (ids, foreign keys, timestamps, `created_by`). Nothing recalculated. `{"packing_weights": [{...}], "packing_conflicts": [...]}` |
+| `restore_order` | jsonb array of table names, the order to put them back, parents first: `["packing_weights"]` or `["packing_weights", "packing_conflicts"]` |
+| `schema_version` | the newest migration applied at the delete (`20261207000100_deleted_records`) |
+| `context` | for people only, never used to restore: `box_id`, `customer`, `customer_id`, `order_id`, `week_id`, `invoice_number`, `pallet_tag`, `product` |
+| `restored_at`, `restored_by`, `restored_by_name` | null until restored |
+
+### 19.2 What a box's snapshot holds
+- `packing_weights`: the box row (serial, GTIN, product, weight, lot, pack and serial dates, case number, raw scan, order, pallet, slot, box and label number, route and stores offered, off-order and "OK to ship" stamps, client id, who and when). A box's order, customer, line, pallet and invoice are all through this row: there is no other row for them. Box counts, weights, line status, pallet totals, manifests, pallet labels and cross dock sheets are worked out from `packing_weights` whenever they're shown, and the week's draft invoices rebuild by trigger (`packing_drafts`), so deleting or restoring the row recalculates them all.
+- `packing_conflicts`: any conflict flagged for the box (same client id, or same GTIN + serial).
+- Not copied and not deleted: the audit log (the company's record; it keeps the box's insert and changes and adds the delete, source "deleted (Delete scan)"), the pallet, the order and its lines, the lot (`lots` is per GTIN + pack date, shared by other boxes).
+- Refused instead: a box that came out of the freezer (`freezer_takes.packing_weight_id`, or a `freezer_boxes` row with the same GTIN + serial): "This box came out of the freezer. Use the freezer to put it back." A box on a finalized or sent invoice: "This store's invoice is finalized. Reopen the invoice first."
+
+### 19.3 Functions
+- `delete_box(p_box uuid, p_client_id uuid, p_reason text) returns uuid`: by box id, or by the phone's client id. Admins and anyone with Packing Change; also the back end (nobody signed in). Saves the snapshot, then deletes, in one transaction: if the copy can't be written, nothing is deleted. Returns the `deleted_records` id, or null when the box is already gone. The weigh panel's Remove and Delete scan both use it.
+- `restore_deleted_record(p_id uuid) returns jsonb`: puts back every row of the snapshot in `restore_order`, with the original ids and every column as stored (`uvl.restoring` keeps `stamp_packing_weight` and `packing_weights_counts_as` from changing the row), then checks each row came back exactly as it was. Audit source "restored (Deleted boxes)". Sets `restored_at`, `restored_by`, `restored_by_name`. Who: admins; the person who deleted it within 5 minutes (Undo); the back end. Refuses, naming the row ("packing_weights row <id> (box 2634110123)"), and restores nothing, when:
+  - it was already restored (says by whom and when);
+  - the serial has been scanned again since (says for whom), or the same client id was saved again, or a row with that id exists;
+  - the serial is in the freezer now;
+  - the order, the week or the pallet no longer exists (any foreign key whose row is gone, by column);
+  - the week is closed on the Weekly P&L, or the store's invoice is finalized;
+  - the table is gone, or has lost a column the copy has, or now needs a column the copy doesn't have.
+- `restored_boxes(p_week date)`: the week's restored boxes (box id, when, who) for "Restored · name, time" on Packing; anyone who can view Packing.
+
+### 19.4 In the app
+- **Delete scan** on every box recorded on the server: in Packing's "Not on the order" (next to Change product and Correct, ship it) and in the weigh panel's box list. It asks "Delete this box? Short Loin · 43.85 lb · 2634110123. It will be removed from [customer] and the pallet. An admin can restore it from Deleted boxes." Delete / Cancel. Then "Box deleted · Undo" for about 10 seconds; Undo restores it. Needs signal. Not offered for a box from the freezer (use the freezer).
+- **Setup > Deleted boxes** (admins): the last 30 days, summary, who and when, reason, and Restore (or "Restored · name, time"). A refusal shows the reason. Older records stay in the table and can be restored from the back end.
+
+### 19.5 By hand, from the back end
+```sql
+-- Find a delete by serial:
+select * from deleted_records where entity_key = '2634110123';
+-- What was deleted, row by row:
+select d.id, t.tbl, r.row
+from deleted_records d, jsonb_array_elements_text(d.restore_order) t(tbl), jsonb_array_elements(d.snapshot -> t.tbl) r(row)
+where d.entity_key = '2634110123';
+-- Try a restore without keeping it:
+begin; select restore_deleted_record('<id>'); select * from packing_weights where serial = '2634110123'; rollback;
+-- Restore it:
+select restore_deleted_record('<id>');
+```
+Run as the database owner (`npx supabase db query --linked`), nobody signed in: `restored_by_name` reads "Back end". If it refuses for a schema change, insert the rows by hand from `snapshot` in `restore_order` (`insert into packing_weights select * from jsonb_populate_record(null::packing_weights, '<row>')`, filling any new required column), with `select set_config('uvl.restoring', 'on', true)` first so the triggers leave the row as it was, then set `restored_at`, `restored_by_name` on the record.
