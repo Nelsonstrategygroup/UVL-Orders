@@ -95,6 +95,13 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
       return classify(r.error, r.status);
     }
     case "weight-remove": {
+      // A full copy first (deleted_records, 12/7/26), so a removed box can be put back.
+      const del = await withTimeout(
+        db.rpc("delete_box", { p_box: a.weight_id ?? null, p_client_id: a.weight_id ? null : (a.client_id ?? null), p_reason: src || null }),
+      );
+      const freezerBox = del.error?.message?.includes("came out of the freezer");
+      // Before the migration (no delete_box), and for a box from the freezer (removing it puts it back there): as before.
+      if (!del.error || (!freezerBox && del.error.code !== "PGRST202")) return classify(del.error, del.status);
       let query = db.from("packing_weights").delete();
       query = a.weight_id ? query.eq("id", a.weight_id) : query.eq("client_id", a.client_id ?? "");
       const r = await withTimeout(query.setHeader(SOURCE_HEADER, src));

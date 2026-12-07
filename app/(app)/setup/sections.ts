@@ -18,6 +18,8 @@ export const SETUP_SECTIONS = [
   { slug: "processor", title: "Processor", sub: "Name, email for cut sheets, instructions on every sheet", area: "setup" },
   // Was "Lamb cost" (SPEC 16.6: renamed in stage 3; the address stays /setup/lamb-cost).
   { slug: "lamb-cost", title: "P&L Setup", sub: "Producers and their pay, charges, and expense categories", adminOnly: true },
+  // SPEC 19 (12/7/26): boxes deleted with Delete scan, and Restore. Admins only.
+  { slug: "deleted-boxes", title: "Deleted boxes", sub: "Boxes deleted in the last 30 days, and Restore", adminOnly: true },
   { slug: "records", title: "Your records", sub: "Export all data to keep a copy", adminOnly: true },
 ] as const;
 

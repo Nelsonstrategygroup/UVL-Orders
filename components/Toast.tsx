@@ -5,7 +5,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-type ToastFn = (message: string, undo?: () => void) => void;
+/** `ms`: how long an Undo stays (default 30 seconds). */
+type ToastFn = (message: string, undo?: () => void, ms?: number) => void;
 const Ctx = createContext<ToastFn>(() => {});
 
 export const UNDO_MS = 30000;
@@ -15,11 +16,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<{ id: number; message: string; undo?: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const show = useCallback<ToastFn>((message, undo) => {
+  const show = useCallback<ToastFn>((message, undo, ms) => {
     if (timer.current) clearTimeout(timer.current);
     const id = Date.now();
     setToast({ id, message, undo });
-    timer.current = setTimeout(() => setToast((t) => (t?.id === id ? null : t)), undo ? UNDO_MS : PLAIN_MS);
+    timer.current = setTimeout(() => setToast((t) => (t?.id === id ? null : t)), undo ? (ms ?? UNDO_MS) : PLAIN_MS);
   }, []);
 
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);

@@ -25,6 +25,8 @@ import {
   pickPallets,
 } from "../Manifest";
 import { PrintWarnings, usePrintGuard } from "@/components/PrintGuard";
+import { getDb } from "@/components/data/db";
+import { markPaperworkPrinted } from "@/lib/db/deletedRecords";
 
 export default function ManifestScreen() {
   const params = useSearchParams();
@@ -50,7 +52,7 @@ export default function ManifestScreen() {
 
   // Warnings show here only, never on the printed pages; printing asks first while there are any.
   const warnings = bundle.data && picked ? paperworkWarnings(bundle.data, { palletId, date }, { asOf: { at: bundle.savedAt, fromPhone: bundle.fromPhone } }) : [];
-  const guard = usePrintGuard(warnings);
+  const guard = usePrintGuard(warnings, () => void markPaperworkPrinted(getDb(), week));
   // ?print=1: printing starts once, when the manifest is drawn.
   const printed = useRef(false);
   useEffect(() => {

@@ -45,6 +45,7 @@ import { notAssignedBoxes, nothingToPackWords } from "@/lib/calc/notAssigned";
 import { notSavedScans } from "@/lib/calc/notSaved";
 import { MoveSheet, NotAssignedBanner, NotSavedBanner, sendBoxMove, sendToFreezer, type FoundBox } from "./MoveBox";
 import CorrectBoxSheet, { BoxLabelNote } from "./CorrectBox";
+import DeleteBoxSheet, { canDeleteScan, RestoredNote } from "./DeleteBox";
 const FILTERS: [PackFilter, string][] = [
   ["todo", "To pack"],
   ["done", "Done"],
@@ -80,6 +81,8 @@ export default function PackingScreen() {
   const [assigning, setAssigning] = useState<FoundBox | null>(null);
   // A box whose product is being corrected by hand (11/18/26).
   const [correcting, setCorrecting] = useState<PackWeight | null>(null);
+  // A box being deleted (Delete scan, 12/7/26), with its customer.
+  const [deleting, setDeleting] = useState<{ w: PackWeight; customer: string } | null>(null);
 
   if (error)
     return (
@@ -212,6 +215,7 @@ export default function PackingScreen() {
                 pallets={bundle.data?.pallets ?? []}
                 canPack={canPack}
                 onCorrect={setCorrecting}
+                onDelete={(w) => setDeleting({ w, customer: o.customerName })}
                 onExtraOk={(w, ok) =>
                   void save(
                     enqueue({
@@ -272,6 +276,16 @@ export default function PackingScreen() {
         />
       )}
 
+      {deleting && (
+        <DeleteBoxSheet
+          w={deleting.w}
+          customer={deleting.customer}
+          data={data}
+          onClose={() => setDeleting(null)}
+          onChanged={bundle.refresh}
+        />
+      )}
+
       {correcting && <CorrectBoxSheet w={correcting} data={data} onClose={() => setCorrecting(null)} onSaved={bundle.refresh} />}
 
       {weighing && wOrder && wRow && (
@@ -284,6 +298,10 @@ export default function PackingScreen() {
           onCorrect={(w) => {
             closeWeigh();
             setCorrecting(w);
+          }}
+          onDelete={(w) => {
+            closeWeigh();
+            setDeleting({ w, customer: wOrder.customerName });
           }}
           onClose={closeWeigh}
           onAdd={async (weight) => {
@@ -340,6 +358,7 @@ function CustomerCard({
   canPack,
   onExtraOk,
   onCorrect,
+  onDelete,
 }: {
   order: PackOrder;
   lines: [string, PackLine][];
@@ -353,6 +372,8 @@ function CustomerCard({
   onExtraOk: (w: PackWeight, ok: boolean) => void;
   /** Change a mislabeled box's product. */
   onCorrect: (w: PackWeight) => void;
+  /** Delete a box scanned by mistake (with a full copy first). */
+  onDelete: (w: PackWeight) => void;
 }) {
   // One row per line; products packed in one box (Heart, Liver, Kidney) are one row (11/10/26).
   const rows = packRows(lines, (pid) => packedWith(pid, data.products), (pid) => data.products.get(pid)?.name ?? pid);
@@ -438,10 +459,16 @@ function CustomerCard({
                   {boxName(w.product_id, data.products)} · {fmt(w.weight)} lb
                   {w.serial ? <span className="small muted"> · {w.serial}</span> : null}
                   <BoxLabelNote w={w} data={data} />
+                  <RestoredNote w={w} data={data} />
                 </span>
                 {canPack && !isLocal(w) && (
                   <button type="button" className="copy min-h-[44px]" onClick={() => onCorrect(w)}>
                     Change product
+                  </button>
+                )}
+                {canPack && canDeleteScan(w, data, isLocal(w)) && (
+                  <button type="button" className="copy min-h-[44px]" onClick={() => onDelete(w)}>
+                    Delete scan
                   </button>
                 )}
                 {w.extra_ok_at ? (
@@ -494,6 +521,7 @@ function WeighSheet({
   data,
   canPack,
   onCorrect,
+  onDelete,
   onClose,
   onAdd,
   onRemove,
@@ -505,6 +533,7 @@ function WeighSheet({
   data: PackingData;
   canPack: boolean;
   onCorrect: (w: PackWeight) => void;
+  onDelete: (w: PackWeight) => void;
   onClose: () => void;
   onAdd: (weight: number) => Promise<void>;
   onRemove: (id: string) => void;
@@ -581,15 +610,24 @@ function WeighSheet({
                 <span className="small muted">{slotOf(w.id) ? blankWords(row, slotOf(w.id)!) : "No box"}</span>
                 <span className="min-w-0 flex-1">
                   <BoxLabelNote w={w} data={data} />
+                  <RestoredNote w={w} data={data} />
                 </span>
                 {!isLocal(w) && (
                   <button type="button" className="copy min-h-[44px]" onClick={() => onCorrect(w)}>
                     Change product
                   </button>
                 )}
-                <button type="button" className="copy min-h-[44px]" onClick={() => onRemove(w.id)}>
-                  Remove
-                </button>
+                {canDeleteScan(w, data, isLocal(w)) ? (
+                  // A saved box: Delete scan, with a full copy and Undo (12/7/26).
+                  <button type="button" className="copy min-h-[44px]" onClick={() => onDelete(w)}>
+                    Delete scan
+                  </button>
+                ) : (
+                  // Not uploaded yet (nothing on the server to copy), or from the freezer (removing it puts it back there).
+                  <button type="button" className="copy min-h-[44px]" onClick={() => onRemove(w.id)}>
+                    Remove
+                  </button>
+                )}
               </li>
             ))}
           </ul>

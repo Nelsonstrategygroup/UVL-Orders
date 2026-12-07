@@ -14,12 +14,13 @@ import { WeekBar } from "@/components/Week";
 import { longDate } from "@/lib/dates";
 import { setPalletShipDate } from "@/lib/db/scanning";
 import { PrintWarnings, usePrintGuard } from "@/components/PrintGuard";
+import { markPaperworkPrinted } from "@/lib/db/deletedRecords";
 import { paperworkContext, paperworkWarnings, pickPallets } from "../Manifest";
 import { CrossDockSheet } from "../Paperwork";
 import { dateWords, usePaperworkWeek, usePrintOnce } from "../usePaperworkWeek";
 
 export default function CrossDockScreen() {
-  const { onWeek, bundle, date, print } = usePaperworkWeek();
+  const { week, onWeek, bundle, date, print } = usePaperworkWeek();
   const canPacking = useCan("packing").change;
   const canWeek = useCan("week").change;
   const canChange = canPacking || canWeek;
@@ -27,7 +28,7 @@ export default function CrossDockScreen() {
   const [busy, setBusy] = useState(false);
   const picked = bundle.data && onWeek ? pickPallets(bundle.data, { date }) : null;
   const warnings = bundle.data && picked ? paperworkWarnings(bundle.data, { date }, { asOf: { at: bundle.savedAt, fromPhone: bundle.fromPhone } }) : [];
-  const guard = usePrintGuard(warnings);
+  const guard = usePrintGuard(warnings, () => void markPaperworkPrinted(getDb(), week));
   usePrintOnce(print, !!picked?.groups.length, () => guard.print());
 
   if (bundle.error) return <p className="note bad">Couldn&apos;t load: {bundle.error}</p>;

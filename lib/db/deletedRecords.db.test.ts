@@ -213,4 +213,13 @@ describe("delete_box and restore_deleted_record", () => {
     await db.exec("reset role");
     expect(err).toMatch(/permission denied/);
   });
+
+  test("printing the pallet paperwork stamps the week (20261207000200)", async () => {
+    expect(await as(PACKER, `select public.mark_paperwork_printed('${WEEK}')`)).toBeNull();
+    const w = await one<{ at: string | null; by: string }>(
+      `select paperwork_printed_at at, paperwork_printed_by_name by from public.weeks where id = '${WEEK}'`,
+    );
+    expect(w.at).not.toBeNull();
+    expect(w.by).toBe("Chris");
+  });
 });

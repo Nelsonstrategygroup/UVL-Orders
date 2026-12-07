@@ -25,12 +25,14 @@ export function PrintWarnings({ warnings }: { warnings: string[] }) {
 /**
  * `print()` opens the print dialog, or first the confirm when there are
  * warnings; `dialog` is the confirm to render. `then` runs before printing
- * (a toast, say).
+ * (a toast, say). onPrint runs each time the print window opens.
  */
-export function usePrintGuard(warnings: string[]) {
+export function usePrintGuard(warnings: string[], onPrint?: () => void) {
   const [open, setOpen] = useState<null | (() => void)>(null);
   const go = (then?: () => void) => {
     then?.();
+    // The pallet paperwork stamps its week as printed (12/7/26: Delete scan warns to reprint).
+    onPrint?.();
     setTimeout(() => window.print(), then ? 600 : 50);
   };
   const print = (then?: () => void) => (warnings.length ? setOpen(() => () => go(then)) : go(then));

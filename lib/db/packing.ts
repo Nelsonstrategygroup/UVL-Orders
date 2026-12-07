@@ -120,6 +120,12 @@ export type PackingData = {
   /** When box labels were printed for this week, and their fingerprint. */
   labelsHash: string | null;
   labelsPrintedAt: string | null;
+  /** When the week's pallet paperwork was last sent to print (SPEC 19; missing on older copies). */
+  paperworkPrintedAt?: string | null;
+  /** Boxes put back from Deleted boxes: who and when, by box id (SPEC 19). */
+  restored?: Map<string, { at: string; by: string }>;
+  /** Boxes that came out of the freezer: no Delete scan for them (use the freezer). */
+  fromFreezer?: Set<string>;
   /** The cut sheet's INV#, if set (printed on the box label list). */
   invNumber: string | null;
   products: Map<string, PackProduct>;
@@ -251,7 +257,7 @@ const WEIGHT_COLS =
   "id, product_id, weight, box_no, slot, label_no, box_type_id, off_order, extra_ok_by, extra_ok_at, created_by, created_at, source, gtin, serial, lot, case_no, pallet_id, client_id, label_product_id, corrected_at, corrected_by, correction_reason";
 
 export async function loadPacking(db: SupabaseClient, week: string): Promise<PackingData> {
-  const [weekRow, orders, customers, groups, products, people, sheet, labels, settings, loose, labelCats, routesRes, partiesRes, weekRoutesRes] = await Promise.all([
+  const [weekRow, orders, customers, groups, products, people, sheet, labels, settings, loose, labelCats, routesRes, partiesRes, weekRoutesRes, restoredRes, freezerRes, printedRes] = await Promise.all([
     db.from("weeks").select("process_date, labels_hash, labels_printed_at").eq("id", week).maybeSingle(),
     db
       .from("orders")
@@ -282,6 +288,10 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     db.from("routes").select("*, route_legs(*)"),
     db.from("parties").select("*"),
     db.from("week_routes").select("customer_id, route_id, note").eq("week_id", week),
+    // Deleted records (12/7/26). Before their migration these fail, and Packing works as before.
+    db.rpc("restored_boxes", { p_week: week }),
+    db.from("freezer_takes").select("packing_weight_id").eq("week_id", week).not("packing_weight_id", "is", null),
+    db.from("weeks").select("paperwork_printed_at").eq("id", week).maybeSingle(),
   ]);
 
   const custList = must(customers) as {
@@ -478,6 +488,14 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     processDate: wr?.process_date ?? null,
     labelsHash: wr?.labels_hash ?? null,
     labelsPrintedAt: wr?.labels_printed_at ?? null,
+    paperworkPrintedAt: printedRes.error ? null : ((printedRes.data as { paperwork_printed_at: string | null } | null)?.paperwork_printed_at ?? null),
+    restored: new Map(
+      (restoredRes.error ? [] : ((restoredRes.data ?? []) as { box_id: string; restored_at: string; restored_by_name: string }[])).map((r) => [
+        r.box_id,
+        { at: r.restored_at, by: r.restored_by_name },
+      ]),
+    ),
+    fromFreezer: new Set((freezerRes.error ? [] : ((freezerRes.data ?? []) as { packing_weight_id: string }[])).map((r) => r.packing_weight_id)),
     invNumber: inv?.trim() || null,
     products: new Map(prods.map((p) => [p.id, p])),
     labelCategories: labelCats.error ? [] : ((labelCats.data ?? []) as LabelCategory[]),

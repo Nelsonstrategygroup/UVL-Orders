@@ -34,6 +34,7 @@ import EditProduct from "./EditProduct";
 import RoutesSetup from "./RoutesSetup";
 import Invoicing from "./Invoicing";
 import LabelSheets from "./LabelSheets";
+import DeletedBoxes from "./DeletedBoxes";
 import LambCost from "./LambCost";
 import Prices from "./Prices";
 
@@ -632,6 +633,11 @@ export default function SetupScreen({
       // Admins only (SPEC 16); the tables' own security says the same.
       if (!isAdmin) return page(<p className="note">Only an admin can see P&amp;L Setup.</p>);
       return page(<LambCost />);
+
+    case "deleted-boxes":
+      // Admins only (SPEC 19); the table's own security says the same.
+      if (!isAdmin) return page(<p className="note">Only an admin can see deleted boxes.</p>);
+      return page(<DeletedBoxes />);
 
     case "records":
       if (!isAdmin) return page(<p className="note">Only an admin can export all data.</p>);
