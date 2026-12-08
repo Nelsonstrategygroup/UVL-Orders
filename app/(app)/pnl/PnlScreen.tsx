@@ -42,6 +42,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** "+$25.00", "-$50.00" */
 const signed = (c: bigint) => (c < BigInt(0) ? `-${centsText(-c)}` : `+${centsText(c)}`);
 const money = (v: string | number) => BigInt(Math.round(Number(v) * 100));
+/** "+$25.00", "-$50.00", "$0.00" */
+const signedOrZero = (c: bigint) => (c === BigInt(0) ? centsText(c) : signed(c));
 
 export default function PnlScreen() {
   const { week } = useWeek();
@@ -219,13 +221,17 @@ function Summary({ p, onOpen }: { p: WeekPnl; onOpen: OnOpen }) {
       {waits.length > 0 && <p className="small m-0">{waits.join(" ")} Profit waits for both.</p>}
       <table className="simple mt-1">
         <tbody>
-          {row("Income", p.hasIncome ? centsText(p.incomeCents) : missing, false, ["income"])}
+          {row("Total income", p.hasIncome ? centsText(p.incomeCents) : missing, false, ["income"])}
           {p.groups.map((g) => (
             <Fragment key={g.name}>{row(g.complete ? g.name : `${g.name} so far`, centsText(g.total), false, groupKeys(p, g.name))}</Fragment>
           ))}
+          {p.freezerOut && p.freezerOut.total !== BigInt(0) && row("Out of freezer", centsText(p.freezerOut.total), false, ["freezer_out"])}
           {p.oneOffExpenseCents !== BigInt(0) && row("One-off expenses", centsText(p.oneOffExpenseCents), false, ["oneoff-expense"])}
           {row("Total expense", p.totalExpense != null ? centsText(p.totalExpense) : missing, false, ["total"])}
           {row("Profit", p.profit != null ? centsText(p.profit) : missing, true, ["profit"])}
+          {p.freezerCents != null &&
+            (p.freezerIn?.total !== BigInt(0) || p.freezerOut?.total !== BigInt(0)) &&
+            row("Net freezer change", signedOrZero(p.freezerCents), false, ["freezer_net"])}
           {row("Profit per head", p.profitPerHead != null ? `${centsText(p.profitPerHead)} (${p.head} head)` : missing, false, ["perhead"])}
           {row("Income per carcass lb", p.incomePerCarcassLb != null ? `$${fixedRounded(p.incomePerCarcassLb, 4, 2)}` : missing, false, ["incomelb"])}
         </tbody>
@@ -283,6 +289,16 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
       ) : (
         <table className="simple mt-1">
           <tbody>
+            <tr className="font-bold">
+              <td>Sales</td>
+              <td className="num text-right">{centsText(p.salesCents + p.freightIncome)}</td>
+            </tr>
+            {groups.length === 0 && (
+              <tr>
+                <td className="small muted pl-3">No invoices or packed boxes yet</td>
+                <td />
+              </tr>
+            )}
             {groups.map((g) => {
               const chain = g.rows[0].chainId != null;
               const isOpen = opened.includes(g.key);
@@ -290,7 +306,7 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
               return (
                 <Fragment key={g.key}>
                   <tr>
-                    <td>
+                    <td className="pl-3">
                       {chain ? (
                         <button type="button" className="copy p-0 text-left" onClick={() => setOpened(isOpen ? opened.filter((k) => k !== g.key) : [...opened, g.key])}>
                           {g.name} ({plural(g.rows.length, "store", "stores")}) {isOpen ? "▾" : "▸"}
@@ -307,7 +323,7 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
                     isOpen &&
                     g.rows.map((r) => (
                       <tr key={r.invoiceId ?? r.customerId}>
-                        <td className="pl-5">
+                        <td className="pl-7">
                           <Tap onClick={() => onOpen(["income"], r.name)}>{r.name.replace(/^[^:]+: /, "")}</Tap>
                           {!same && gs.length > 1 && tag(r.status)}
                           {r.unpackedLines > 0 && <span className="small muted block">{plural(r.unpackedLines, "ordered line", "ordered lines")} not packed</span>}
@@ -318,11 +334,33 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
                 </Fragment>
               );
             })}
+            {p.freightIncome !== BigInt(0) && (
+              <tr>
+                <td className="small muted pl-3">Of which freight on invoices</td>
+                <td className="num small text-right">{centsText(p.freightIncome)}</td>
+              </tr>
+            )}
+            {p.freezerIn && (
+              <tr className="font-bold">
+                <td>
+                  <Tap onClick={() => onOpen(["freezer_in"])}>Into freezer</Tap>
+                  <span className="small muted block font-normal">
+                    {p.freezerIn.rows.length ? `${plural(p.freezerIn.rows.length, "box", "boxes")} put in the freezer, at 90% of the default price` : "Nothing put in the freezer"}
+                  </span>
+                </td>
+                <td className="num text-right">{centsText(p.freezerIn.total)}</td>
+              </tr>
+            )}
+            {(p.income.length > 0 || extra.length > 0) && (
+              <tr className="font-bold">
+                <td>Other income</td>
+                <td className="num text-right">{centsText(p.otherCents + p.incomeAdj + p.oneOffIncomeCents)}</td>
+              </tr>
+            )}
             {p.income.map((r) => (
               <tr key={r.key}>
-                <td>
+                <td className="pl-3">
                   <Tap onClick={() => onOpen(["income"], r.name)}>{r.name}</Tap>
-                  <span className="tag ml-2">Other income</span>
                 </td>
                 <td className="num text-right">{centsText(r.cents)}</td>
               </tr>
@@ -330,30 +368,12 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
             {extra.map((a) => (
               <OneOffRow key={a.id} a={a} onOpen={() => onOpen(["income"], a.kind === "one_off" ? a.label : a.reason)} />
             ))}
-            {p.freezerIn && (p.freezerIn.rows.length > 0 || p.freezerIn.adj !== BigInt(0)) && (
-              <tr>
-                <td>
-                  <Tap onClick={() => onOpen(["freezer_in"])}>Into freezer</Tap>
-                  <span className="small muted block">{plural(p.freezerIn.rows.length, "box", "boxes")} put in the freezer</span>
-                </td>
-                <td className="num text-right">{centsText(p.freezerIn.total)}</td>
-              </tr>
-            )}
-            {p.freezerOut && (p.freezerOut.rows.length > 0 || p.freezerOut.adj !== BigInt(0)) && (
-              <tr>
-                <td>
-                  <Tap onClick={() => onOpen(["freezer_out"])}>Out of freezer</Tap>
-                  <span className="small muted block">{plural(p.freezerOut.rows.length, "box", "boxes")} packed for orders, at the value they went in at</span>
-                </td>
-                <td className="num text-right">{p.freezerOut.total < BigInt(0) ? `-${centsText(-p.freezerOut.total)}` : centsText(p.freezerOut.total)}</td>
-              </tr>
-            )}
-            {p.freightIncome !== BigInt(0) && (
-              <tr>
-                <td className="small muted">Of which freight on invoices</td>
-                <td className="num small text-right">{centsText(p.freightIncome)}</td>
-              </tr>
-            )}
+            <tr className="font-bold">
+              <td className="pt-3">
+                <Tap onClick={() => onOpen(["income"])}>Total income</Tap>
+              </td>
+              <td className="num pt-3 text-right">{centsText(p.incomeCents)}</td>
+            </tr>
           </tbody>
         </table>
       )}
@@ -486,6 +506,17 @@ function Expenses({ p, checks, onOpen }: { p: WeekPnl; checks: PnlCheck[]; onOpe
               )}
             </Fragment>
           ))}
+          {p.freezerOut && (p.freezerOut.rows.length > 0 || p.freezerOut.adj !== BigInt(0)) && (
+            <tr className="font-bold">
+              <td className="pt-3">
+                <Tap onClick={() => onOpen(["freezer_out"])}>Out of freezer</Tap>
+                <span className="small muted block font-normal">
+                  {plural(p.freezerOut.rows.length, "box", "boxes")} out of the freezer, at the value they went in at
+                </span>
+              </td>
+              <td className="num pt-3 text-right">{centsText(p.freezerOut.total)}</td>
+            </tr>
+          )}
           {p.oneOffExpense.length > 0 && (
             <>
               <tr className="font-bold">

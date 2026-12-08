@@ -112,7 +112,7 @@ export function AdjustForm({
       week,
       kind: oneOff ? "one_off" : "adjustment",
       lineKey: oneOff ? null : key,
-      side: oneOff ? side : key === "income" || key === "freezer_in" || key === "freezer_out" ? "income" : "expense",
+      side: oneOff ? side : key === "income" || key === "freezer_in" ? "income" : "expense",
       label,
       amount: v,
       reason,

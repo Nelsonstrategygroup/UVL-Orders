@@ -283,6 +283,6 @@ describe("Into freezer and Out of freezer detail (11/20/26)", () => {
   });
   it("lists a box with no default price in the checks", () => {
     const c = pnlChecks({ p: fp, ii, lambCount: 3, productName: (id) => (id === "shanks" ? "Mixed Shanks" : "Tongue") });
-    expect(c.find((x) => x.key === "freezer:b2")?.text).toBe("Tongue: no freezer value, no default price.");
+    expect(c.find((x) => x.key === "freezer:b2")?.text).toBe("Freezer box with no price: Tongue. It's left out of the freezer lines until it has a default price.");
   });
 });

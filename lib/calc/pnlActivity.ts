@@ -244,7 +244,7 @@ function spec(table: string, n: Names): FieldSpec[] {
         ["qty", "Count"],
         ["taken_on", "Date", date],
         ["reason", "Why", (v) => ({ packed: "packed for an order", half_whole: "half or whole order" })[s(v)] ?? s(v)],
-        ["counts_in_pnl", "Takes back its freezer income", (v) => (v ? "yes" : "no")],
+        ["counts_in_pnl", "Counts as Out of freezer", (v) => (v ? "yes" : "no")],
       ];
     default:
       return [];

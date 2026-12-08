@@ -602,13 +602,14 @@ A finalized or sent invoice's `total` is stored and official. A draft's total is
 
 ### Freezer value (needs: freezer_boxes, freezer_box_values, freezer_takes)
 - A box's value is fixed the day it goes in: weight (for products priced per lb) or count × the default sale price that day × `percent` (90%), half up to the cent (`freezer_box_values.value`). No price or no weight: no value.
-- Into freezer for a week = the values of boxes with that `week_id` and `counts_as_income`. Positive, counted as income on the P&L.
-- Out of freezer for a week = take-outs with that `week_id` and `counts_in_pnl`, each at its box's value × qty taken ÷ the box's qty (never today's price). Negative.
+- Into freezer for a week = the values of boxes with that `week_id` and `counts_as_income` (packing leftovers; Put away outside packing; others only when an admin ticked it). Counted as income on the P&L.
+- Out of freezer for a week = take-outs with that `week_id` and `counts_in_pnl` (every take-out since 12/8/26: packed, sold, discarded, not found, used; opening stock too), each at its box's value × qty taken ÷ the box's qty (never today's price). An expense on the P&L.
+- Net freezer change = Into freezer − Out of freezer. Boxes that didn't count going in (opening stock) are still freezer stock: the freezer value is every box's value for what's left in it.
 
 ### The weekly P&L (needs: pnl_income, pnl_expenses, pnl_adjustments, expense_categories, expense_category_rates, pnl_closed_weeks)
 For a closed week, `pnl_closed_weeks.snapshot` holds the official figures; explain from it. For an open week the Weekly P&L screen works it out like this.
 
-Income = income entered by hand (`pnl_income`) + invoice income + adjustments to income + one-off income lines + Into freezer + Out of freezer (each with its own adjustments).
+Income = income entered by hand (`pnl_income`) + invoice income + adjustments to income + one-off income lines + Into freezer (with its adjustments). Out of freezer is an expense (with its adjustments), part of total expense.
 - Invoice income, per location with an order or invoice that week: a finalized or sent invoice counts its `total`. Otherwise, if anything is packed, the packing is priced the way the draft invoice would be and counted as projected income. Not packed: nothing. Stand-alone sales count only once finalized. Void invoices never count.
 - Sales = invoice income less the freight charged on it.
 
@@ -616,7 +617,7 @@ Expenses: categories (`expense_categories`) in three groups: Cost of product, De
 - entered: only what's entered.
 - weigh_sheets: the week's producer pay from the carcass weights. Without carcass weights for the week it isn't known yet (unless the week has no processing).
 - per_lamb: rate `amount` × lambs on the week's carcass weights.
-- percent_income: `percent` of income (`income_base` 'all': all income except Into and Out of freezer; 'sales': sales only).
+- percent_income: `percent` of income (`income_base` 'all': all income except Into freezer; 'sales': sales only).
 - fixed_weekly: the rate's amounts: weekly amounts + yearly amounts ÷ 52.
 - percent_category: `percent` of the totals of the categories in `base_category_ids`.
 - per_truck_run (`truck_part`): driver_pay = each run's pay (the driver's newest rate on or before the run date: base + per extra stop × extra stops − per skipped stop × skipped stops); fuel = the runs' fuel; maintenance = rate `amount` × runs by drivers marked for maintenance.

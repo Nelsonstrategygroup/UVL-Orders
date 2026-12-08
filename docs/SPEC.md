@@ -778,6 +778,7 @@ Until now the freezer was a count per product (`freezer_log`). Boxes are now rec
 - Freezer shows admins the freezer balance: what's in the freezer now, valued.
 
 ### 17.5 Weekly P&L: Into freezer and Out of freezer
+(Changed 12/8/26: see 17.9. Out of freezer is now an expense and every take-out counts; Put away counts by default.)
 - **Into freezer** (income): boxes counting as freezer income in the week (`freezer_boxes.week_id`): leftovers from Packing by themselves; any other add only when an admin ticks "Count as this week's freezer income" (on Add to freezer, or later on Freezer).
 - **Out of freezer** (reduces income, because the P&L counts invoices as income and the sale of a freezer box is already on its invoice): boxes packed for an order (same GTIN and serial, by itself) or taken for a half or whole order that week, at the value they went in at, only if they counted going in. Other take-outs and count changes don't touch the P&L.
 - Both open to "How this was calculated" (each box: weight or count × default price × percent = value), take adjustments, show in the activity log, and are saved with a closed week; a box or take-out that counts in a closed week can't change. They aren't part of a percent-of-income base (marketing).
@@ -806,6 +807,21 @@ Migration 20261130000100 (revert in `supabase/rollback`). Freezer value, how pac
 - **A box typed in with no label:** when a scanned label isn't in the freezer but a typed-in box of the same product (or HLK) and lot is, Scan boxes asks "Is this the 39.85 lb Racks box from the freezer?" (several: closest weight first). Yes gives that box the label (`label_freezer_box`, sent from the phone just before the box) so packing takes it out.
 - **Add to freezer** refuses a box still in Not assigned on Packing ("Use Leftover? Put in freezer there").
 - Data Lucas OK'd 11/30/26 (in the migration): Ground Lamb 5 lb lot 111326 count 40 packs (Mohawk's count; its 200 lb is 40 x 5 lb, not weighed: Mohawk doesn't weigh product with no customer, and ground is done after Chris and Kathy leave); the two Nov 17 HLK boxes to Kidney; the six boxes scanned in on 11/30 count as freezer income for the week of Nov 30.
+
+### 17.9 Freezer stock as projected income, and as an inventory asset (Lucas, 12/8/26; migration 20261209000100)
+Found 12/8/26 (`docs/freezer-income-report-2026-12-08.md`): the P&L already counted Into freezer the same way in projected and final income. What was missing was boxes put away by the packing role. Only an admin could tick "Count as this week's freezer income", and Add to freezer's reason starts at "Added manually", so none of the 35 boxes Chris scanned in on 12/7 counted.
+
+- **Into freezer** (income, its own line): a box's value is weight (or count, for products sold by the piece or pack) × default sale price × 90%, stored on the box with the price, the percent and its week when it goes in (17.4). Re-pricing stays as in 17.4: only a price dated on or before a box's date in reaches it, so a normal price change never re-values inventory. Sales are billed at the price of the day as usual.
+  - Packing leftovers: always count, in the packing week.
+  - Add to freezer, Put away outside packing: counts by default in an open week, for everyone. An admin sees the tick box: it starts on for Put away and off for every other reason, and the admin's choice stands.
+  - Found in freezer, Other, Added manually, and boxes added by a freezer count: don't count (product from an earlier week, opening stock), unless an admin ticks it.
+  - Never in a closed week.
+- **Out of freezer** (an expense, under Expenses): every take-out, at the value the box went in at, in the take-out's week, with its reason in the P&L detail: packed for an order or a half or whole order (the sale is on the invoice as usual), sold, used, taken out, discarded, not found. Opening stock that never counted going in comes out the same way (90% of its default price), as decided for INV 3004. Turning a box's freezer income off no longer changes its take-outs. Adjustments to Out of freezer are expense-side (an amount adds to the expense).
+- **P&L:** Income is Sales, Into freezer, Other income, Total income. Expenses add Out of freezer, part of total expense. The summary shows Net freezer change (Into − Out), how much of the result is product in the freezer, not cash. Each freezer line opens to its boxes (serial, product, lb, price, 90%, value). Into freezer is never part of a percent-of-income base. Admins only; Packing sees no dollars.
+- **Inventory asset:** a box that didn't count going in is still freezer stock; Freezer > Freezer value (admins) values every box in the freezer.
+- **Checks:** a freezer box whose product has no default price shows as "Freezer box with no price", linked to Setup > Prices; it's left out of the freezer lines, never valued at $0. No freezer percent links to P&L Setup.
+- **Data (Lucas OK'd 12/8/26, in the migration):** the four Raven boxes from 11/17 (lot 111326: Racks 39.85, 37.65 and 39.2 lb, BNLS Loins 39.1 lb) had been scanned in again on 12/7; the scanned copies were removed and their labels and counts moved to the typed boxes, so INV 3004 keeps them. The eight boxes packed 12/7 count as INV 3006 freezer income ($1,447.01). The 23 boxes packed 9/9 to 11/9 and scanned in on 12/7 are opening stock: no income, in the freezer value. The pre-app Mixed Shanks box (30.4 lb) sold on Emerson's Nov 16 order counts as Out of freezer in INV 3004 (−$206.57). Every other take-out in an open week counts.
+- Still open: Add to freezer's reason starts at "Added manually", which doesn't count. Whether it should start at "Put away outside packing" is Lucas's call.
 
 ## 18. Routes, standard shipping documents, other invoices and the print center (Lucas, 12/2/26)
 

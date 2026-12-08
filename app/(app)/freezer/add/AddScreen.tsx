@@ -167,7 +167,16 @@ export default function AddScreen() {
         <label className="lbl" htmlFor="add-reason">
           Why
         </label>
-        <select id="add-reason" className="field" value={reason} onChange={(e) => setReason(e.target.value)}>
+        <select
+          id="add-reason"
+          className="field"
+          value={reason}
+          onChange={(e) => {
+            setReason(e.target.value);
+            // Put away outside packing counts as this week's freezer income; the rest don't (Lucas, 12/8/26).
+            setIncome(e.target.value === "put_away");
+          }}
+        >
           {ADD_REASONS.map(([v, label]) => (
             <option key={v} value={v}>
               {label}
@@ -188,7 +197,9 @@ export default function AddScreen() {
             <input type="checkbox" className="mt-1 h-5 w-5" checked={income} onChange={(e) => setIncome(e.target.checked)} />
             <span>
               Count as this week&apos;s freezer income
-              <span className="small muted block">Only if it was really put away this week outside of packing. Admins only.</span>
+              <span className="small muted block">
+                On for Put away outside packing. Off for product from an earlier week (Found in freezer, Other). Never counts in a closed week. Admins only.
+              </span>
             </span>
           </label>
         )}

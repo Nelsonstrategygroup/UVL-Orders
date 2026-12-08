@@ -436,10 +436,25 @@ describe("Into freezer and Out of freezer (Kathy's rule, 11/20/26)", () => {
     expect(centsText(p.incomeCents)).toBe("$1,221.52");
   });
 
-  it("takes it back the week it's packed for an order, so the sale on the invoice is counted once", () => {
+  it("takes it back as an expense the week it's packed for an order, so the sale on the invoice is counted once", () => {
     const p = weekPnl({ ...base, week: WEEK, freezer: { in: freezerIn(WEEK, [box]), out: freezerOut(WEEK, [take], [box]) } });
-    expect(p.freezerOut!.total).toBe(BigInt(-22152));
-    expect(centsText(p.incomeCents)).toBe("$778.48");
+    // Lucas, 12/8/26: Out of freezer is an expense; income is sales + Into freezer + other.
+    expect(p.freezerOut!.total).toBe(BigInt(22152));
+    expect(centsText(p.incomeCents)).toBe("$1,000.00");
+    expect(p.freezerCents).toBe(BigInt(-22152));
+    // Same profit as taking it off income: total expense carries it.
+    const none = weekPnl({ ...base, week: WEEK });
+    expect(p.totalExpense! - none.totalExpense!).toBe(BigInt(22152));
+    expect(p.profit! - none.profit!).toBe(BigInt(-22152));
+  });
+
+  it("takes back opening stock (never counted going in) at its value, and shows it on the week's net freezer change", () => {
+    const opening: ValuedBox = { ...box, id: "b2", week_id: "2026-11-02", counts_as_income: false, reason: "found" };
+    const sold: ValuedTake = { ...take, id: "t2", box_id: "b2", reason: "discarded" };
+    const p = weekPnl({ ...base, week: WEEK, freezer: { in: freezerIn(WEEK, [opening]), out: freezerOut(WEEK, [sold], [opening]) } });
+    expect(p.freezerIn!.total).toBe(BigInt(0));
+    expect(p.freezerOut!.total).toBe(BigInt(22152));
+    expect(p.freezerCents).toBe(BigInt(-22152));
   });
 
   it("leaves freezer in and out out of a percent of income", () => {

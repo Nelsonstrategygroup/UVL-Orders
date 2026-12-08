@@ -300,7 +300,7 @@ export function TakeOut({
         Note{reason === "other" ? "" : " (optional)"}
       </label>
       <input id="to-note" className="field" value={note} onChange={(e) => setNote(e.target.value)} />
-      <p className="small muted mt-2">This changes freezer inventory only. It doesn&apos;t change any order, invoice or the P&amp;L.</p>
+      <p className="small muted mt-2">This takes the box out of freezer inventory. It doesn&apos;t change any order or invoice.</p>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button
           type="button"

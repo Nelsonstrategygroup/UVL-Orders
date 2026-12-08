@@ -11,7 +11,7 @@ set local request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000fc0a1","r
 select lives_ok($$ insert into public.pnl_adjustments (week_id, kind, line_key, side, amount, reason)
   values ('2099-11-02', 'adjustment', 'freezer_in', 'income', -21.52, 'damaged box') $$, 'an adjustment to Into freezer');
 select lives_ok($$ insert into public.pnl_adjustments (week_id, kind, line_key, side, amount, reason)
-  values ('2099-11-02', 'adjustment', 'freezer_out', 'income', 5, 'rounding') $$, 'an adjustment to Out of freezer');
+  values ('2099-11-02', 'adjustment', 'freezer_out', 'expense', 5, 'rounding') $$, 'an adjustment to Out of freezer');
 select throws_ok($$ insert into public.pnl_adjustments (week_id, kind, line_key, side, amount, reason)
   values ('2099-11-02', 'adjustment', 'freezer_in', 'expense', 5, 'wrong side') $$, '23514', null, 'they are income lines');
 select throws_ok($$ insert into public.pnl_adjustments (week_id, kind, line_key, side, amount, reason)

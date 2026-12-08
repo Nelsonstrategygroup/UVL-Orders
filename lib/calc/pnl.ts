@@ -435,17 +435,19 @@ export type WeekPnl = {
   /** One-off income lines. */
   oneOffIncome: PnlAdjustment[];
   oneOffIncomeCents: bigint;
-  /** All income: calculated + adjustments + one-off lines + Into and Out of freezer. */
+  /** All income: calculated + adjustments + one-off lines + Into freezer. */
   incomeCents: bigint;
   /**
-   * Into freezer (positive) and Out of freezer (negative), Kathy's rule
-   * (11/20/26): product put in the freezer counts at a percent of its default
-   * sale price; what comes out to fill an order is taken back at that value.
-   * Missing on a week closed before then.
+   * Into freezer (income) and Out of freezer (an expense), Kathy's rule
+   * (11/20/26; Lucas 12/8/26): product put in the freezer counts as income at
+   * a percent of its default sale price; whatever comes out (sold, packed,
+   * discarded, not found) takes that value back out as an expense. Both
+   * totals are positive. Missing on a week closed before 11/20/26.
    */
   freezerIn?: FreezerLine & { adj: bigint; total: bigint };
+  /** cents and total positive (an expense); its rows keep negative cents. */
   freezerOut?: FreezerLine & { adj: bigint; total: bigint };
-  /** Into + Out of freezer, with their adjustments. Part of incomeCents, not of a percent-of-income base. */
+  /** Net freezer change: Into freezer − Out of freezer, with adjustments. Not cash: product sitting in the freezer. */
   freezerCents?: bigint;
   /** Invoice income only (finalized + packed), less freight, for a percent of sales. */
   salesCents: bigint;
@@ -464,7 +466,7 @@ export type WeekPnl = {
   groups: GroupTotal[];
   oneOffExpense: PnlAdjustment[];
   oneOffExpenseCents: bigint;
-  /** Every category + one-off expenses. Null without a carcass weights sheet (unless no processing). */
+  /** Every category + one-off expenses + Out of freezer. Null without a carcass weights sheet (unless no processing). */
   totalExpense: bigint | null;
   /** Delivery total − freight income. */
   netDelivery: bigint;
@@ -576,14 +578,15 @@ export function weekPnl(input: {
   const fIn = input.freezer?.in ?? empty;
   const fOut = input.freezer?.out ?? empty;
   const freezerIn = { ...fIn, adj: adj("freezer_in"), total: fIn.cents + adj("freezer_in") };
-  const freezerOut = { ...fOut, adj: adj("freezer_out"), total: fOut.cents + adj("freezer_out") };
-  const freezerCents = freezerIn.total + freezerOut.total;
-  const incomeCents = incomeCalc + incomeAdj + oneOffIncomeCents + freezerCents;
+  // Out of freezer is an expense (Lucas, 12/8/26): positive here; its rows keep their negative cents.
+  const freezerOut = { ...fOut, cents: -fOut.cents, adj: adj("freezer_out"), total: -fOut.cents + adj("freezer_out") };
+  const freezerCents = freezerIn.total - freezerOut.total;
+  const incomeCents = incomeCalc + incomeAdj + oneOffIncomeCents + freezerIn.total;
   const hasIncome =
     input.income.length > 0 ||
     (!!inv && inv.finalizedCount + inv.packedCount > 0) ||
     live.some((a) => a.side === "income") ||
-    fIn.rows.length + fOut.rows.length > 0;
+    fIn.rows.length > 0;
   const projected = !!inv?.projected;
 
   const head = input.pay.head;
@@ -623,8 +626,8 @@ export function weekPnl(input: {
         else calc = rate?.amount != null ? roundToCents(toFixedInt(rate.amount, 4) * BigInt(head), 4) : ZERO;
         break;
       case "percent_income":
-        // Freezer in and out aren't sales or money in: never part of a percent of income.
-        base = c.income_base === "sales" ? salesCents : incomeCents - freezerCents;
+        // Into freezer isn't a sale or money in: never part of a percent of income.
+        base = c.income_base === "sales" ? salesCents : incomeCents - freezerIn.total;
         isProjected = projected;
         if (!hasIncome) [calc, waiting] = [null, "No income yet."];
         // cents (2 decimals) × percent (4 decimals) / 100 = dollars with 8 decimals
@@ -729,7 +732,7 @@ export function weekPnl(input: {
   const oneOffExpense = live.filter((a) => a.kind === "one_off" && a.side === "expense");
   const oneOffExpenseCents = oneOffExpense.reduce((s, a) => s + cents(a.amount), ZERO);
   const producerKnown = categories.filter((l) => l.method === "weigh_sheets").every((l) => l.total != null);
-  const totalExpense = producerKnown && lambsKnown ? groups.reduce((s, g) => s + g.total, ZERO) + oneOffExpenseCents : null;
+  const totalExpense = producerKnown && lambsKnown ? groups.reduce((s, g) => s + g.total, ZERO) + oneOffExpenseCents + freezerOut.total : null;
 
   const netDelivery = groups.find((g) => g.name === "Delivery")!.total - freightIncome;
   const runs = input.runs ?? [];

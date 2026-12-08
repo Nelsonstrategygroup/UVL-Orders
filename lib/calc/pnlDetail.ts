@@ -216,7 +216,7 @@ function incomeDetail(x: DetailInput): LineDetail {
     ...(p.otherCents ? [`other income ${centsText(p.otherCents)}`] : []),
     ...(p.incomeAdj ? [`adjustments ${signed(p.incomeAdj)}`] : []),
     ...(p.oneOffIncomeCents ? [`one-off income ${centsText(p.oneOffIncomeCents)}`] : []),
-    ...(p.freezerCents ? [`into and out of freezer ${signed(p.freezerCents)}`] : []),
+    ...(p.freezerIn?.total ? [`into freezer ${centsText(p.freezerIn.total)}`] : []),
   ];
   return {
     key: "income",
@@ -228,6 +228,7 @@ function incomeDetail(x: DetailInput): LineDetail {
       "Finalized (or sent) invoices: the invoice total.",
       "Packed, not finalized yet: what's packed (lb: the boxes' weights; case: the boxes; each: the pieces counted) × the customer's price on the invoice date (their own, else the chain's, else the default), each line rounded to the cent, plus the Mohawk charge per carcass.",
       "Other income: entered by hand on this page. Adjustments and one-off income: added on this page, each with a reason.",
+      "Into freezer: product put in the freezer this week, at 90% of its default price (its own line).",
       p.hasIncome ? `${parts.join(" + ")} = ${centsText(p.incomeCents)}` : "No income yet: nothing is packed.",
     ],
     items,
@@ -530,9 +531,9 @@ function resultDetails(x: DetailInput): LineDetail[] {
       amount: p.totalExpense != null ? centsText(p.totalExpense) : null,
       projected: p.categories.some((l) => l.projected),
       how: [
-        "Cost of product + Delivery + Operating + one-off expenses.",
+        "Cost of product + Delivery + Operating + one-off expenses + Out of freezer.",
         p.totalExpense != null
-          ? `${[...p.groups.map((g) => centsText(g.total)), centsText(p.oneOffExpenseCents)].join(" + ")} = ${centsText(p.totalExpense)}`
+          ? `${[...p.groups.map((g) => centsText(g.total)), centsText(p.oneOffExpenseCents), ...(p.freezerOut?.total ? [centsText(p.freezerOut.total)] : [])].join(" + ")} = ${centsText(p.totalExpense)}`
           : "Not worked out: no carcass weights for this week.",
       ],
       items: [],
@@ -641,7 +642,16 @@ function resultDetails(x: DetailInput): LineDetail[] {
   ];
 }
 
-const OUT_REASON: Record<string, string> = { packed: "Packed for an order", half_whole: "Half or whole order" };
+const OUT_REASON: Record<string, string> = {
+  packed: "Packed for an order",
+  half_whole: "Half or whole order",
+  sold: "Sold",
+  used: "Used",
+  discarded: "Discarded",
+  not_found: "Not found in a freezer count",
+  taken_out: "Taken out",
+  other: "Other",
+};
 
 /** One freezer box (or what came out of it): weight or count × default price × percent = value. */
 function freezerItem(x: DetailInput, r: FreezerLineRow, out: boolean): DetailItem {
@@ -657,7 +667,7 @@ function freezerItem(x: DetailInput, r: FreezerLineRow, out: boolean): DetailIte
   return {
     label: `${name}${r.serial ? ` · serial ${r.serial}` : ""}`,
     tag: r.cents == null ? "No freezer value" : out ? OUT_REASON[r.reason] ?? "Out" : r.reason === "leftover" ? "Leftover from packing" : "Added",
-    amount: r.cents == null ? undefined : centsText(r.cents),
+    amount: r.cents == null ? undefined : centsText(r.cents < BigInt(0) ? -r.cents : r.cents),
     math,
     note: day(r.date),
   };
@@ -678,7 +688,7 @@ function freezerDetails(x: DetailInput): LineDetail[] {
       how: [
         "Product put in the freezer this week counts as income at a percent of its default sale price on the day it went in (Kathy's rule: some of it never sells at full price). P&L Setup has the percent.",
         "Pound-priced products: the box's weight × the price. Case or each: the count × the price. Each box rounded to the cent.",
-        "Leftovers put in the freezer from Packing count by themselves. Anything else added to the freezer counts only when an admin ticked \"Count as this week's freezer income\".",
+        "Leftovers put in the freezer from Packing count by themselves, and so does Put away outside packing in an open week. Found in freezer, Other, Added manually and freezer counts don't (product from an earlier week), unless an admin ticked \"Count as this week's freezer income\". A box that doesn't count is still in the freezer value.",
         ...withAdjustments(fi.cents, fi.adj, fi.total, fi.adj !== BigInt(0)),
         `${plural(fi.rows.length, "box", "boxes")} = ${centsText(fi.cents)}${fi.noValue.length ? ` (${plural(fi.noValue.length, "box has", "boxes have")} no freezer value)` : ""}`,
       ],
@@ -691,12 +701,23 @@ function freezerDetails(x: DetailInput): LineDetail[] {
       amount: centsText(fo.total),
       projected: false,
       how: [
-        "Freezer product packed for an order this week: what it added going in is taken back, at the value it went in at, so it's counted once. The order's invoice counts the sale as usual.",
-        "Only boxes that counted as freezer income going in are taken back.",
+        "An expense: everything that came out of the freezer this week (packed for an order, sold, discarded, not found, used), at the value it went in at, never today's price. The sale itself is on the order's invoice, so it's counted once.",
+        "Boxes that were already in the freezer before (opening stock) come out at 90% of the default price too.",
         ...withAdjustments(fo.cents, fo.adj, fo.total, fo.adj !== BigInt(0)),
         `${plural(fo.rows.length, "box", "boxes")} = ${centsText(fo.cents)}`,
       ],
       items: [...fo.rows.map((r) => freezerItem(x, r, true)), ...adjustmentItems(adjustmentsOf(p, "freezer_out"))],
+    },
+    {
+      key: "freezer_net",
+      title: "Net freezer change",
+      amount: centsText(p.freezerCents ?? BigInt(0)),
+      projected: false,
+      how: [
+        "Into freezer − Out of freezer. How much of this week's result is product sitting in the freezer, not cash.",
+        `${centsText(fi.total)} − ${centsText(fo.total)} = ${centsText(p.freezerCents ?? BigInt(0))}`,
+      ],
+      items: [],
     },
   ];
 }
@@ -803,9 +824,11 @@ export function pnlChecks(x: {
   for (const r of [...(p.freezerIn?.noValue ?? []), ...(p.freezerOut?.noValue ?? [])])
     out.push({
       key: `freezer:${r.id}`,
-      text: `${x.productName?.(r.productId) ?? r.productId}${r.serial ? ` (serial ${r.serial})` : ""}: no freezer value, ${(r.note || "No freezer value: not worked out").replace(/^No freezer value: /, "")}.`,
-      href: r.note.includes("price") ? "/setup/prices" : "/freezer",
-      link: r.note.includes("price") ? "Prices" : "Freezer",
+      text: r.note.includes("no default price")
+        ? `Freezer box with no price: ${x.productName?.(r.productId) ?? r.productId}${r.serial ? ` (serial ${r.serial})` : ""}. It's left out of the freezer lines until it has a default price.`
+        : `${x.productName?.(r.productId) ?? r.productId}${r.serial ? ` (serial ${r.serial})` : ""}: no freezer value, ${(r.note || "No freezer value: not worked out").replace(/^No freezer value: /, "")}.`,
+      href: r.note.includes("percent") ? "/setup/lamb-cost" : r.note.includes("price") ? "/setup/prices" : "/freezer",
+      link: r.note.includes("percent") ? "P&L Setup" : r.note.includes("price") ? "Prices" : "Freezer",
     });
   for (const l of p.categories.filter((c) => c.active && c.waiting === "No rate for this week (P&L Setup)."))
     out.push({ key: `rate:${l.categoryId}`, text: `${l.name} has no rate for this week.`, href: "/setup/lamb-cost", link: "P&L Setup" });
