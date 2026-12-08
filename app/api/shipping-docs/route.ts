@@ -9,6 +9,13 @@
 //   ?week=2026-12-07&all=1&as=pdf       Print all: every package one after another, in one PDF
 //   &inline=1                           open in the browser (to print) instead of downloading
 //   &copies=1..4                        pallet label copies (default 2)
+//   ?saved=<id>                         a saved copy, as it was kept
+//
+// Saving counts as sending (Part 4, stage D): when someone who can change
+// invoices saves a party's or location's PDF (Save PDF, or Save all PDFs), a
+// copy is kept with who and when. Saving again after the pages changed makes
+// a new version, named "Revised"; saving with nothing changed adds nothing.
+// Print and Print all aren't saves.
 //
 // Invoices, the only pages with prices, are drawn only for people who can see
 // invoices, and only where the rules in lib/calc/shippingDocs.ts put them.
@@ -20,7 +27,8 @@ import JSZip from "jszip";
 import { sheetFor } from "@/app/(app)/invoices/sheet";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { shippingDocsAccess } from "@/lib/auth/roles";
-import { docFileName, packageFileName, priceProblems, shippingPackages, weekDocs, type ShipDoc, type ShipPackage } from "@/lib/calc/shippingDocs";
+import { docFileName, packageFileName, packageSummary, priceProblems, shippingPackages, weekDocs, type ShipDoc, type ShipPackage } from "@/lib/calc/shippingDocs";
+import { keepCopy, loadSavedFile, pagesHash, versionFor } from "@/lib/db/documentPackages";
 import { loadInvoiceWeek } from "@/lib/db/invoiceWeek";
 import { loadCatalog, loadCustomers } from "@/lib/db/load";
 import { loadShippingWeek, type ShippingWeek } from "@/lib/db/shippingDocs";
@@ -37,12 +45,27 @@ function disposition(name: string, inline: boolean) {
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const week = url.searchParams.get("week") ?? "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) return text("Pick a week.", 400);
   const user = await getCurrentUser();
   if (!user) return text("Please log in again.", 401);
   const access = shippingDocsAccess(user.perms);
   if (!access.view) return text("You don't have access to the shipping documents.", 403);
+
+  const savedId = url.searchParams.get("saved");
+  if (savedId) {
+    // A kept copy can hold invoices (prices): only for those who can see invoices.
+    if (!access.invoices) return text("Only people who can see invoices can open a saved copy.", 403);
+    try {
+      const { copy, bytes } = await loadSavedFile(await createClient(), savedId);
+      return new Response(bytes as unknown as BodyInit, {
+        headers: { "Content-Type": "application/pdf", "Content-Disposition": disposition(copy.file_name, url.searchParams.get("inline") === "1"), "Cache-Control": "no-store" },
+      });
+    } catch (e) {
+      return text(e instanceof Error ? e.message : "Couldn't open the saved copy.", 404);
+    }
+  }
+
+  const week = url.searchParams.get("week") ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) return text("Pick a week.", 400);
 
   const to = url.searchParams.get("to");
   const docKey = url.searchParams.get("doc");
@@ -110,12 +133,30 @@ export async function GET(request: Request) {
     return new Response(out.bytes as unknown as BodyInit, { headers: headers("application/pdf", name) });
   }
 
+  // A save, by someone who can change invoices: keep a copy (Part 4).
+  const keep = access.change && !inline;
   const files: { name: string; bytes: Uint8Array }[] = [];
   for (const p of wanted) {
-    const name = packageFileName(w.ctx.inv, p.recipient.name, p.shipDate);
-    const out = await shippingPdf(name.replace(/\.pdf$/, ""), p.docs, w, sheets, { labelCopies: copies });
+    let name = packageFileName(w.ctx.inv, p.recipient.name, p.shipDate);
+    let out = await shippingPdf(name.replace(/\.pdf$/, ""), p.docs, w, sheets, { labelCopies: copies });
     // A package of nothing but invoices the person can't see: leave it out of the ZIP.
     if (all && out.skipped.length === p.docs.length) continue;
+    if (keep) {
+      try {
+        // Fingerprint the first-save drawing, so the word "Revised" in the title isn't itself a change.
+        const hash = await pagesHash(out.pages);
+        const v = await versionFor(db, week, p, hash);
+        if (v.revised) {
+          name = packageFileName(w.ctx.inv, p.recipient.name, p.shipDate, true);
+          out = await shippingPdf(name.replace(/\.pdf$/, ""), p.docs, w, sheets, { labelCopies: copies });
+        }
+        if (v.isNew) {
+          await keepCopy(db, { week, pkg: p, version: v.version, hash, fileName: name, bytes: out.bytes, pages: out.pages.length, summary: packageSummary(p.docs), userId: user.id, userName: user.displayName });
+        }
+      } catch (e) {
+        return text(`${p.recipient.name}: ${e instanceof Error ? e.message : "Couldn't keep a copy."} Try again.`, 500);
+      }
+    }
     files.push({ name, bytes: out.bytes });
   }
   if (!all) return new Response(files[0].bytes as unknown as BodyInit, { headers: headers("application/pdf", files[0].name) });

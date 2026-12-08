@@ -4,6 +4,8 @@ import {
   docFileName,
   docLine,
   docsUrl,
+  nextVersion,
+  packageSummary,
   nextWeekday,
   packageFileName,
   priceProblems,
@@ -269,5 +271,21 @@ describe("the Shipping documents page", () => {
     expect(docsUrl("2026-12-07", { to: { kind: "location", id: "s2", name: "x" }, inline: true })).toBe("/api/shipping-docs?week=2026-12-07&to=location%3As2&inline=1");
     expect(docsUrl("2026-12-07", { doc: "pl:s2" })).toBe("/api/shipping-docs?week=2026-12-07&doc=pl%3As2");
     expect(docsUrl("2026-12-07", { all: true, asPdf: true, inline: true })).toBe("/api/shipping-docs?week=2026-12-07&all=1&as=pdf&inline=1");
+  });
+});
+
+describe("saved copies", () => {
+  test("a package in a few words", () => {
+    const w = input();
+    const pk = shippingPackages(w);
+    expect(packageSummary(pk.find((p) => p.recipient.id === "PLY")!.docs)).toBe("Bill of lading 3006-PP-3, 3 packing lists");
+    expect(packageSummary(pk.find((p) => p.recipient.id === "PET")!.docs)).toBe("Bill of lading 3006-PP-2, pallet labels");
+    expect(packageSummary(pk.find((p) => p.recipient.id === "em")!.docs)).toBe("1 packing list, 1 invoice");
+  });
+  test("first save, the same again, then Revised after a change", () => {
+    expect(nextVersion(null, "a")).toEqual({ version: 1, isNew: true, revised: false });
+    expect(nextVersion({ version: 1, content_hash: "a" }, "a")).toEqual({ version: 1, isNew: false, revised: false });
+    expect(nextVersion({ version: 1, content_hash: "a" }, "b")).toEqual({ version: 2, isNew: true, revised: true });
+    expect(nextVersion({ version: 2, content_hash: "b" }, "b")).toEqual({ version: 2, isNew: false, revised: true });
   });
 });

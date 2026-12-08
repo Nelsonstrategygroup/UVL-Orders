@@ -6,6 +6,7 @@ import type { Route } from "../calc/routes";
 import { shippingPackages, weekDocs, type SdBox, type SdInput, type SdParty, type ShipPackage } from "../calc/shippingDocs";
 import type { InvoiceRow } from "../db/invoices";
 import type { ShippingWeek } from "../db/shippingDocs";
+import { pagesHash } from "../db/documentPackages";
 import { LABEL_COPIES, shippingPdf, type InvoiceSheets } from "./shippingDocs";
 
 // Week 3006 in miniature: Plymouth route Heritage -> Peterson -> Plymouth
@@ -244,4 +245,18 @@ test("nothing to show: one page that says so, never an empty file", async () => 
   const out = await shippingPdf("Empty", [], w, new Map());
   expect(out.pages).toHaveLength(1);
   expect(out.pages[0].text.join(" ")).toContain("No documents yet");
+});
+
+describe("saved copies: the fingerprint (stage D)", () => {
+  test("the same pages give the same fingerprint; a change gives a new one", async () => {
+    const w = week();
+    const a = await pagesHash((await shippingPdf("Plymouth", pkgOf(w, "PLY").docs, w, new Map())).pages);
+    const b = await pagesHash((await shippingPdf("Plymouth", pkgOf(w, "PLY").docs, w, new Map())).pages);
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+    expect(b).toBe(a);
+    const w2 = week();
+    w2.input.boxes = w2.input.boxes.slice(1);
+    const c = await pagesHash((await shippingPdf("Plymouth", pkgOf(w2, "PLY").docs, w2, new Map())).pages);
+    expect(c).not.toBe(a);
+  });
 });

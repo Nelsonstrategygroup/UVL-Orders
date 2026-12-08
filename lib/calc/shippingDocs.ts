@@ -595,3 +595,24 @@ export function docsUrl(week: string, o: { to?: Recipient; doc?: string; all?: b
   if (o.inline) q.set("inline", "1");
   return `/api/shipping-docs?${q.toString()}`;
 }
+
+/** What a package holds, in a few words: "Bill of lading 3006-PP-3, 17 packing lists". */
+export function packageSummary(docs: ShipDoc[]): string {
+  const bols = docs.filter((d): d is BolDoc => d.kind === "bol").map((d) => `Bill of lading ${d.number}`);
+  const n = (kind: ShipDoc["kind"]) => docs.filter((d) => d.kind === kind).length;
+  return [
+    ...bols,
+    n("pallet_labels") ? "pallet labels" : "",
+    n("packing_list") ? count(n("packing_list"), "packing list") : "",
+    n("invoice") ? count(n("invoice"), "invoice") : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Saved copies (stage D): which version a save makes. Same pages as the last copy: none (it's that copy again). */
+export function nextVersion(last: { version: number; content_hash: string } | null, hash: string): { version: number; isNew: boolean; revised: boolean } {
+  if (last && last.content_hash === hash) return { version: last.version, isNew: false, revised: last.version > 1 };
+  const version = (last?.version ?? 0) + 1;
+  return { version, isNew: true, revised: version > 1 };
+}
