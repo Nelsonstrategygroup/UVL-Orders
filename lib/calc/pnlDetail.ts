@@ -688,7 +688,7 @@ function freezerDetails(x: DetailInput): LineDetail[] {
       how: [
         "Product put in the freezer this week counts as income at a percent of its default sale price on the day it went in (Kathy's rule: some of it never sells at full price). P&L Setup has the percent.",
         "Pound-priced products: the box's weight × the price. Case or each: the count × the price. Each box rounded to the cent.",
-        "Leftovers put in the freezer from Packing count by themselves, and so does Put away outside packing in an open week. Found in freezer, Other, Added manually and freezer counts don't (product from an earlier week), unless an admin ticked \"Count as this week's freezer income\". A box that doesn't count is still in the freezer value.",
+        "Leftovers put in the freezer from Packing count by themselves. A box added to the freezer counts when it's from this week's lambs: packed the week it went in (Put away outside packing with no pack date counts too). Product from an earlier week, Found in freezer, Other and freezer counts don't, unless an admin chose Count it. A box that doesn't count is still in the freezer value.",
         ...withAdjustments(fi.cents, fi.adj, fi.total, fi.adj !== BigInt(0)),
         `${plural(fi.rows.length, "box", "boxes")} = ${centsText(fi.cents)}${fi.noValue.length ? ` (${plural(fi.noValue.length, "box has", "boxes have")} no freezer value)` : ""}`,
       ],

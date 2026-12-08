@@ -13,7 +13,7 @@ import { useOutbox } from "@/components/offline/OutboxProvider";
 import FreezerScanner, { type ScanMode } from "@/components/freezer/FreezerScanner";
 import { BoxCard, countWord, freezerProducts, ProductSelect, Stepper, UnknownLabel } from "@/components/freezer/FreezerBits";
 import { useFreezerBundle } from "@/components/freezer/useFreezerBundle";
-import { ADD_REASONS } from "@/lib/calc/freezer";
+import { ADD_REASONS, countsByDefault } from "@/lib/calc/freezer";
 import { decideFreezerScan, freezerKey, type FreezerScanStep } from "@/lib/calc/freezerScan";
 import { num } from "@/lib/calc/num";
 import { todayISO, niceDate } from "@/lib/dates";
@@ -37,7 +37,8 @@ export default function AddScreen() {
   const [reason, setReason] = useState("added_manually");
   const [note, setNote] = useState("");
   const [date, setDate] = useState(() => todayISO());
-  const [income, setIncome] = useState(false);
+  // Admins: Automatic counts a box packed the week it goes in (Lucas, 12/8/26); or always / never.
+  const [income, setIncome] = useState<"auto" | "yes" | "no">("auto");
   const [tab, setTab] = useState<"scan" | "type">("scan");
   const [mode, setMode] = useState<ScanMode>("");
   const [shown, setShown] = useState<Shown>(null);
@@ -89,7 +90,8 @@ export default function AddScreen() {
           note: note.trim(),
           added_on: date,
           week_id: null,
-          counts_as_income: isAdmin && income,
+          counts_as_income:
+            isAdmin && (income === "auto" ? countsByDefault({ reason, packDate: v.pack_date, addedOn: date }) : income === "yes"),
           at: new Date().toISOString(),
         },
       });
@@ -171,11 +173,7 @@ export default function AddScreen() {
           id="add-reason"
           className="field"
           value={reason}
-          onChange={(e) => {
-            setReason(e.target.value);
-            // Put away outside packing counts as this week's freezer income; the rest don't (Lucas, 12/8/26).
-            setIncome(e.target.value === "put_away");
-          }}
+          onChange={(e) => setReason(e.target.value)}
         >
           {ADD_REASONS.map(([v, label]) => (
             <option key={v} value={v}>
@@ -193,15 +191,20 @@ export default function AddScreen() {
         </label>
         <input id="add-date" type="date" className="field" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value || todayISO())} />
         {isAdmin && (
-          <label className="mt-3 flex items-start gap-2">
-            <input type="checkbox" className="mt-1 h-5 w-5" checked={income} onChange={(e) => setIncome(e.target.checked)} />
-            <span>
-              Count as this week&apos;s freezer income
-              <span className="small muted block">
-                On for Put away outside packing. Off for product from an earlier week (Found in freezer, Other). Never counts in a closed week. Admins only.
-              </span>
-            </span>
-          </label>
+          <>
+            <label className="lbl" htmlFor="add-income">
+              This week&apos;s freezer income
+            </label>
+            <select id="add-income" className="field" value={income} onChange={(e) => setIncome(e.target.value as "auto" | "yes" | "no")}>
+              <option value="auto">Automatic: counts if packed this week</option>
+              <option value="yes">Count it</option>
+              <option value="no">Don&apos;t count it</option>
+            </select>
+            <p className="small muted m-0 mt-1">
+              Automatic: a box packed the week it goes in counts (this week&apos;s lambs). Product from an earlier week doesn&apos;t: it&apos;s
+              freezer stock already. Found in freezer and Other never count. Admins only.
+            </p>
+          </>
         )}
       </section>
 

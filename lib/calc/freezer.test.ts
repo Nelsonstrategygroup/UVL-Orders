@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  countsByDefault,
   averageWeight,
   countResults,
   freezerBalance,
@@ -195,5 +196,25 @@ describe("average weight", () => {
   it("is pounds over pieces for boxes with both", () => {
     expect(averageWeight([{ qty: 16, weight_lb: 32.6 }, { qty: 4, weight_lb: 8 }, { qty: 3, weight_lb: null }])).toBe(2.03);
     expect(averageWeight([{ qty: 3, weight_lb: null }])).toBeNull();
+  });
+});
+
+describe("countsByDefault: this week's lambs count as freezer income (Lucas, 12/8/26)", () => {
+  it("Added manually, packed the week it goes in: counts", () => {
+    expect(countsByDefault({ reason: "added_manually", packDate: "2026-12-07", addedOn: "2026-12-07" })).toBe(true);
+    // Packed Monday, put in on Wednesday: same order week.
+    expect(countsByDefault({ reason: "added_manually", packDate: "2026-12-07", addedOn: "2026-12-09" })).toBe(true);
+  });
+  it("existing product from an earlier week: doesn't", () => {
+    expect(countsByDefault({ reason: "added_manually", packDate: "2026-11-09", addedOn: "2026-12-07" })).toBe(false);
+    expect(countsByDefault({ reason: "put_away", packDate: "2026-11-30", addedOn: "2026-12-07" })).toBe(false);
+  });
+  it("no pack date: Put away counts, Added manually doesn't", () => {
+    expect(countsByDefault({ reason: "put_away", packDate: null, addedOn: "2026-12-07" })).toBe(true);
+    expect(countsByDefault({ reason: "added_manually", packDate: null, addedOn: "2026-12-07" })).toBe(false);
+  });
+  it("Found in freezer and Other never count", () => {
+    expect(countsByDefault({ reason: "found", packDate: "2026-12-07", addedOn: "2026-12-07" })).toBe(false);
+    expect(countsByDefault({ reason: "other", packDate: "2026-12-07", addedOn: "2026-12-07" })).toBe(false);
   });
 });

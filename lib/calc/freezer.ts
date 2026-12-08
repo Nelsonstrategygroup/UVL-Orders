@@ -403,3 +403,32 @@ export function countResults(review: CountReview, removals: { box_id: string; re
     no_product: review.noProduct.length,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Does a box added to the freezer count as this week's freezer income? (Lucas, 12/8/26)
+// It does when it's from this week's lambs: its pack date is in the order week
+// it goes into the freezer. Existing product being recorded doesn't (it's
+// freezer stock already). The database trigger freezer_boxes_before() does the
+// same for everyone but admins; an admin's Add to freezer sends this unless
+// they choose Count it or Don't count it.
+// ---------------------------------------------------------------------------
+
+/** The order week (packing Monday, Thursday to Wednesday) a date is in; same as public.order_week. */
+function orderWeek(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  const back = (d.getUTCDay() - 4 + 7) % 7; // to the Thursday on or before
+  d.setUTCDate(d.getUTCDate() - back + 4);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Added manually or Put away outside packing, packed the same order week it
+ * goes in: counts. Packed in an earlier week: doesn't. No pack date: Put away
+ * counts (the person said it's this week's), Added manually doesn't (no way
+ * to tell). Found in freezer, Other, a freezer count: never.
+ */
+export function countsByDefault(b: { reason: string; packDate: string | null; addedOn: string }): boolean {
+  if (b.reason !== "added_manually" && b.reason !== "put_away") return false;
+  if (!b.packDate) return b.reason === "put_away";
+  return orderWeek(b.packDate) === orderWeek(b.addedOn);
+}

@@ -41,7 +41,14 @@ async function counts(id: string): Promise<boolean> {
 }
 
 describe("Into freezer: which adds count", () => {
-  test("packing role: Put away outside packing counts; Added manually, Found and Other don't", async () => {
+  test("packing role: this week's lambs count (pack date in the week it goes in); existing product doesn't", async () => {
+    expect(await counts(await add(PACKER, { reason: "added_manually", pack_date: "2026-12-07", added_on: "2026-12-07" }))).toBe(true);
+    expect(await counts(await add(PACKER, { reason: "added_manually", pack_date: "2026-12-07", added_on: "2026-12-09" }))).toBe(true);
+    expect(await counts(await add(PACKER, { reason: "added_manually", pack_date: "2026-11-09", added_on: "2026-12-07" }))).toBe(false);
+    expect(await counts(await add(PACKER, { reason: "put_away", pack_date: "2026-11-30", added_on: "2026-12-07" }))).toBe(false);
+  });
+
+  test("packing role, no pack date: Put away counts; Added manually, Found and Other don't", async () => {
     expect(await counts(await add(PACKER, { reason: "put_away", added_on: "2026-12-07" }))).toBe(true);
     expect(await counts(await add(PACKER, { reason: "added_manually", added_on: "2026-12-07" }))).toBe(false);
     expect(await counts(await add(PACKER, { reason: "found", added_on: "2026-12-07" }))).toBe(false);
