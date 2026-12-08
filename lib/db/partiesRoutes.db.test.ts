@@ -146,6 +146,9 @@ describe("revert file", () => {
   test("undoes the migration, and it can be applied again", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
+    // Newest first: later migrations that use parties come off before it.
+    for (const later of ["20261208000100"])
+      await db.exec(readFileSync(join(process.cwd(), "supabase", "rollback", `${later}_revert.sql`), "utf8"));
     await db.exec(readFileSync(join(process.cwd(), "supabase", "rollback", "20261205000100_revert.sql"), "utf8"));
     expect((await one<{ t: string | null }>(`select to_regclass('public.parties')::text as t`)).t).toBeNull();
     // The pallets started on the route went back to the distributor it ends at.

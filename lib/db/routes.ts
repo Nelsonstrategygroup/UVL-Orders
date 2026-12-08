@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { todayISO } from "../dates";
 import { sortLegs, sortRoutes, type PartyRole, type Route, type RouteLeg, type WeekRoute } from "../calc/routes";
+import type { DocTick } from "../calc/shippingDocs";
 
 export type PartyContact = { id: string; party_id: string; name: string; phone: string; email: string; sort: number };
 
@@ -182,4 +183,25 @@ export async function loadFreightCategories(
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// ---------------------------------------------------------------------------
+// Who gets which shipping documents (party_documents, 12/8/26)
+// ---------------------------------------------------------------------------
+export type PartyDocRow = { id: string; party_id: string | null; customer_id: string | null; kind: DocTick; gets: boolean; reason: string };
+
+export async function loadPartyDocuments(db: SupabaseClient): Promise<PartyDocRow[]> {
+  const { data, error } = await db.from("party_documents").select("id, party_id, customer_id, kind, gets, reason");
+  if (error) throw new Error(error.message);
+  return (data ?? []) as PartyDocRow[];
+}
+
+/** Tick or untick a document for a party. Invoices need a reason (the price rule). */
+export async function setPartyDocument(db: SupabaseClient, partyId: string, kind: DocTick, gets: boolean, reason = ""): Promise<string | null> {
+  if (kind === "invoices" && gets && !reason.trim()) return "Say why this company gets invoices (prices) first.";
+  const found = await db.from("party_documents").select("id").eq("party_id", partyId).eq("kind", kind).maybeSingle();
+  if (found.error) return msg(found.error);
+  const row = { gets, reason: reason.trim() };
+  if (found.data) return msg((await db.from("party_documents").update(row).eq("id", (found.data as { id: string }).id)).error);
+  return msg((await db.from("party_documents").insert({ party_id: partyId, kind, ...row })).error);
 }

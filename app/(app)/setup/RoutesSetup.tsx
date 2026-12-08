@@ -43,14 +43,18 @@ import {
   updateParty,
   updatePartyContact,
   updateRoute,
+  loadPartyDocuments,
+  setPartyDocument,
   type Party,
+  type PartyDocRow,
 } from "@/lib/db/routes";
+import { DOC_TICKS, partyGets, TICK_WORDS, type DocTick } from "@/lib/calc/shippingDocs";
 
 type Loc = { id: string; name: string; active: boolean; parent_customer_id: string | null; route_id: string | null; delivery_day: string | null };
 type Freight = Awaited<ReturnType<typeof loadFreightCategories>>[number];
 type Change = { id: number; table_name: string; action: string; at: string; who: string; what: string };
 
-type Data = { parties: Party[]; routes: Route[]; locs: Loc[]; freight: Freight[]; changes: Change[] | null };
+type Data = { parties: Party[]; routes: Route[]; locs: Loc[]; freight: Freight[]; changes: Change[] | null; docs: PartyDocRow[] };
 
 const TABLE_WORDS: Record<string, string> = {
   routes: "Route",
@@ -60,10 +64,11 @@ const TABLE_WORDS: Record<string, string> = {
   party_contacts: "Contact",
   customers: "Location",
   week_routes: "This week's route",
+  party_documents: "Documents they get",
 };
 
 async function load(db: SupabaseClient, isAdmin: boolean): Promise<Data> {
-  const [rd, locs, freight, changes, custChanges] = await Promise.all([
+  const [rd, locs, freight, changes, custChanges, docs] = await Promise.all([
     loadRoutes(db),
     db.from("customers").select("id, name, active, parent_customer_id, route_id, delivery_day").order("name"),
     loadFreightCategories(db),
@@ -71,7 +76,7 @@ async function load(db: SupabaseClient, isAdmin: boolean): Promise<Data> {
       ? db
           .from("audit_log")
           .select("id, table_name, action, at, user_id, old_data, new_data")
-          .in("table_name", ["routes", "route_legs", "parties", "party_roles", "party_contacts", "week_routes"])
+          .in("table_name", ["routes", "route_legs", "parties", "party_roles", "party_contacts", "week_routes", "party_documents"])
           .order("id", { ascending: false })
           .limit(15)
       : Promise.resolve({ data: null, error: null }),
@@ -85,6 +90,8 @@ async function load(db: SupabaseClient, isAdmin: boolean): Promise<Data> {
           .order("id", { ascending: false })
           .limit(200)
       : Promise.resolve({ data: null, error: null }),
+    // Before its migration, no ticks: everyone gets the usual documents.
+    loadPartyDocuments(db).catch(() => [] as PartyDocRow[]),
   ]);
   if (locs.error) throw new Error(locs.error.message);
   let list: Change[] | null = null;
@@ -111,7 +118,7 @@ async function load(db: SupabaseClient, isAdmin: boolean): Promise<Data> {
       what: r.table_name === "customers" ? `${String(r.new_data?.name ?? "")}: ${String(r.old_data?.route)} → ${String(r.new_data?.route)}` : changeWords(r.old_data, r.new_data),
     }));
   }
-  return { ...rd, locs: (locs.data ?? []) as Loc[], freight, changes: list };
+  return { ...rd, locs: (locs.data ?? []) as Loc[], freight, changes: list, docs };
 }
 
 /** "name: Plymouth → Plymouth route" for an update; the name for an add or delete. */
@@ -132,7 +139,7 @@ export default function RoutesSetup({ canEdit, isAdmin }: { canEdit: boolean; is
   const db = getDb();
   const toast = useToast();
   const loader = useCallback((d: SupabaseClient) => load(d, isAdmin), [isAdmin]);
-  const { data, refresh, error } = useLive("setup-routes", loader, ["routes", "route_legs", "parties", "party_roles", "party_contacts", "customers"]);
+  const { data, refresh, error } = useLive("setup-routes", loader, ["routes", "route_legs", "parties", "party_roles", "party_contacts", "customers", "party_documents"]);
   const [newRoute, setNewRoute] = useState("");
   const [dragOver, setDragOver] = useState<string | null>(null);
 
@@ -264,7 +271,7 @@ export default function RoutesSetup({ canEdit, isAdmin }: { canEdit: boolean; is
         </form>
       )}
 
-      <Parties parties={data.parties} canEdit={canEdit} after={after} routes={data.routes} />
+      <Parties parties={data.parties} canEdit={canEdit} after={after} routes={data.routes} docs={data.docs} />
 
       {data.changes && (
         <section className="mt-5">
@@ -708,11 +715,13 @@ function Parties({
   canEdit,
   after,
   routes,
+  docs,
 }: {
   parties: Party[];
   canEdit: boolean;
   after: (ok: string) => (err: string | null) => void;
   routes: Route[];
+  docs: PartyDocRow[];
 }) {
   const db = getDb();
   const [name, setName] = useState("");
@@ -736,7 +745,7 @@ function Parties({
         {[...shown]
           .sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name))
           .map((p) => (
-            <PartyRow key={p.id} p={p} canEdit={canEdit} after={after} routesOn={onRoute(p.id)} />
+            <PartyRow key={p.id} p={p} canEdit={canEdit} after={after} routesOn={onRoute(p.id)} routes={routes} docs={docs} />
           ))}
       </ul>
       {canEdit && (
@@ -768,7 +777,21 @@ function Parties({
   );
 }
 
-function PartyRow({ p, canEdit, after, routesOn }: { p: Party; canEdit: boolean; after: (ok: string) => (err: string | null) => void; routesOn: string[] }) {
+function PartyRow({
+  p,
+  canEdit,
+  after,
+  routesOn,
+  routes,
+  docs,
+}: {
+  p: Party;
+  canEdit: boolean;
+  after: (ok: string) => (err: string | null) => void;
+  routesOn: string[];
+  routes: Route[];
+  docs: PartyDocRow[];
+}) {
   const db = getDb();
   const save = (patch: Parameters<typeof updateParty>[2]) => void updateParty(db, p.id, patch).then(after("Saved"));
   const roleState = (r: PartyRole) => {
@@ -874,6 +897,7 @@ function PartyRow({ p, canEdit, after, routesOn }: { p: Party; canEdit: boolean;
               />
             </label>
           </div>
+          <PartyDocs partyId={p.id} canEdit={canEdit} after={after} routes={routes} docs={docs} />
           <div>
             <span className="lbl">Contacts</span>
             {p.contacts.length === 0 && <p className="small muted m-0">None yet.</p>}
@@ -907,5 +931,79 @@ function PartyRow({ p, canEdit, after, routesOn }: { p: Party; canEdit: boolean;
         </div>
       </details>
     </li>
+  );
+}
+
+/**
+ * The shipping documents a company gets (Office > Shipping documents), each
+ * ticked by default as usual for its place on the routes. Invoices show
+ * prices: ticking them asks why, and the reason is kept (12/2/26 price rule).
+ */
+function PartyDocs({
+  partyId,
+  canEdit,
+  after,
+  routes,
+  docs,
+}: {
+  partyId: string;
+  canEdit: boolean;
+  after: (ok: string) => (err: string | null) => void;
+  routes: Route[];
+  docs: PartyDocRow[];
+}) {
+  const db = getDb();
+  const choices = docs.map((d) => ({ partyId: d.party_id, customerId: d.customer_id, kind: d.kind, gets: d.gets, reason: d.reason }));
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const state = (k: DocTick) => partyGets(partyId, k, { choices, routes });
+  const invoices = state("invoices");
+  const save = (k: DocTick, gets: boolean, why = "") => void setPartyDocument(db, partyId, k, gets, why).then(after("Saved"));
+  return (
+    <div>
+      <span className="lbl">Shipping documents they get</span>
+      <div className="flex flex-wrap gap-x-4">
+        {DOC_TICKS.map((k) => (
+          <label key={k} className="flex min-h-[44px] items-center gap-2">
+            <input
+              type="checkbox"
+              checked={k === "invoices" ? invoices.gets || asking : state(k).gets}
+              disabled={!canEdit}
+              onChange={(e) => {
+                if (k !== "invoices") return save(k, e.target.checked);
+                if (e.target.checked) return setAsking(true);
+                setAsking(false);
+                save(k, false);
+              }}
+            />
+            {TICK_WORDS[k]}
+          </label>
+        ))}
+      </div>
+      {invoices.gets && !asking && <p className="small muted m-0">Gets invoices because: {invoices.reason}</p>}
+      {asking && (
+        <form
+          className="mt-1 flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!reason.trim()) return;
+            setAsking(false);
+            save("invoices", true, reason);
+            setReason("");
+          }}
+        >
+          <label className="grid gap-1">
+            <span className="lbl m-0">Invoices show prices. Why does this company get them?</span>
+            <input className="field w-96!" value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+          </label>
+          <button type="submit" className="btn" disabled={!reason.trim()}>
+            Save
+          </button>
+          <button type="button" className="btn ghost" onClick={() => (setAsking(false), setReason(""))}>
+            Cancel
+          </button>
+        </form>
+      )}
+    </div>
   );
 }

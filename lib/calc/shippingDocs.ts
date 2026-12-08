@@ -1,0 +1,569 @@
+// Shipping documents by party (12/2/26 plan, B3 and B4; 12/8/26 prompt:
+// one PDF per party). Pure functions: from the week's routes, pallets, box
+// records and invoices, work out every document and which party or location
+// gets which, in order. Screens and the PDF maker only draw what this returns.
+//
+// Documents:
+// - Bill of lading: one per route leg (and pallet ship date). Leg n goes from
+//   leg n-1's party (leg 1: UVL) to leg n's party: the Plymouth leg is
+//   Peterson -> Plymouth Poultry. Pallets, the stores on each, cases,
+//   weight. No product, no prices.
+// - Pallet labels: the route's pallets.
+// - Packing list: one per location: every box (product, box ID, net weight,
+//   lot, pack date), store number, delivery date. No prices.
+// - Invoice: the location's own invoice for the week. The only document with prices.
+//
+// Who gets what (party_documents; a row overrides the default):
+// - A party: "bol" (default: yes when it's on a leg), "pallet_labels"
+//   (default: no), "packing_lists" for the locations on its routes (default:
+//   yes when a route ends at it), "invoices" of the locations on its routes
+//   (default: no; only with a reason, the 12/2 price rule).
+// - A location: its own "packing_lists" and "invoices" (default: yes; every
+//   location is its own bill-to).
+// A location's route is this week's (the week's change, else its default), so
+// moving a location on or off a route moves its packing list with it.
+// Counts and weights come only from the box records, as all the paperwork
+// does. A deleted box has no record, so it's on nothing.
+
+import { addDays, DAYS, shipDay, todayISO } from "../dates";
+import { customersLine } from "./paperwork";
+import { legShipDate, routeShipDate, sortLegs, sortRoutes, type Route } from "./routes";
+
+export const DOC_TICKS = ["bol", "pallet_labels", "packing_lists", "invoices"] as const;
+export type DocTick = (typeof DOC_TICKS)[number];
+
+export const TICK_WORDS: Record<DocTick, string> = {
+  bol: "Bill of lading for its leg",
+  pallet_labels: "Pallet labels",
+  packing_lists: "Packing lists for the locations on its route",
+  invoices: "Invoices (prices)",
+};
+
+export type DocKind = "bol" | "pallet_labels" | "packing_list" | "invoice";
+
+/** Which documents show a price. Only invoices, ever (12/2/26 price rule). */
+export const SHOWS_PRICES: Record<DocKind, boolean> = { bol: false, pallet_labels: false, packing_list: false, invoice: true };
+
+export const DOC_WORDS: Record<DocKind, string> = {
+  bol: "Bill of lading",
+  pallet_labels: "Pallet labels",
+  packing_list: "Packing list",
+  invoice: "Invoice",
+};
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+
+export type SdContact = { name: string; phone: string; email: string };
+
+export type SdParty = {
+  id: string;
+  name: string;
+  shortName: string;
+  address: string;
+  contacts: SdContact[];
+  active: boolean;
+};
+
+export type SdLocation = {
+  id: string;
+  /** As on the box label: "PCC #10 Issaquah". */
+  name: string;
+  /** "PCC" and "#10 Issaquah" (the store number is read from this). */
+  labelName: string;
+  labelLocation: string;
+  /** Its route this week; null: Direct. */
+  routeId: string | null;
+  /** The weekday it gets deliveries ("Saturday"), or null. */
+  deliveryDay: string | null;
+};
+
+export type SdBox = {
+  id: string;
+  /** Null: not assigned to a store yet (on no packing list). */
+  customerId: string | null;
+  palletId: string | null;
+  product: string;
+  boxId: string;
+  lot: string;
+  /** Net weight; null when missing. */
+  lb: number | null;
+  /** When it was packed. */
+  at: string;
+};
+
+export type SdPallet = {
+  id: string;
+  tag: string;
+  shipDate: string | null;
+  /** "route:<id>" or "customer:<id>". */
+  shipKeys: string[];
+};
+
+export type SdInvoice = { id: string; customerId: string; number: string | null; status: string };
+
+export type SdChoice = { partyId: string | null; customerId: string | null; kind: DocTick; gets: boolean; reason: string };
+
+export type SdInput = {
+  /** Packing Monday (weeks.id). */
+  week: string;
+  /** The week's invoice number ("3006"), or null. */
+  inv: string | null;
+  routes: Route[];
+  parties: Map<string, SdParty>;
+  /** In the week's customer order. */
+  locations: SdLocation[];
+  boxes: SdBox[];
+  pallets: SdPallet[];
+  invoices: SdInvoice[];
+  choices: SdChoice[];
+};
+
+// ---------------------------------------------------------------------------
+// Output
+// ---------------------------------------------------------------------------
+
+export type DocPallet = {
+  palletId: string;
+  tag: string;
+  /** "Plymouth 1": numbered among the route's pallets that week, by tag. */
+  name: string;
+  n: number;
+  of: number;
+  /** "PCC #2, 10, Key City Market". */
+  customers: string;
+  cases: number;
+  lb: number;
+  /** Boxes with no weight. */
+  missing: number;
+};
+
+/** One step of the route, for the route line on a document. */
+export type RouteStop = { name: string; here: boolean };
+
+export type BolDoc = {
+  kind: "bol";
+  key: string;
+  /** "3006-PP-3". */
+  number: string;
+  routeId: string;
+  routeName: string;
+  legNo: number;
+  /** Null: UVL (leg 1 starts at the ship-from). */
+  fromPartyId: string | null;
+  toPartyId: string;
+  role: string;
+  shipDate: string;
+  stops: RouteStop[];
+  pallets: DocPallet[];
+  cases: number;
+  lb: number;
+  missing: number;
+};
+
+export type PalletLabelsDoc = {
+  kind: "pallet_labels";
+  key: string;
+  routeId: string;
+  routeName: string;
+  /** Who the pallets go to: the route's last party. */
+  toPartyId: string | null;
+  shipDate: string;
+  pallets: DocPallet[];
+};
+
+export type PackingListRow = { id: string; product: string; boxId: string; lb: number | null; lot: string; packDate: string; pallet: string };
+
+export type PackingListDoc = {
+  kind: "packing_list";
+  key: string;
+  customerId: string;
+  customer: string;
+  /** "10" for "#10 Issaquah"; "" when the name has none. */
+  storeNumber: string;
+  routeId: string | null;
+  routeName: string;
+  stops: RouteStop[];
+  shipDate: string;
+  /** The first delivery weekday on or after the ship date; null when none is set. */
+  deliveryDate: string | null;
+  rows: PackingListRow[];
+  boxes: number;
+  lb: number;
+  missing: number;
+  /** For "in pallet order": the lowest pallet number its boxes are on (route order), else last. */
+  firstPallet: number;
+};
+
+export type InvoiceDoc = {
+  kind: "invoice";
+  key: string;
+  invoiceId: string;
+  customerId: string;
+  customer: string;
+  number: string | null;
+  /** Set when it goes to anyone but its own location: the reason logged for it. */
+  overrideReason: string;
+};
+
+export type ShipDoc = BolDoc | PalletLabelsDoc | PackingListDoc | InvoiceDoc;
+
+export type Recipient = { kind: "party" | "location"; id: string; name: string };
+
+export type ShipPackage = {
+  recipient: Recipient;
+  /** In order: bills of lading, pallet labels, packing lists in pallet order, invoices. */
+  docs: ShipDoc[];
+  /** The earliest ship date among its documents (for the file name). */
+  shipDate: string;
+};
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const sumLb = (list: { lb: number | null }[]) => round2(list.reduce((s, b) => s + (b.lb ?? 0), 0));
+
+/** The store number in a location name: "#10 Issaquah" -> "10". */
+export function storeNumber(labelLocation: string): string {
+  return labelLocation.match(/^#\s*(\d+)/)?.[1] ?? "";
+}
+
+/** The first `weekday` on or after `date`; null when weekday isn't a day name. */
+export function nextWeekday(date: string, weekday: string | null): string | null {
+  const want = DAYS.indexOf((weekday ?? "") as (typeof DAYS)[number]);
+  if (want < 0) return null;
+  const have = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return addDays(date, (want - have + 7) % 7);
+}
+
+/** A box's pack date (Pacific). */
+const packDate = (at: string) => (at ? todayISO(new Date(at)) : "");
+
+/** Characters a file name can't hold on Windows or Mac. */
+const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+
+const invWords = (inv: string | null) => (inv ? `Inv ${inv}` : "Inv");
+
+/** "Inv 3006 - Plymouth Poultry - Shipping documents - 2026-12-08.pdf", with " - Revised" when revised. */
+export function packageFileName(inv: string | null, recipientName: string, shipDate: string, revised = false): string {
+  return `${fileSafe(`${invWords(inv)} - ${recipientName} - Shipping documents - ${shipDate}${revised ? " - Revised" : ""}`)}.pdf`;
+}
+
+/** One document's file: "Inv 3006 - PCC #10 Issaquah - Packing list - 2026-12-08.pdf". */
+export function docFileName(inv: string | null, doc: ShipDoc): string {
+  const what =
+    doc.kind === "bol"
+      ? `Bill of lading ${doc.number} - ${doc.shipDate}`
+      : doc.kind === "pallet_labels"
+        ? `${doc.routeName} - Pallet labels - ${doc.shipDate}`
+        : doc.kind === "packing_list"
+          ? `${doc.customer} - Packing list - ${doc.shipDate}`
+          : `${doc.customer} - Invoice ${doc.number ?? "draft"}`;
+  return `${fileSafe(`${invWords(inv)} - ${what}`)}.pdf`;
+}
+
+/** The documents' ship dates, earliest first. */
+function earliest(dates: string[], fallback: string): string {
+  return [...dates].filter(Boolean).sort()[0] ?? fallback;
+}
+
+// ---------------------------------------------------------------------------
+// Who gets what
+// ---------------------------------------------------------------------------
+
+/** Parties a route's legs go to, and the one it ends at. */
+function routeParties(routes: Route[]) {
+  const onLeg = new Map<string, Route[]>();
+  const endsAt = new Map<string, Route[]>();
+  for (const r of routes) {
+    const legs = sortLegs(r.legs);
+    for (const l of legs) onLeg.set(l.to_party_id, [...(onLeg.get(l.to_party_id) ?? []), r]);
+    const last = legs[legs.length - 1];
+    if (last) endsAt.set(last.to_party_id, [...(endsAt.get(last.to_party_id) ?? []), r]);
+  }
+  return { onLeg, endsAt };
+}
+
+/** A party's default for a document (no row in party_documents). */
+export function partyDefault(kind: DocTick, partyId: string, routes: Route[]): boolean {
+  const { onLeg, endsAt } = routeParties(routes);
+  if (kind === "bol") return onLeg.has(partyId);
+  if (kind === "packing_lists") return endsAt.has(partyId);
+  return false;
+}
+
+/** A location's default: its own packing list and invoice. */
+export function locationDefault(kind: DocTick): boolean {
+  return kind === "packing_lists" || kind === "invoices";
+}
+
+/** Whether a party gets a document, and the reason logged for an invoice. */
+export function partyGets(partyId: string, kind: DocTick, input: Pick<SdInput, "choices" | "routes">): { gets: boolean; reason: string } {
+  const row = input.choices.find((c) => c.partyId === partyId && c.kind === kind);
+  if (!row) return { gets: partyDefault(kind, partyId, input.routes), reason: "" };
+  // Prices go to a party that isn't the bill-to only with a reason (12/2/26).
+  if (kind === "invoices" && row.gets && !row.reason.trim()) return { gets: false, reason: "" };
+  return { gets: row.gets, reason: row.reason.trim() };
+}
+
+export function locationGets(customerId: string, kind: DocTick, choices: SdChoice[]): boolean {
+  if (kind === "bol" || kind === "pallet_labels") return false;
+  const row = choices.find((c) => c.customerId === customerId && c.kind === kind);
+  return row ? row.gets : locationDefault(kind);
+}
+
+// ---------------------------------------------------------------------------
+// The documents
+// ---------------------------------------------------------------------------
+
+/** Every document of the week, by key, and each route's pallets. */
+export function weekDocs(input: SdInput) {
+  const routes = sortRoutes(input.routes);
+  const partyName = (id: string | null) => (id ? (input.parties.get(id)?.name ?? "Unknown company") : "Umpqua Valley Lamb");
+  const locById = new Map(input.locations.map((l) => [l.id, l]));
+  const locOrder = new Map(input.locations.map((l, i) => [l.id, i]));
+  const palletById = new Map(input.pallets.map((p) => [p.id, p]));
+  const boxesOn = new Map<string, SdBox[]>();
+  for (const b of input.boxes) if (b.palletId) boxesOn.set(b.palletId, [...(boxesOn.get(b.palletId) ?? []), b]);
+
+  // Each route's pallets that week, by tag: a pallet's place is its number (as the cross dock sheet).
+  const routePallets = new Map<string, DocPallet[]>();
+  const palletNo = new Map<string, number>();
+  const palletDate = new Map<string, string>();
+  for (const r of routes) {
+    const mine = input.pallets
+      .filter((p) => p.shipKeys.includes(`route:${r.id}`) && (boxesOn.get(p.id)?.length ?? 0) > 0)
+      .sort((a, b) => byName(a.tag, b.tag));
+    const short = r.short_name.trim() || r.name;
+    routePallets.set(
+      r.id,
+      mine.map((p, i) => {
+        const boxes = (boxesOn.get(p.id) ?? []).filter((b) => b.customerId);
+        palletNo.set(p.id, i + 1);
+        palletDate.set(p.id, p.shipDate ?? routeShipDate(r, input.week) ?? shipDay(input.week));
+        return {
+          palletId: p.id,
+          tag: p.tag,
+          name: `${short} ${i + 1}`,
+          n: i + 1,
+          of: mine.length,
+          customers: customersLine({
+            boxes: boxes.map((b) => {
+              const l = locById.get(b.customerId!);
+              return { ...b, customer: l?.name ?? "", labelName: l?.labelName ?? "", labelLocation: l?.labelLocation ?? "", pointId: null };
+            }),
+            planned: [],
+          }),
+          cases: boxes.length,
+          lb: sumLb(boxes),
+          missing: boxes.filter((b) => b.lb == null).length,
+        };
+      }),
+    );
+  }
+
+  const stopsOf = (r: Route, hereParty: string | null, end: string | null): RouteStop[] => [
+    ...sortLegs(r.legs).map((l) => ({ name: partyName(l.to_party_id), here: l.to_party_id === hereParty })),
+    ...(end ? [{ name: end, here: false }] : []),
+  ];
+
+  // Bills of lading: per route leg, per pallet ship date.
+  const bols: BolDoc[] = [];
+  const labels: PalletLabelsDoc[] = [];
+  for (const r of routes) {
+    const pallets = routePallets.get(r.id) ?? [];
+    if (!pallets.length) continue;
+    const byDate = new Map<string, DocPallet[]>();
+    for (const p of pallets) {
+      const d = palletDate.get(p.palletId)!;
+      byDate.set(d, [...(byDate.get(d) ?? []), p]);
+    }
+    const dates = [...byDate.keys()].sort();
+    const legs = sortLegs(r.legs);
+    const code = r.code.trim() || r.short_name.trim() || r.name;
+    dates.forEach((d, di) => {
+      const list = byDate.get(d)!;
+      legs.forEach((l, li) => {
+        const shipDate = li === 0 ? d : (legShipDate(l, input.week) ?? d);
+        bols.push({
+          kind: "bol",
+          key: `bol:${r.id}:${l.leg_no}:${d}`,
+          number: `${input.inv ?? "Wk"}-${code}-${l.leg_no}${dates.length > 1 ? `-${di + 1}` : ""}`,
+          routeId: r.id,
+          routeName: r.name,
+          legNo: l.leg_no,
+          fromPartyId: li === 0 ? null : legs[li - 1].to_party_id,
+          toPartyId: l.to_party_id,
+          role: l.role,
+          shipDate: shipDate < d ? d : shipDate,
+          stops: stopsOf(r, l.to_party_id, null),
+          pallets: list,
+          cases: list.reduce((s, p) => s + p.cases, 0),
+          lb: round2(list.reduce((s, p) => s + p.lb, 0)),
+          missing: list.reduce((s, p) => s + p.missing, 0),
+        });
+      });
+    });
+    labels.push({
+      kind: "pallet_labels",
+      key: `labels:${r.id}`,
+      routeId: r.id,
+      routeName: r.name,
+      toPartyId: legs[legs.length - 1]?.to_party_id ?? null,
+      shipDate: earliest(dates, shipDay(input.week)),
+      pallets,
+    });
+  }
+
+  // Packing lists: one per location with boxes.
+  const lists: PackingListDoc[] = [];
+  const byLoc = new Map<string, SdBox[]>();
+  for (const b of input.boxes) if (b.customerId) byLoc.set(b.customerId, [...(byLoc.get(b.customerId) ?? []), b]);
+  for (const l of input.locations) {
+    const boxes = byLoc.get(l.id);
+    if (!boxes?.length) continue;
+    const r = l.routeId ? routes.find((x) => x.id === l.routeId) : undefined;
+    const dates = boxes.map((b) => (b.palletId ? palletDate.get(b.palletId) ?? palletById.get(b.palletId)?.shipDate ?? "" : "")).filter(Boolean);
+    const shipDate = earliest(dates, (r && routeShipDate(r, input.week)) || shipDay(input.week));
+    const rows = boxes
+      .map((b) => ({
+        id: b.id,
+        product: b.product,
+        boxId: b.boxId,
+        lb: b.lb,
+        lot: b.lot.trim(),
+        packDate: packDate(b.at),
+        pallet: b.palletId ? (palletById.get(b.palletId)?.tag ?? "") : "",
+      }))
+      .sort((a, b) => byName(a.product, b.product) || byName(a.boxId, b.boxId));
+    const nums = boxes.map((b) => (b.palletId ? palletNo.get(b.palletId) : undefined)).filter((n): n is number => n != null);
+    lists.push({
+      kind: "packing_list",
+      key: `pl:${l.id}`,
+      customerId: l.id,
+      customer: l.name,
+      storeNumber: storeNumber(l.labelLocation),
+      routeId: r?.id ?? null,
+      routeName: r?.name ?? "Direct",
+      stops: r ? stopsOf(r, null, l.name) : [{ name: l.name, here: true }],
+      shipDate,
+      deliveryDate: nextWeekday(shipDate, l.deliveryDay),
+      rows,
+      boxes: rows.length,
+      lb: sumLb(rows),
+      missing: rows.filter((x) => x.lb == null).length,
+      firstPallet: nums.length ? Math.min(...nums) : Number.MAX_SAFE_INTEGER,
+    });
+  }
+  // Pallet order, then the week's customer order.
+  lists.sort((a, b) => a.firstPallet - b.firstPallet || (locOrder.get(a.customerId) ?? 0) - (locOrder.get(b.customerId) ?? 0));
+
+  const invoices: InvoiceDoc[] = input.invoices
+    .filter((i) => i.status !== "void")
+    .sort((a, b) => (locOrder.get(a.customerId) ?? 1e9) - (locOrder.get(b.customerId) ?? 1e9) || byName(a.number ?? "", b.number ?? ""))
+    .map((i) => ({
+      kind: "invoice",
+      key: `inv:${i.id}`,
+      invoiceId: i.id,
+      customerId: i.customerId,
+      customer: locById.get(i.customerId)?.name ?? "A customer",
+      number: i.number,
+      overrideReason: "",
+    }));
+
+  return { routes, bols, labels, lists, invoices, routePallets, partyName };
+}
+
+/**
+ * Every party's and location's package for the week, in order: parties along
+ * the routes (route order, leg order), other parties with documents, then
+ * locations in the week's customer order. Only those with a document.
+ */
+export function shippingPackages(input: SdInput): ShipPackage[] {
+  const w = weekDocs(input);
+  const out: ShipPackage[] = [];
+  const fallback = shipDay(input.week);
+
+  // Parties: along the routes first, then any other active party ticked for something.
+  const partyIds = [
+    ...new Set([
+      ...w.routes.flatMap((r) => sortLegs(r.legs).map((l) => l.to_party_id)),
+      ...input.choices.filter((c) => c.partyId && c.gets).map((c) => c.partyId!),
+    ]),
+  ];
+
+  for (const pid of partyIds) {
+    const party = input.parties.get(pid);
+    if (!party) continue;
+    const routesThrough = w.routes.filter((r) => r.legs.some((l) => l.to_party_id === pid));
+    const through = new Set(routesThrough.map((r) => r.id));
+    const docs: ShipDoc[] = [];
+    if (partyGets(pid, "bol", input).gets) docs.push(...w.bols.filter((b) => b.toPartyId === pid));
+    if (partyGets(pid, "pallet_labels", input).gets) docs.push(...w.labels.filter((l) => through.has(l.routeId)));
+    const onRoutes = new Set(input.locations.filter((l) => l.routeId && through.has(l.routeId)).map((l) => l.id));
+    if (partyGets(pid, "packing_lists", input).gets) docs.push(...w.lists.filter((l) => onRoutes.has(l.customerId)));
+    const inv = partyGets(pid, "invoices", input);
+    if (inv.gets) docs.push(...w.invoices.filter((i) => onRoutes.has(i.customerId)).map((i) => ({ ...i, overrideReason: inv.reason })));
+    if (!docs.length) continue;
+    out.push({ recipient: { kind: "party", id: pid, name: party.name }, docs, shipDate: packageDate(docs, fallback) });
+  }
+
+  for (const l of input.locations) {
+    const docs: ShipDoc[] = [];
+    if (locationGets(l.id, "packing_lists", input.choices)) docs.push(...w.lists.filter((x) => x.customerId === l.id));
+    if (locationGets(l.id, "invoices", input.choices)) docs.push(...w.invoices.filter((x) => x.customerId === l.id));
+    if (!docs.length) continue;
+    out.push({ recipient: { kind: "location", id: l.id, name: l.name }, docs, shipDate: packageDate(docs, fallback) });
+  }
+  return out;
+}
+
+function packageDate(docs: ShipDoc[], fallback: string): string {
+  return earliest(
+    docs.map((d) => (d.kind === "invoice" ? "" : d.shipDate)),
+    fallback,
+  );
+}
+
+/**
+ * The price rule, checked on a finished package: an invoice only goes to its
+ * own location, or with a logged reason. Returns what's wrong; [] when fine.
+ */
+export function priceProblems(pkg: ShipPackage): string[] {
+  return pkg.docs
+    .filter((d) => SHOWS_PRICES[d.kind])
+    .filter((d) => d.kind === "invoice" && !(pkg.recipient.kind === "location" && pkg.recipient.id === d.customerId) && !d.overrideReason.trim())
+    .map((d) => `${pkg.recipient.name} would get ${d.kind === "invoice" ? `${d.customer}'s invoice` : "prices"} with no reason logged.`);
+}
+
+/** Warnings before printing (on screen only): boxes on no pallet, pallets on no route, a location's boxes on another route's pallet. */
+export function shippingWarnings(input: SdInput): string[] {
+  const out: string[] = [];
+  const loc = new Map(input.locations.map((l) => [l.id, l]));
+  const pallet = new Map(input.pallets.map((p) => [p.id, p]));
+  const noStore = input.boxes.filter((b) => !b.customerId).length;
+  if (noStore) out.push(`${noStore} box${noStore === 1 ? " isn't" : "es aren't"} assigned to a store, so ${noStore === 1 ? "it's" : "they're"} on no packing list.`);
+  const loose = new Map<string, number>();
+  for (const b of input.boxes) if (b.customerId && !b.palletId) loose.set(b.customerId, (loose.get(b.customerId) ?? 0) + 1);
+  for (const [id, n] of loose) out.push(`${loc.get(id)?.name ?? "A store"}: ${n} box${n === 1 ? " is" : "es are"} on no pallet, so not on any bill of lading.`);
+  const wrong = new Map<string, Set<string>>();
+  for (const b of input.boxes) {
+    if (!b.customerId || !b.palletId) continue;
+    const l = loc.get(b.customerId);
+    const p = pallet.get(b.palletId);
+    if (!l || !p) continue;
+    const want = l.routeId ? `route:${l.routeId}` : `customer:${l.id}`;
+    if (!p.shipKeys.includes(want)) wrong.set(l.name, new Set([...(wrong.get(l.name) ?? []), p.tag]));
+  }
+  for (const [name, tags] of wrong) out.push(`${name} has boxes on ${[...tags].join(", ")}, which ${tags.size === 1 ? "isn't" : "aren't"} on its route this week.`);
+  return out;
+}
+
+/** What a package holds, in a stable form: saving it again with the same text isn't a revision. */
+export function packageContent(pkg: ShipPackage): string {
+  return JSON.stringify(pkg.docs);
+}
