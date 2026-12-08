@@ -469,6 +469,32 @@ pushing code.
   extra build time, since each layout is drawn twice).
 - Q10: agreed: Accountant changes, Operations lead views, Packing off.
 
+### Lucas's answers (12/8/26), to the questions in C
+
+- Q1: yes, the starting routes as built.
+- Q2: yes, a party for every active top-level customer plus Windy River;
+  "PCC Community Markets" is fine, adjust later if needed.
+- Q3: Lucas wants to simplify and not tie freight to the route. Freight
+  coverage stays in P&L Setup (each freight category's locations), as
+  today. The route does not change the P&L.
+- Q4: Other-income charges count in Marketing's percent base. A draft
+  Charges invoice counts as projected income. (The charge-type mapping
+  was not questioned; starting list as in B6.)
+- Q5: yes: 3005-WIND, then 3005-WIND-C2, -C3.
+- Q6: asked for a recommendation: read the store number from the location
+  name ("#10 Issaquah" -> 10), as built in stage A. No new field unless a
+  location without a number in its name needs one.
+- Q7: hauling for others is income only: UVL drove them. If they need
+  another carrier, that is theirs; hauled pallets add no freight cost.
+- Q8: pallet labels must print on their own (left at the plant on
+  Monday), and the whole set for Plymouth and other shippers must print
+  later. Keep Reports > Shipping's pallet labels; the print center makes
+  the full set per party.
+- Q9: pdf-lib is fine.
+- Q10: yes (as above).
+- Q11: leave Adele's phone and email for Lucas to type in the app (Setup >
+  Routes > Paperwork contacts); don't fill from her user record.
+
 ## C. Questions for Lucas
 
 - **Q1. Starting routes**: OK as in B2? Plymouth's route includes Key City
