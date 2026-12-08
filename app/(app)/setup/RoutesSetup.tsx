@@ -2,7 +2,8 @@
 
 // Setup > Routes (Lucas, 12/2/26; replaces Ships to). A route is a name and
 // legs in order (each to a party: a cross dock, a carrier, a distributor, on
-// a ship day, with the P&L freight category whose rate applies). Locations
+// a ship day). Freight rates and which locations they cover live in P&L
+// Setup only (Lucas, 12/8/26: freight isn't tied to routes). Locations
 // show as cards under their route; drag a card to another route, or use its
 // Route list (phones). Legs reorder by drag and drop, or with ▲ ▼ (phones and
 // keyboards). Parties: the companies, with their roles and contacts. Every
@@ -34,7 +35,6 @@ import {
   addRoute,
   deleteLeg,
   deletePartyContact,
-  loadFreightCategories,
   loadRoutes,
   setDefaultRoute,
   setLegOrder,
@@ -51,10 +51,9 @@ import {
 import { DOC_TICKS, partyGets, TICK_WORDS, type DocTick } from "@/lib/calc/shippingDocs";
 
 type Loc = { id: string; name: string; active: boolean; parent_customer_id: string | null; route_id: string | null; delivery_day: string | null };
-type Freight = Awaited<ReturnType<typeof loadFreightCategories>>[number];
 type Change = { id: number; table_name: string; action: string; at: string; who: string; what: string };
 
-type Data = { parties: Party[]; routes: Route[]; locs: Loc[]; freight: Freight[]; changes: Change[] | null; docs: PartyDocRow[] };
+type Data = { parties: Party[]; routes: Route[]; locs: Loc[]; changes: Change[] | null; docs: PartyDocRow[] };
 
 const TABLE_WORDS: Record<string, string> = {
   routes: "Route",
@@ -68,10 +67,9 @@ const TABLE_WORDS: Record<string, string> = {
 };
 
 async function load(db: SupabaseClient, isAdmin: boolean): Promise<Data> {
-  const [rd, locs, freight, changes, custChanges, docs] = await Promise.all([
+  const [rd, locs, changes, custChanges, docs] = await Promise.all([
     loadRoutes(db),
     db.from("customers").select("id, name, active, parent_customer_id, route_id, delivery_day").order("name"),
-    loadFreightCategories(db),
     isAdmin
       ? db
           .from("audit_log")
@@ -118,7 +116,7 @@ async function load(db: SupabaseClient, isAdmin: boolean): Promise<Data> {
       what: r.table_name === "customers" ? `${String(r.new_data?.name ?? "")}: ${String(r.old_data?.route)} → ${String(r.new_data?.route)}` : changeWords(r.old_data, r.new_data),
     }));
   }
-  return { ...rd, locs: (locs.data ?? []) as Loc[], freight, changes: list, docs };
+  return { ...rd, locs: (locs.data ?? []) as Loc[], changes: list, docs };
 }
 
 /** "name: Plymouth → Plymouth route" for an update; the name for an add or delete. */
@@ -226,8 +224,8 @@ export default function RoutesSetup({ canEdit, isAdmin }: { canEdit: boolean; is
     <>
       <h3 className="mt-0">Routes</h3>
       <p className="small muted mt-0">
-        How boxes travel. Each leg goes to a cross dock, a carrier or a distributor, in order, on its ship day. Freight rates live in
-        P&amp;L Setup; a leg names the freight category to use. A location with no route ships Direct.
+        How boxes travel. Each leg goes to a cross dock, a carrier or a distributor, in order, on its ship day. A location with no
+        route ships Direct.
       </p>
 
       <div className="grid gap-4">
@@ -236,8 +234,6 @@ export default function RoutesSetup({ canEdit, isAdmin }: { canEdit: boolean; is
             key={r.id}
             route={r}
             parties={data.parties}
-            freight={data.freight}
-            isAdmin={isAdmin}
             canEdit={canEdit}
             partyName={partyName}
             after={after}
@@ -313,8 +309,6 @@ export default function RoutesSetup({ canEdit, isAdmin }: { canEdit: boolean; is
 function RoutePanel({
   route: r,
   parties,
-  freight,
-  isAdmin,
   canEdit,
   partyName,
   after,
@@ -322,8 +316,6 @@ function RoutePanel({
 }: {
   route: Route;
   parties: Party[];
-  freight: Freight[];
-  isAdmin: boolean;
   canEdit: boolean;
   partyName: (id: string) => string;
   after: (ok: string) => (err: string | null) => void;
@@ -401,7 +393,6 @@ function RoutePanel({
             <th>To</th>
             <th>As</th>
             <th>Ships</th>
-            <th>Freight (P&amp;L Setup)</th>
             <th aria-label="Actions" />
           </tr>
         </thead>
@@ -503,9 +494,6 @@ function RoutePanel({
                   shipDayWords(l) || "Not set"
                 )}
               </td>
-              <td>
-                <FreightCell leg={l} freight={freight} isAdmin={isAdmin} canEdit={canEdit} after={after} />
-              </td>
               <td className="whitespace-nowrap">
                 {canEdit && (
                   <>
@@ -572,45 +560,6 @@ function RoutePanel({
       <h4 className="mt-3 mb-0">Locations on {r.name}</h4>
       {locations}
     </section>
-  );
-}
-
-function FreightCell({
-  leg,
-  freight,
-  isAdmin,
-  canEdit,
-  after,
-}: {
-  leg: RouteLeg;
-  freight: Freight[];
-  isAdmin: boolean;
-  canEdit: boolean;
-  after: (ok: string) => (err: string | null) => void;
-}) {
-  const db = getDb();
-  const rateText = (f: Freight) => (f.rate == null ? "no rate yet" : `$${f.method === "freight_weight" ? f.rate.toFixed(3) : f.rate.toFixed(2)} ${f.per}`);
-  const cur = freight.find((f) => f.id === leg.freight_category_id);
-  // Only admins can read P&L Setup: others see whether one is set.
-  if (!isAdmin) return <span className="small">{leg.freight_category_id ? "Set in P&L Setup" : "None"}</span>;
-  if (!canEdit) return <span className="small">{cur ? `${cur.name}: ${rateText(cur)}` : "None"}</span>;
-  return (
-    <>
-      <select
-        className="field w-auto!"
-        aria-label="Freight category"
-        value={leg.freight_category_id ?? ""}
-        onChange={(e) => void updateLeg(db, leg.id, { freight_category_id: e.target.value || null }).then(after("Saved"))}
-      >
-        <option value="">None</option>
-        {freight.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.name}
-          </option>
-        ))}
-      </select>
-      {cur && <span className="small muted block">{rateText(cur)}{cur.from ? ` since ${cur.from}` : ""}</span>}
-    </>
   );
 }
 

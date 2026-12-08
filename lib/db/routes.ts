@@ -3,7 +3,6 @@
 // returns an error message for the screen, or null.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { todayISO } from "../dates";
 import { sortLegs, sortRoutes, type PartyRole, type Route, type RouteLeg, type WeekRoute } from "../calc/routes";
 import type { DocTick } from "../calc/shippingDocs";
 
@@ -159,32 +158,6 @@ export async function setWeekRoute(
 }
 
 /** Freight categories (P&L Setup) a leg can use. Admins only can read them; others get none. */
-export async function loadFreightCategories(
-  db: SupabaseClient,
-): Promise<{ id: string; name: string; method: string; rate: number | null; per: string; from: string | null }[]> {
-  const { data, error } = await db
-    .from("expense_categories")
-    .select("id, name, method, active, expense_category_rates(amount, effective_from)")
-    .in("method", ["freight_pallet", "freight_weight"]);
-  if (error) return [];
-  type Row = { id: string; name: string; method: string; active: boolean; expense_category_rates: { amount: number | null; effective_from: string }[] | null };
-  const today = todayISO();
-  return ((data ?? []) as Row[])
-    .filter((c) => c.active)
-    .map((c) => {
-      const now = (c.expense_category_rates ?? []).filter((r) => r.effective_from <= today).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
-      return {
-        id: c.id,
-        name: c.name,
-        method: c.method,
-        rate: now?.amount == null ? null : Number(now.amount),
-        per: c.method === "freight_pallet" ? "per pallet" : "per lb of pallet weight",
-        from: now?.effective_from ?? null,
-      };
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
 // ---------------------------------------------------------------------------
 // Who gets which shipping documents (party_documents, 12/8/26)
 // ---------------------------------------------------------------------------
