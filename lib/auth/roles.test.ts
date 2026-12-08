@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_ACCESS, can, canOpen, effectivePerms, homeFor, navFor, NO_ACCESS, onlyPacking, permsFrom, tabFor, type Perms } from "./roles";
+import { ALL_ACCESS, can, canOpen, effectivePerms, homeFor, navFor, NO_ACCESS, onlyPacking, permsFrom, shippingDocsAccess, tabFor, type Perms } from "./roles";
 
 const packing: Perms = { ...NO_ACCESS, packing: 2 };
 // The role defaults as of 11/17/26 (migration 20261122000100).
@@ -31,7 +31,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
       "Sales: Calls, Customers, Half and whole",
       "Orders: Orders",
       "Packing: Packing, Freezer",
-      "Office: Invoices, Weekly P&L, Carcass weights, Truck runs",
+      "Office: Invoices, Shipping documents, Weekly P&L, Carcass weights, Truck runs",
       "Reports: Reports",
       "Setup: Setup, Users",
     ]);
@@ -51,7 +51,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
       "Sales: Calls, Customers, Half and whole",
       "Orders: Orders",
       "Packing: Packing, Freezer",
-      "Office: Truck runs",
+      "Office: Shipping documents, Truck runs",
       "Reports: Reports",
       "Setup: Setup",
     ]);
@@ -63,7 +63,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
   });
 
   it("gives an accountant orders, print, invoices, the P&L, carcass weights and truck runs; nothing operational", () => {
-    expect(tabs(accountant, "billing")).toEqual(["Orders: Orders", "Office: Invoices, Weekly P&L, Carcass weights, Truck runs", "Reports: Reports", "Setup: Setup"]);
+    expect(tabs(accountant, "billing")).toEqual(["Orders: Orders", "Office: Invoices, Shipping documents, Weekly P&L, Carcass weights, Truck runs", "Reports: Reports", "Setup: Setup"]);
     for (const p of ["/pnl", "/pnl/detail", "/carcass-weights/abc", "/print", "/invoices/x", "/setup/invoicing", "/setup/prices", "/print/pricing"]) expect(canOpen(accountant, "billing", p), p).toBe(true);
     for (const p of ["/half-whole", "/customers", "/customers/abc", "/calls", "/week", "/packing", "/freezer", "/setup/products", "/pnl/activity", "/users"])
       expect(canOpen(accountant, "billing", p), p).toBe(false);
@@ -92,7 +92,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
   it("shows a viewer everything but Setup, Users and the money screens", () => {
     const keys = navFor(viewer, "viewer").map((n) => n.key);
     expect(keys).toEqual(["week", "sales", "orders", "packing", "office", "reports"]);
-    expect(navFor(viewer, "viewer").find((n) => n.key === "office")!.sections.map((s) => s.label)).toEqual(["Truck runs"]);
+    expect(navFor(viewer, "viewer").find((n) => n.key === "office")!.sections.map((s) => s.label)).toEqual(["Shipping documents", "Truck runs"]);
     expect(canOpen(viewer, "viewer", "/setup")).toBe(false);
   });
 
@@ -126,5 +126,16 @@ describe("effective access", () => {
   it("lets Operations setup be changed, keeps Print at View, and gives admins everything", () => {
     expect(effectivePerms("office", defaults, { setup: 2, downloads: 2 })).toMatchObject({ setup: 2, downloads: 1 });
     expect(effectivePerms("admin", defaults, { orders: 0 }).orders).toBe(2);
+  });
+});
+
+describe("shipping documents (12/8/26)", () => {
+  it("Accountant changes, Operations lead and Viewer look without invoices, Packing is off", () => {
+    expect(shippingDocsAccess(accountant)).toEqual({ view: true, invoices: true, change: true });
+    expect(shippingDocsAccess(lead)).toEqual({ view: true, invoices: false, change: false });
+    expect(shippingDocsAccess(viewer)).toEqual({ view: true, invoices: false, change: false });
+    expect(shippingDocsAccess(packing)).toEqual({ view: false, invoices: false, change: false });
+    expect(canOpen(lead, "office", "/shipping-docs")).toBe(true);
+    expect(canOpen(packing, "packing", "/shipping-docs")).toBe(false);
   });
 });

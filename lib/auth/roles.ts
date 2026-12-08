@@ -161,9 +161,11 @@ export const TABS: TabDef[] = [
     short: "Office",
     icon: "$",
     bottom: false,
-    sub: "Invoices, the Weekly P&L, carcass weights and truck runs",
+    sub: "Invoices, shipping documents, the Weekly P&L, carcass weights and truck runs",
     sections: [
       { href: "/invoices", label: "Invoices", area: "invoices" },
+      // 12/8/26: whoever sees Reports or Invoices (shippingDocsAccess); invoices inside only for Invoices.
+      { href: "/shipping-docs", label: "Shipping documents", anyOf: ["invoices", "downloads"] },
       { href: "/pnl", label: "Weekly P&L", area: "pnl" },
       { href: "/carcass-weights", label: "Carcass weights", area: "carcass" },
       { href: "/truck-runs", label: "Truck runs", area: "trucks" },

@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { Route } from "./routes";
 import {
   docFileName,
+  docLine,
+  docsUrl,
   nextWeekday,
   packageFileName,
   priceProblems,
@@ -247,5 +249,25 @@ describe("names", () => {
     expect(nextWeekday("2026-12-08", "Thursday")).toBe("2026-12-10");
     expect(nextWeekday("2026-12-08", "Monday")).toBe("2026-12-14");
     expect(nextWeekday("2026-12-08", null)).toBe(null);
+  });
+});
+
+describe("the Shipping documents page", () => {
+  test("a line for each document", () => {
+    const w = input();
+    const name = (id: string | null) => (id ? (w.parties.get(id)?.name ?? "") : "Umpqua Valley Lamb");
+    const ply = shippingPackages(w).find((p) => p.recipient.id === "PLY")!;
+    expect(docLine(ply.docs[0], name)).toBe("Bill of lading 3006-PP-3: Peterson to Plymouth Poultry, Tuesday, Dec 8 · 2 pallets, 5 cases");
+    expect(docLine(ply.docs[1], name)).toBe("Packing list: PCC #10 Issaquah · 2 boxes");
+    const pet = shippingPackages(w).find((p) => p.recipient.id === "PET")!;
+    expect(docLine(pet.docs[1], name)).toBe("Pallet labels: Plymouth, 2 pallets");
+    const em = shippingPackages(w).find((p) => p.recipient.id === "em")!;
+    expect(docLine(em.docs[1], name)).toBe("Invoice 3006-EM: Emerson (prices)");
+  });
+  test("the PDF addresses", () => {
+    expect(docsUrl("2026-12-07", { to: { kind: "party", id: "PLY", name: "x" } })).toBe("/api/shipping-docs?week=2026-12-07&to=party%3APLY");
+    expect(docsUrl("2026-12-07", { to: { kind: "location", id: "s2", name: "x" }, inline: true })).toBe("/api/shipping-docs?week=2026-12-07&to=location%3As2&inline=1");
+    expect(docsUrl("2026-12-07", { doc: "pl:s2" })).toBe("/api/shipping-docs?week=2026-12-07&doc=pl%3As2");
+    expect(docsUrl("2026-12-07", { all: true, asPdf: true, inline: true })).toBe("/api/shipping-docs?week=2026-12-07&all=1&as=pdf&inline=1");
   });
 });

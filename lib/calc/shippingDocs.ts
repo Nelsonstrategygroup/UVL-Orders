@@ -25,7 +25,7 @@
 // Counts and weights come only from the box records, as all the paperwork
 // does. A deleted box has no record, so it's on nothing.
 
-import { addDays, DAYS, shipDay, todayISO } from "../dates";
+import { addDays, DAYS, longDate, shipDay, todayISO } from "../dates";
 import { customersLine } from "./paperwork";
 import { legShipDate, routeShipDate, sortLegs, sortRoutes, type Route } from "./routes";
 
@@ -568,4 +568,30 @@ export function shippingWarnings(input: SdInput): string[] {
 /** What a package holds, in a stable form: saving it again with the same text isn't a revision. */
 export function packageContent(pkg: ShipPackage): string {
   return JSON.stringify(pkg.docs);
+}
+
+// ---------------------------------------------------------------------------
+// For the Shipping documents page (stage C)
+// ---------------------------------------------------------------------------
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** One line for a document in a list: "Bill of lading 3006-PP-3: Peterson to Plymouth Poultry, Tuesday, Dec 8 · 3 pallets". */
+export function docLine(doc: ShipDoc, partyName: (id: string | null) => string): string {
+  if (doc.kind === "bol")
+    return `Bill of lading ${doc.number}: ${partyName(doc.fromPartyId)} to ${partyName(doc.toPartyId)}, ${longDate(doc.shipDate)} · ${count(doc.pallets.length, "pallet")}, ${count(doc.cases, "case")}`;
+  if (doc.kind === "pallet_labels") return `Pallet labels: ${doc.routeName}, ${count(doc.pallets.length, "pallet")}`;
+  if (doc.kind === "packing_list") return `Packing list: ${doc.customer} · ${count(doc.boxes, "box", "boxes")}`;
+  return `Invoice ${doc.number ?? "(no number yet)"}: ${doc.customer} (prices)${doc.overrideReason ? ` · why they get it: ${doc.overrideReason}` : ""}`;
+}
+
+/** The address of a PDF (app/api/shipping-docs). */
+export function docsUrl(week: string, o: { to?: Recipient; doc?: string; all?: boolean; asPdf?: boolean; inline?: boolean }): string {
+  const q = new URLSearchParams({ week });
+  if (o.to) q.set("to", `${o.to.kind}:${o.to.id}`);
+  if (o.doc) q.set("doc", o.doc);
+  if (o.all) q.set("all", "1");
+  if (o.asPdf) q.set("as", "pdf");
+  if (o.inline) q.set("inline", "1");
+  return `/api/shipping-docs?${q.toString()}`;
 }

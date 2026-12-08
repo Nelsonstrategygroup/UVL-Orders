@@ -6,6 +6,7 @@
 //   ?week=2026-12-07&to=location:<id>   one location's package
 //   ?week=2026-12-07&doc=<key>          one document (bol:..., labels:..., pl:..., inv:...)
 //   ?week=2026-12-07&all=1              Save all PDFs: a ZIP, one PDF per party and location
+//   ?week=2026-12-07&all=1&as=pdf       Print all: every package one after another, in one PDF
 //   &inline=1                           open in the browser (to print) instead of downloading
 //   &copies=1..4                        pallet label copies (default 2)
 //
@@ -46,6 +47,7 @@ export async function GET(request: Request) {
   const to = url.searchParams.get("to");
   const docKey = url.searchParams.get("doc");
   const all = url.searchParams.get("all") === "1";
+  const onePdf = all && url.searchParams.get("as") === "pdf";
   const inline = url.searchParams.get("inline") === "1";
   const copies = Math.min(4, Math.max(1, Number(url.searchParams.get("copies")) || 2));
 
@@ -99,6 +101,13 @@ export async function GET(request: Request) {
   if (single) {
     const out = await shippingPdf(docTitle(single, w.ctx.inv), [single], w, sheets, { labelCopies: copies });
     return new Response(out.bytes as unknown as BodyInit, { headers: headers("application/pdf", docFileName(w.ctx.inv, single)) });
+  }
+
+  if (onePdf) {
+    // Print all: each package as it goes out, in order (a store's packing list is in its distributor's and its own).
+    const name = `${w.ctx.inv ? `Inv ${w.ctx.inv}` : "Inv"} - Shipping documents - All - ${week}.pdf`;
+    const out = await shippingPdf(name.replace(/.pdf$/, ""), wanted.flatMap((p) => p.docs), w, sheets, { labelCopies: copies });
+    return new Response(out.bytes as unknown as BodyInit, { headers: headers("application/pdf", name) });
   }
 
   const files: { name: string; bytes: Uint8Array }[] = [];
