@@ -267,6 +267,16 @@ export function can(perms: Perms, area: Area, level: "view" | "change"): boolean
   return perms[area] >= (level === "view" ? 1 : 2);
 }
 
+/**
+ * The shipping documents (12/8/26; Lucas, 12/2/26 Q10): anyone who sees
+ * Reports or Invoices can get them (Operations lead and Viewer look; Packing
+ * is off). Invoices, the only pages with prices, only for those who see
+ * Invoices. Saving copies is for those who change Invoices (the Accountant).
+ */
+export function shippingDocsAccess(perms: Perms): { view: boolean; invoices: boolean; change: boolean } {
+  return { view: perms.downloads >= 1 || perms.invoices >= 1, invoices: perms.invoices >= 1, change: perms.invoices >= 2 };
+}
+
 /** Role defaults for the roles that have them (admins always have everything). */
 export type RoleDefaults = Record<Exclude<Role, "admin">, Perms>;
 

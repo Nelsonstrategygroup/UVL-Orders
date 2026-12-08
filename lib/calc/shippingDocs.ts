@@ -91,6 +91,8 @@ export type SdBox = {
   lb: number | null;
   /** When it was packed. */
   at: string;
+  /** The pack date on its label (YYYY-MM-DD), when known; else the day it was packed. */
+  packDate?: string | null;
 };
 
 export type SdPallet = {
@@ -436,7 +438,7 @@ export function weekDocs(input: SdInput) {
         boxId: b.boxId,
         lb: b.lb,
         lot: b.lot.trim(),
-        packDate: packDate(b.at),
+        packDate: b.packDate || packDate(b.at),
         pallet: b.palletId ? (palletById.get(b.palletId)?.tag ?? "") : "",
       }))
       .sort((a, b) => byName(a.product, b.product) || byName(a.boxId, b.boxId));

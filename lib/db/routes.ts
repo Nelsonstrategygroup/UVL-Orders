@@ -157,7 +157,6 @@ export async function setWeekRoute(
   );
 }
 
-/** Freight categories (P&L Setup) a leg can use. Admins only can read them; others get none. */
 // ---------------------------------------------------------------------------
 // Who gets which shipping documents (party_documents, 12/8/26)
 // ---------------------------------------------------------------------------
