@@ -33,11 +33,9 @@ export default function ChainSummarySheet({ chain, sheets, week, inv }: { chain:
             <div>{[inv ? `Inv ${inv}` : "", weekName(week), `${s.rows.length} invoice${s.rows.length === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}</div>
           </div>
         </div>
-        <div className="inv-addr">
-          <div>
-            <div className="inv-to">{chain}</div>
-            <div>One invoice for each store is attached. This page lists each store and its invoice total.</div>
-          </div>
+        <div className="my-4">
+          <div className="inv-to">{chain}</div>
+          <div>One invoice for each store is attached. This page lists each store and its invoice total.</div>
         </div>
         <table className="inv-table">
           <thead>
