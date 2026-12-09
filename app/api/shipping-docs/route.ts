@@ -145,13 +145,13 @@ export async function GET(request: Request) {
       try {
         // Fingerprint the first-save drawing, so the word "Revised" in the title isn't itself a change.
         const hash = await pagesHash(out.pages);
-        const v = await versionFor(db, week, p, hash);
+        const v = await versionFor(db, week, p.recipient, hash);
         if (v.revised) {
           name = packageFileName(w.ctx.inv, p.recipient.name, p.shipDate, true);
           out = await shippingPdf(name.replace(/\.pdf$/, ""), p.docs, w, sheets, { labelCopies: copies });
         }
         if (v.isNew) {
-          await keepCopy(db, { week, pkg: p, version: v.version, hash, fileName: name, bytes: out.bytes, pages: out.pages.length, summary: packageSummary(p.docs), userId: user.id, userName: user.displayName });
+          await keepCopy(db, { week, to: p.recipient, version: v.version, hash, fileName: name, bytes: out.bytes, pages: out.pages.length, summary: packageSummary(p.docs), userId: user.id, userName: user.displayName });
         }
       } catch (e) {
         return text(`${p.recipient.name}: ${e instanceof Error ? e.message : "Couldn't keep a copy."} Try again.`, 500);

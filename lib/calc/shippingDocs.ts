@@ -246,9 +246,9 @@ export function nextWeekday(date: string, weekday: string | null): string | null
 const packDate = (at: string) => (at ? todayISO(new Date(at)) : "");
 
 /** Characters a file name can't hold on Windows or Mac. */
-const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
+export const fileSafe = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ").trim();
 
-const invWords = (inv: string | null) => (inv ? `Inv ${inv}` : "Inv");
+export const invWords = (inv: string | null) => (inv ? `Inv ${inv}` : "Inv");
 
 /** "Inv 3006 - Plymouth Poultry - Shipping documents - 2026-12-08.pdf", with " - Revised" when revised. */
 export function packageFileName(inv: string | null, recipientName: string, shipDate: string, revised = false): string {

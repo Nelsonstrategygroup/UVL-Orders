@@ -132,6 +132,11 @@ Not ready, left as drafts: ${notReady.map((r) => `${r.sheet.customerName} (${why
             Print all
           </Link>
         )}
+        {rows.length > 0 && (
+          <Link href={`/invoices/pdfs?week=${week}`} className="btn ghost">
+            Invoice PDFs
+          </Link>
+        )}
         <Link href="/invoices/open" className="btn ghost">
           Open invoices
         </Link>

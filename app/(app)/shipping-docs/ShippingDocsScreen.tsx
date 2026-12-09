@@ -15,56 +15,17 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useMe } from "@/components/CurrentUser";
 import { useLive } from "@/components/data/useLive";
+import { EarlierCopies, SavedLine, useSaver, type Saver } from "@/components/docs/SavedCopies";
 import { useWeek, WeekBar } from "@/components/Week";
 import { shippingDocsAccess } from "@/lib/auth/roles";
 import { docLine, docsUrl, shippingPackages, shippingWarnings, type ShipPackage } from "@/lib/calc/shippingDocs";
 import { isISODate, longDate, weekName } from "@/lib/dates";
 import { loadSavedCopies, type SavedCopy } from "@/lib/db/documentPackages";
 import { loadShippingWeek } from "@/lib/db/shippingDocs";
-import { formatDateTime } from "@/lib/format";
-
-/** Download a file from the server; on a problem, say what the server said. */
-async function saveFile(url: string): Promise<string | null> {
-  let res: Response;
-  try {
-    res = await fetch(url, { cache: "no-store" });
-  } catch {
-    return "Couldn't reach the server. This needs signal.";
-  }
-  if (!res.ok) return (await res.text().catch(() => "")) || "Couldn't make the PDF.";
-  const cd = res.headers.get("Content-Disposition") ?? "";
-  const star = /filename*=UTF-8''([^;]+)/.exec(cd);
-  const plain = /filename="([^"]+)"/.exec(cd);
-  const name = star ? decodeURIComponent(star[1]) : (plain?.[1] ?? "Shipping documents.pdf");
-  const href = URL.createObjectURL(await res.blob());
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(href), 60_000);
-  return null;
-}
-
-/** A Save button that waits for the file and shows a problem under it. */
-function useSaver() {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const save = async (key: string, url: string) => {
-    setBusy(key);
-    setProblem(null);
-    const p = await saveFile(url);
-    setBusy(null);
-    setProblem(p);
-  };
-  return { busy, problem, save };
-}
-
 
 export default function ShippingDocsScreen() {
   const { week, setWeek } = useWeek();
@@ -176,7 +137,7 @@ function PackageRow({
   partyName: (id: string | null) => string;
   showInvoices: boolean;
   saved: SavedCopy[];
-  saver: ReturnType<typeof useSaver>;
+  saver: Saver;
 }) {
   const key = `${pkg.recipient.kind}:${pkg.recipient.id}`;
   const [latest, ...older] = saved;
@@ -188,22 +149,7 @@ function PackageRow({
         <div className="mr-auto">
           <b className="text-[1.05rem]">{pkg.recipient.name}</b>
           <div className="small muted">Ships {longDate(pkg.shipDate)}</div>
-          {latest && (
-            <div className="small">
-              <b>
-                PDF saved{latest.version > 1 ? " (Revised)" : ""}
-              </b>{" "}
-              {latest.saved_by_name || "someone"}, {formatDateTime(latest.saved_at)}
-              {showInvoices && (
-                <>
-                  {" "}
-                  <a className="copy" href={`/api/shipping-docs?saved=${latest.id}`} download>
-                    Saved copy
-                  </a>
-                </>
-              )}
-            </div>
-          )}
+          <SavedLine latest={latest} canOpen={showInvoices} />
         </div>
         {/* Together, so on a phone they wrap as a pair under the name. */}
         <span className="flex gap-2">
@@ -227,27 +173,7 @@ function PackageRow({
           </li>
         ))}
       </ol>
-      {older.length > 0 && (
-        <details className="mt-2 small">
-          <summary className="cursor-pointer">Earlier saved copies ({older.length})</summary>
-          <ul className="m-0 mt-1 grid gap-1 pl-5">
-            {older.map((c) => (
-              <li key={c.id}>
-                {c.version > 1 ? `Version ${c.version} (Revised)` : "Version 1"}: {c.saved_by_name || "someone"}, {formatDateTime(c.saved_at)}
-                {c.summary ? ` · ${c.summary}` : ""}
-                {showInvoices && (
-                  <>
-                    {" "}
-                    <a className="copy" href={`/api/shipping-docs?saved=${c.id}`} download>
-                      PDF
-                    </a>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <EarlierCopies older={older} canOpen={showInvoices} />
     </section>
   );
 }

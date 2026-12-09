@@ -5,12 +5,18 @@
 // Migration: supabase/migrations/20261210000100_document_packages.sql.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { nextVersion, type ShipPackage } from "@/lib/calc/shippingDocs";
+import { nextVersion } from "@/lib/calc/shippingDocs";
 
 export const DOCS_BUCKET = "shipping-docs";
 
+/** shipping: a party's or location's shipping documents. invoices: the invoice PDF for a customer billed (migration 20261210000200). */
+export type CopyKind = "shipping" | "invoices";
+/** Who a copy is for: a company on a route, or a customer (a location, or a chain billed for its stores). */
+export type CopyFor = { kind: "party" | "location"; id: string };
+
 export type SavedCopy = {
   id: string;
+  kind: CopyKind;
   week_id: string;
   party_id: string | null;
   customer_id: string | null;
@@ -25,14 +31,14 @@ export type SavedCopy = {
   saved_at: string;
 };
 
-const COLS = "id, week_id, party_id, customer_id, version, content_hash, file_name, storage_path, pages, bytes, summary, saved_by_name, saved_at";
+const COLS = "id, kind, week_id, party_id, customer_id, version, content_hash, file_name, storage_path, pages, bytes, summary, saved_by_name, saved_at";
 
 /** "party:<id>" or "location:<id>", the same key the page and the route use. */
 export const copyKey = (c: Pick<SavedCopy, "party_id" | "customer_id">) => (c.party_id ? `party:${c.party_id}` : `location:${c.customer_id}`);
 
 /** The week's saved copies, newest version first, grouped by recipient. */
-export async function loadSavedCopies(db: SupabaseClient, week: string): Promise<Map<string, SavedCopy[]>> {
-  const { data, error } = await db.from("document_packages").select(COLS).eq("week_id", week).order("version", { ascending: false });
+export async function loadSavedCopies(db: SupabaseClient, week: string, kind: CopyKind = "shipping"): Promise<Map<string, SavedCopy[]>> {
+  const { data, error } = await db.from("document_packages").select(COLS).eq("week_id", week).eq("kind", kind).order("version", { ascending: false });
   if (error) throw new Error(error.message);
   const out = new Map<string, SavedCopy[]>();
   for (const c of (data ?? []) as SavedCopy[]) {
@@ -60,13 +66,14 @@ export async function pagesHash(pages: { doc: string; text: string[] }[]): Promi
 }
 
 /** Which version a save makes for this package, given what's kept. */
-export async function versionFor(db: SupabaseClient, week: string, pkg: ShipPackage, hash: string) {
-  const col = pkg.recipient.kind === "party" ? "party_id" : "customer_id";
+export async function versionFor(db: SupabaseClient, week: string, to: CopyFor, hash: string, kind: CopyKind = "shipping") {
+  const col = to.kind === "party" ? "party_id" : "customer_id";
   const { data, error } = await db
     .from("document_packages")
     .select("version, content_hash")
     .eq("week_id", week)
-    .eq(col, pkg.recipient.id)
+    .eq("kind", kind)
+    .eq(col, to.id)
     .order("version", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -77,15 +84,17 @@ export async function versionFor(db: SupabaseClient, week: string, pkg: ShipPack
 /** Keep a new version: the file first, then its row. */
 export async function keepCopy(
   db: SupabaseClient,
-  a: { week: string; pkg: ShipPackage; version: number; hash: string; fileName: string; bytes: Uint8Array; pages: number; summary: string; userId: string; userName: string },
+  a: { week: string; to: CopyFor; kind?: CopyKind; version: number; hash: string; fileName: string; bytes: Uint8Array; pages: number; summary: string; userId: string; userName: string },
 ): Promise<void> {
-  const path = `${a.week}/${a.pkg.recipient.kind}-${a.pkg.recipient.id}/v${a.version}-${a.hash.slice(0, 12)}.pdf`;
+  const kind = a.kind ?? "shipping";
+  const path = `${a.week}/${kind === "invoices" ? "invoices-" : ""}${a.to.kind}-${a.to.id}/v${a.version}-${a.hash.slice(0, 12)}.pdf`;
   const up = await db.storage.from(DOCS_BUCKET).upload(path, a.bytes, { contentType: "application/pdf", upsert: false });
   if (up.error) throw new Error(`Couldn't keep a copy: ${up.error.message}`);
   const { error } = await db.from("document_packages").insert({
+    kind,
     week_id: a.week,
-    party_id: a.pkg.recipient.kind === "party" ? a.pkg.recipient.id : null,
-    customer_id: a.pkg.recipient.kind === "location" ? a.pkg.recipient.id : null,
+    party_id: a.to.kind === "party" ? a.to.id : null,
+    customer_id: a.to.kind === "location" ? a.to.id : null,
     version: a.version,
     content_hash: a.hash,
     file_name: a.fileName,

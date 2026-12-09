@@ -1,16 +1,18 @@
 "use client";
 
 // Every invoice of a week, one after another, to print together (Print all
-// on Invoices). ?week= keeps the week it was opened for.
+// on Invoices). ?week= keeps the week it was opened for. A chain that pays
+// for its stores (PCC) gets a summary page after its stores (Lucas, 12/8/26).
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
 import { useStaffData } from "@/components/data/StaffData";
 import { useToast } from "@/components/Toast";
 import { useWeek, WeekBar } from "@/components/Week";
-import { compareCustomerIds } from "@/lib/calc/customers";
+import { invoiceFiles } from "@/lib/calc/invoiceFiles";
 import { isISODate } from "@/lib/dates";
+import ChainSummarySheet from "../ChainSummarySheet";
 import InvoiceSheet from "../InvoiceSheet";
 import { sheetFor } from "../sheet";
 import { useInvoiceWeek } from "../useInvoiceWeek";
@@ -36,10 +38,10 @@ export default function PrintAllScreen() {
         <div className="empty">Loading...</div>
       </>
     );
-  const sheets = data.invoices
-    .filter((i) => i.status !== "void")
-    .sort((a, b) => compareCustomerIds(customers.byId)(a.customer_id, b.customer_id))
-    .map((inv) => sheetFor(data, inv, customers, catalog));
+  // In the usual order (chains first), each chain billed for its stores as one group.
+  const files = invoiceFiles(data.invoices, customers.byId).map((f) => ({ ...f, sheets: f.invoices.map((inv) => sheetFor(data, inv, customers, catalog)) }));
+  const sheets = files.flatMap((f) => f.sheets);
+  const inv = data.weekNumber == null ? null : String(data.weekNumber);
   // Prices not confirmed (Setup > Prices; Lucas, 11/14/26): warn before printing.
   const unconfirmed = sheets.filter((s) => !data.pricesConfirmed.has(s.invoice.customer_id)).map((s) => s.customerName);
   const okUnconfirmed = (doing: string) =>
@@ -79,8 +81,13 @@ export default function PrintAllScreen() {
         )}
         {!sheets.length && <div className="empty">No invoices this week.</div>}
       </div>
-      {sheets.map((s) => (
-        <InvoiceSheet key={s.invoice.id} {...s} />
+      {files.map((f) => (
+        <Fragment key={f.customerId}>
+          {f.sheets.map((s) => (
+            <InvoiceSheet key={s.invoice.id} {...s} />
+          ))}
+          {f.chain && <ChainSummarySheet chain={f.name} sheets={f.sheets} week={week} inv={inv} />}
+        </Fragment>
       ))}
     </>
   );
