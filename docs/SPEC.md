@@ -894,3 +894,40 @@ begin; select restore_deleted_record('<id>'); select * from packing_weights wher
 select restore_deleted_record('<id>');
 ```
 Run as the database owner (`npx supabase db query --linked`), nobody signed in: `restored_by_name` reads "Back end". If it refuses for a schema change, insert the rows by hand from `snapshot` in `restore_order` (`insert into packing_weights select * from jsonb_populate_record(null::packing_weights, '<row>')`, filling any new required column), with `select set_config('uvl.restoring', 'on', true)` first so the triggers leave the row as it was, then set `restored_at`, `restored_by_name` on the record.
+
+## 20. Customer invoice requirements (Lucas, 12/9/26; migration 20261211000100; revert in `supabase/rollback`)
+
+Some customers need things on their invoices. These are **settings on the customer**, used by **one invoice layout** for everyone. No code is written for one customer: anything a customer needs is a setting any customer could turn on.
+
+**One layout** (modeled on PCC's invoice; Lucas 12/9/26: fine to change every customer's invoice if it's better overall). INVOICE across the top. TO: the bill-to name (setting; blank: the customer's name) and bill-to address. FROM: business name, address and phone from Setup > Invoicing. STORE: name and number, if on. Top right: the origin line (boxed, highlighted if on), then INVOICE NO. (unchanged: week number and location code, 3006-PCC09), DATE (the existing invoice date rule, printed 12/8/26), SUPPLIER, VENDOR NO. (if set), LOT NO. (one lot for every box; several lots: each line lists its own). Lines, one per product: Item # (only when item codes are on), Item, Price, Shipped, Total, Cases (or Boxes when cases are off); each box's weight under the item. Total Cases and Total LBS in boxes (if on; off: "5 boxes · 104.10 lb"). TOTAL DUE. NOTES (the invoice's memo), Received by (if on), "Please send payment to" (only when a remit-to is set in Setup), the footer note from Setup (the 24-hour adjustment note), and the terms in words from the customer's terms ("Payment is due 7 days after receipt of invoice."; Lucas 12/9/26). The due date and "Net 7" no longer print. Screen-only notes (Ordered, Price needed, Not shipped, No customer item code) still never print. The PDF (lib/pdf/invoice.ts) draws the same layout.
+
+**Settings** (`customer_invoice_requirements`, one row per customer; Setup > Invoicing > Invoice requirements). Set on a chain (covers its stores) or a customer on its own. A store's blank setting uses its chain's; a chain's blank uses the default. Admins change them; every change is in the audit log (who, when, old and new), and the latest show on the panel.
+
+| Setting | Default |
+|---|---|
+| Use customer item codes | off |
+| Our vendor number with them | none (moved here from the company in Setup > Routes; value kept) |
+| Print store name and number | off; name and number are set on each store |
+| Country of origin line, and its wording | off |
+| Highlight the origin line | off |
+| Show cases per line, Total Cases, Total LBS | off |
+| Rounding | each line to the cent; total = sum of the printed lines (the only choice so far) |
+| Supplier shown | UVL (Lucas 12/9/26: always UVL for now, not from the lot) |
+| Received by line | off |
+| Name after TO: | the customer's name |
+
+**Item codes** (`customer_item_codes`): customer, our product, their item number (text: leading zeros kept), their item name (stored exactly as given; only stray spaces trimmed), in use, who and when. One code in use per customer and product (a store's own code beats its chain's). Listed, added, changed and turned off on the customer's panel; never deleted. When item codes are on, a product line prints their number and name, never ours. A product with no code prints our name for now (Lucas 12/9/26) and is warned about. Charges, freight and added lines print as typed.
+
+**Kept when finalized**: finalizing keeps the settings and codes on the invoice (`invoices.requirements`, via `invoice_requirements_for()`), so a finalized invoice never changes when a setting does. Reopening clears them. Invoices finalized before this print with the defaults.
+
+**Warning**: "Invoice line with no customer item code: [customer · store], [product]." at the top of Print all, Invoice PDFs and Shipping documents, for a customer with codes on. Preview still works. It stays until the code is added or someone who changes invoices chooses Print anyway with a reason (`print_warning_overrides`: week, which line, reason, who, when; never changed or deleted).
+
+### PCC
+
+Settings: item codes on (PCC's list, loaded once Lucas OKs the match table), vendor number 212689, store name and number on (each store's as PCC prints it: GREENLAKE 009; the others in capitals until PCC says otherwise, `docs/pcc-invoice-questions.md`), origin line on, "C.O. USA", highlighted, cases and totals on, rounding each line, supplier UVL, Received by on, TO: PCC MARKETS.
+
+The origin line supports USDA Country of Origin Labeling (COOL): lamb is a covered commodity, and suppliers must pass its origin to retailers on the product, the box, or a document such as the invoice. Keep the records 1 year.
+
+Open (asking PCC): store names for every store; Hind Shanks and Ground Lamb 1 lb have no PCC code (Hind Shanks prints "Hind Shanks" for now); whether 3006-PCC09 suits PCC (Raven's invoices printed "3006 -09").
+
+**Test case** (week 3006, Green Lake, store 009; `lib/calc/invoiceRequirements.test.ts`): 3006 UVL B/I LAMB LEG 35.00 lb @ $9.00 = $315.00; 3001 UVL LAMB FRONT SHANKS 3.85 lb @ $7.80 = $30.03; 3042 UVL LAMB Kidney/Heart/Liver 10.30 lb @ $4.00 = $41.20; 3030 UVL LAMB LETRIM 38.10 lb @ $8.85 = $337.19; 3020 UVL LAMB WHOLE LOIN 16.85 lb @ $12.50 = $210.63. Total Cases 5, Total LBS 104.10, TOTAL DUE $934.05 (Raven's unrounded invoice said $934.04; the 1¢ is expected).

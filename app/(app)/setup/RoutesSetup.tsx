@@ -782,7 +782,6 @@ function PartyRow({
             {text("name", "Name", "max-w-[18rem]")}
             {text("short_name", "Short name", "w-40!")}
             {text("code", "Code", "w-24!")}
-            {text("vendor_number", "Our vendor number with them", "w-48!")}
             <label className="flex min-h-[44px] items-center gap-2">
               <input type="checkbox" checked={p.active} disabled={!canEdit} onChange={(e) => save({ active: e.target.checked })} />
               In use

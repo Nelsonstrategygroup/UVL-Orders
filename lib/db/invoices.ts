@@ -33,6 +33,8 @@ export type InvoiceRow = {
   due_date: string | null;
   total: number | string | null;
   issued: Issued | null;
+  /** The customer's invoice requirements and item codes when finalized (12/9/26). Null on drafts and older invoices. */
+  requirements?: unknown;
   finalized_at: string | null;
   sent_at: string | null;
   voided_at: string | null;
@@ -83,7 +85,7 @@ export type IssuedBox = {
 
 const COLS =
   "id, week_id, customer_id, number, reissue, sale_no, status, invoice_date, memo, fingerprint, created_at, " +
-  "replaces_id, number_by_hand, reopened_at, reopened_by_name, terms_days, due_date, total, issued, finalized_at, sent_at, voided_at, void_reason, " +
+  "replaces_id, number_by_hand, reopened_at, reopened_by_name, terms_days, due_date, total, issued, requirements, finalized_at, sent_at, voided_at, void_reason, " +
   "payments (id, invoice_id, paid_on, amount, method, reference, note, created_at), " +
   "invoice_boxes (box_id, product_id, weight, lot, pack_date, serial, label_no, case_no, source), " +
   "invoice_lines (id, invoice_id, kind, product_id, description, ordered_qty, ordered_unit, boxes, quantity, price_unit, unit_price, discount_kind, discount, not_on_order, note, sort, detail)";

@@ -3868,6 +3868,108 @@ tr.zebra td,
   margin: 14pt 0 0;
   text-align: center;
 }
+.inv-foot p {
+  margin: 2pt 0;
+}
+/* The shared layout (12/9/26): PCC's invoice is the model. */
+.inv-center {
+  text-align: center;
+  margin-bottom: 10pt;
+}
+.inv-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 18pt;
+  margin-bottom: 12pt;
+}
+.inv-parties {
+  border-collapse: collapse;
+}
+.inv-parties th {
+  text-align: left;
+  vertical-align: top;
+  padding: 0 14pt 8pt 0;
+  white-space: nowrap;
+}
+.inv-parties td {
+  vertical-align: top;
+  padding: 0 0 8pt;
+}
+.inv-storeno {
+  margin-left: 3em;
+}
+.inv-right {
+  display: grid;
+  justify-items: end;
+  align-content: start;
+  gap: 8pt;
+}
+.inv-origin {
+  border: 1.5pt solid #000;
+  padding: 1pt 10pt;
+  font-weight: 700;
+}
+.inv-hl {
+  background: #fff176;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.inv-weights {
+  font-style: italic;
+}
+.inv-count {
+  font-weight: 700;
+  margin-top: 4pt;
+}
+.inv-boxed {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12pt;
+  font-size: 15pt;
+  font-style: italic;
+  margin-top: 8pt;
+}
+.inv-box2 {
+  display: inline-block;
+  min-width: 1.4in;
+  margin-left: 10pt;
+  border: 1.5pt solid #000;
+  padding: 1pt 8pt;
+  text-align: center;
+  font-style: normal;
+}
+.inv-due {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1in;
+  font-size: 15pt;
+  font-weight: 700;
+  margin-top: 12pt;
+  padding-bottom: 3pt;
+  border-bottom: 3pt double #000;
+}
+.inv-notes {
+  margin-top: 14pt;
+  min-height: 2.5em;
+}
+.inv-received {
+  display: flex;
+  align-items: flex-end;
+  gap: 8pt;
+  font-size: 12.5pt;
+  margin-top: 10pt;
+}
+.inv-sign {
+  display: inline-block;
+  width: 3.2in;
+  border-bottom: 1.5pt solid #000;
+  height: 1.2em;
+}
+.inv-footnote {
+  font-weight: 700;
+  font-style: italic;
+}
 @media print {
   .inv-page {
     box-shadow: none;
@@ -3891,8 +3993,13 @@ tr.zebra td,
     padding: 12px;
   }
   .inv-head,
-  .inv-addr {
+  .inv-addr,
+  .inv-top {
     display: block;
+  }
+  .inv-right {
+    justify-items: start;
+    margin-top: 8px;
   }
   .inv-title {
     text-align: left;

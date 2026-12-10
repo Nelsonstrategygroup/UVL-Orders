@@ -7,12 +7,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Fragment, useEffect } from "react";
+import { useCan } from "@/components/CurrentUser";
 import { useStaffData } from "@/components/data/StaffData";
 import { useToast } from "@/components/Toast";
 import { useWeek, WeekBar } from "@/components/Week";
+import { displayName } from "@/lib/calc/customers";
 import { invoiceFiles } from "@/lib/calc/invoiceFiles";
+import { invoicesCodeWarnings } from "@/lib/calc/invoiceRequirements";
 import { isISODate } from "@/lib/dates";
 import ChainSummarySheet from "../ChainSummarySheet";
+import CodeWarnings from "../CodeWarnings";
 import InvoiceSheet from "../InvoiceSheet";
 import { sheetFor } from "../sheet";
 import { useInvoiceWeek } from "../useInvoiceWeek";
@@ -27,6 +31,7 @@ export default function PrintAllScreen() {
     // Only when opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked]);
+  const canChange = useCan("invoices").change;
   const { catalog, customers } = useStaffData();
   const { data, error } = useInvoiceWeek(week);
 
@@ -42,6 +47,15 @@ export default function PrintAllScreen() {
   const files = invoiceFiles(data.invoices, customers.byId).map((f) => ({ ...f, sheets: f.invoices.map((inv) => sheetFor(data, inv, customers, catalog)) }));
   const sheets = files.flatMap((f) => f.sheets);
   const inv = data.weekNumber == null ? null : String(data.weekNumber);
+  // A line with no customer item code, for a customer that uses them (12/9/26).
+  const codeWarnings = invoicesCodeWarnings(
+    sheets.map((s) => ({ customer_id: s.invoice.customer_id, status: s.invoice.status, lines: s.lines, requirements: s.requirements })),
+    (id) => {
+      const c = customers.byId.get(id);
+      return c ? displayName(c, customers.byId) : "A customer";
+    },
+    (id) => catalog?.productById.get(id)?.name ?? id,
+  );
   // Prices not confirmed (Setup > Prices; Lucas, 11/14/26): warn before printing.
   const unconfirmed = sheets.filter((s) => !data.pricesConfirmed.has(s.invoice.customer_id)).map((s) => s.customerName);
   const okUnconfirmed = (doing: string) =>
@@ -79,6 +93,7 @@ export default function PrintAllScreen() {
             (Setup &gt; Prices).
           </p>
         )}
+        <CodeWarnings week={week} warnings={codeWarnings} overrides={data.overrides} canChange={canChange} />
         {!sheets.length && <div className="empty">No invoices this week.</div>}
       </div>
       {files.map((f) => (

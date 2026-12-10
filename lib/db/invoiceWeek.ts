@@ -8,12 +8,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadCharges, loadCustomerBilling, loadFreight, loadInvoiceSettings, loadPriceChecks, loadPrices } from "./invoicing";
 import { loadFingerprints, loadWeekBoxes, loadWeekInvoices, loadWeekPacking, syncDrafts } from "./invoices";
+import { loadItemCodes, loadRequirementRows, loadWarningOverrides } from "./invoiceRequirements";
 
 /** opts.sync false: read only (no bringing drafts up to date first). */
 export async function loadInvoiceWeek(db: SupabaseClient, week: string, opts: { sync?: boolean } = {}) {
   // Live drafts: every packed location gets one, each following packing.
   if (opts.sync !== false) await syncDrafts(db, week);
-  const [invoices, fingerprints, prices, charges, priceChecks, billing, settings, weekRow, boxes, packing, freight] = await Promise.all([
+  const [invoices, fingerprints, prices, charges, priceChecks, billing, settings, weekRow, boxes, packing, freight, requirementRows, itemCodes, overrides] = await Promise.all([
     loadWeekInvoices(db, week),
     loadFingerprints(db, week),
     loadPrices(db),
@@ -25,6 +26,9 @@ export async function loadInvoiceWeek(db: SupabaseClient, week: string, opts: { 
     loadWeekBoxes(db, week),
     loadWeekPacking(db, week),
     loadFreight(db),
+    loadRequirementRows(db),
+    loadItemCodes(db),
+    loadWarningOverrides(db, week),
   ]);
   if (weekRow.error) throw new Error(weekRow.error.message);
   return {
@@ -45,6 +49,11 @@ export async function loadInvoiceWeek(db: SupabaseClient, week: string, opts: { 
     weekNumber: (weekRow.data as { invoice_number: number | null } | null)?.invoice_number ?? null,
     boxes,
     packing,
+    /** Invoice requirements on each customer, and the customer item codes (12/9/26), for drafts. */
+    requirementRows,
+    itemCodes,
+    /** Print-page warnings someone printed past this week, with their reasons. */
+    overrides,
   };
 }
 

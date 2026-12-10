@@ -31,5 +31,8 @@ export function useInvoiceWeek(week: string) {
     "packing_lines",
     "order_lines",
     "payments",
+    "customer_invoice_requirements",
+    "customer_item_codes",
+    "print_warning_overrides",
   ]);
 }

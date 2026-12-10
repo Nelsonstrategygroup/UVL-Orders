@@ -26,6 +26,7 @@ import {
   type InvoiceSettings,
 } from "@/lib/db/invoicing";
 import FreightSetup from "./FreightSetup";
+import InvoiceRequirementsSetup from "./InvoiceRequirementsSetup";
 
 export default function Invoicing() {
   const canEdit = useCan("invoices").change;
@@ -34,6 +35,7 @@ export default function Invoicing() {
       <Business canEdit={canEdit} />
       <WeekNumbers canEdit={canEdit} />
       <Locations canEdit={canEdit} />
+      <InvoiceRequirementsSetup />
       <FreightSetup canEdit={canEdit} />
     </>
   );
@@ -104,7 +106,7 @@ function Business({ canEdit }: { canEdit: boolean }) {
           <span className="small muted">Net {s.default_terms_days}: due {s.default_terms_days} days after the invoice date. A customer can have their own below.</span>
         </label>
       </div>
-      <div className="mt-3">{text("invoice_note", "Note at the bottom of every invoice", 2, "For example: Thank you!")}</div>
+      <div className="mt-3">{text("invoice_note", "Note at the bottom of every invoice", 2, "For example: Please report any adjustments within 24hrs.")}</div>
     </section>
   );
 }
