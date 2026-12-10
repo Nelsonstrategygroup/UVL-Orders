@@ -18,13 +18,18 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useMe } from "@/components/CurrentUser";
+import { useStaffData } from "@/components/data/StaffData";
 import { useLive } from "@/components/data/useLive";
 import { EarlierCopies, SavedLine, useSaver, type Saver } from "@/components/docs/SavedCopies";
 import { useWeek, WeekBar } from "@/components/Week";
+import CodeWarnings from "@/app/(app)/invoices/CodeWarnings";
 import { shippingDocsAccess } from "@/lib/auth/roles";
+import { displayName } from "@/lib/calc/customers";
+import { invoicesCodeWarnings } from "@/lib/calc/invoiceRequirements";
 import { docLine, docsUrl, shippingPackages, shippingWarnings, type ShipPackage } from "@/lib/calc/shippingDocs";
 import { isISODate, longDate, weekName } from "@/lib/dates";
 import { loadSavedCopies, type SavedCopy } from "@/lib/db/documentPackages";
+import { loadWeekCodeCheck } from "@/lib/db/invoiceRequirements";
 import { loadShippingWeek } from "@/lib/db/shippingDocs";
 
 export default function ShippingDocsScreen() {
@@ -43,6 +48,10 @@ export default function ShippingDocsScreen() {
   const loadCopies = useCallback((d: SupabaseClient) => loadSavedCopies(d, week), [week]);
   const copies = useLive(`shipping-docs-saved:${week}`, loadCopies, ["document_packages"]);
   const saver = useSaver();
+  // Invoice lines with no customer item code (12/9/26), for whoever gets the invoices.
+  const { customers, catalog } = useStaffData();
+  const loadCodes = useCallback((d: SupabaseClient) => (access.invoices ? loadWeekCodeCheck(d, week) : Promise.resolve(null)), [week, access.invoices]);
+  const codeCheck = useLive(`shipping-docs-codes:${week}`, loadCodes, ["invoices", "invoice_lines", "customer_invoice_requirements", "customer_item_codes", "print_warning_overrides"]);
 
   const head = <WeekBar inv={data?.ctx.inv} />;
   if (error) return <>{head}<p className="note bad">Couldn&apos;t load the shipping documents: {error}</p></>;
@@ -50,6 +59,17 @@ export default function ShippingDocsScreen() {
 
   const packages = shippingPackages(data.input);
   const warnings = shippingWarnings(data.input);
+  const codeWarnings =
+    codeCheck.data && customers
+      ? invoicesCodeWarnings(
+          codeCheck.data.invoices,
+          (id) => {
+            const c = customers.byId.get(id);
+            return c ? displayName(c, customers.byId) : "A customer";
+          },
+          (id) => catalog?.productById.get(id)?.name ?? id,
+        )
+      : [];
   const partyName = (id: string | null) => (id ? (data.input.parties.get(id)?.name ?? "Unknown company") : data.ctx.company);
   const companies = packages.filter((p) => p.recipient.kind === "party");
   const locations = packages.filter((p) => p.recipient.kind === "location");
@@ -87,6 +107,7 @@ export default function ShippingDocsScreen() {
       )}
       {copies.error && <p className="small muted">Couldn&apos;t load the saved copies: {copies.error}</p>}
 
+      {codeCheck.data && <CodeWarnings week={week} warnings={codeWarnings} overrides={codeCheck.data.overrides} canChange={access.change} onSaved={codeCheck.refresh} />}
       {warnings.length > 0 && (
         <div className="note warn mt-2" role="alert">
           <b>Check before you send:</b>

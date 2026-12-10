@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import { DEFAULT_REQUIREMENTS } from "../calc/invoiceRequirements";
 import { describe, expect, test } from "vitest";
 import type { InvoiceSheetProps } from "@/app/(app)/invoices/InvoiceSheet";
 import { priceLines, type InvoiceLineRow } from "../calc/invoice";
@@ -121,6 +122,8 @@ function newportSheet(status: InvoiceRow["status"] = "draft"): InvoiceSheetProps
     boxes: null,
     boxWeights: new Map([["l1", [12.4]]]),
     productName: (id) => id,
+    requirements: DEFAULT_REQUIREMENTS,
+    lots: { header: "", byLine: new Map() },
   };
 }
 
@@ -198,8 +201,11 @@ describe("a location's PDF", () => {
     expect(pages[1]).toContain("DRAFT INVOICE");
     expect(pages[1]).toContain("DRAFT");
     expect(pages[1]).toContain("$10.25 / lb");
-    expect(pages[1]).toContain("Total $127.10");
-    expect(pages[1]).toContain("Net 7");
+    expect(pages[1]).toContain("TOTAL DUE $127.10");
+    // The terms in words, as on the invoices customers know (12/9/26).
+    expect(pages[1]).toContain("Payment is due 7 days after receipt of invoice.");
+    expect(pages[1]).toContain("TOTAL DUE");
+    expect(pages[1]).toContain("SUPPLIER:");
   });
 
   test("a finalized invoice has no DRAFT on it", async () => {

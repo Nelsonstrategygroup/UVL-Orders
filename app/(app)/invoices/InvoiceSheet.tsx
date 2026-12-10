@@ -1,4 +1,9 @@
-// The printed invoice (SPEC 15): one location, Letter, portrait. DRAFT across
+// The printed invoice (SPEC 15): one location, Letter, portrait. One layout
+// for every customer, modeled on PCC's invoice (12/9/26): TO, FROM, STORE;
+// the origin line and the facts at the top right; Item # when the customer
+// uses its own item codes; Total Cases and Total LBS in boxes; TOTAL DUE;
+// NOTES, Received by, the footer note and the terms in words. Each extra
+// prints only when the customer's setting is on (lib/calc/invoiceRequirements.ts). DRAFT across
 // it until it's finalized, VOID once voided; payments and the balance once
 // paid; "Price needed" and "Count needed" where a line can't be worked out
 // yet, on screen only: warnings and "not ready" messages never print
@@ -15,6 +20,7 @@ import { boxIdOf, boxIdShown } from "@/lib/calc/manifest";
 import { niceDate, weekName } from "@/lib/dates";
 import type { InvoiceSettings } from "@/lib/db/invoicing";
 import type { InvoiceBox, InvoiceRow } from "@/lib/db/invoices";
+import { lineItem, storeLine, termsLine, type InvoiceRequirements } from "@/lib/calc/invoiceRequirements";
 
 export type InvoiceSheetProps = {
   invoice: InvoiceRow;
@@ -29,7 +35,14 @@ export type InvoiceSheetProps = {
   /** Each shipped line's box weights, in the order packed, by line id (11/2/26). */
   boxWeights: Map<string, number[]>;
   productName: (id: string) => string;
+  /** The customer's invoice requirements and item codes (12/9/26): today's on a draft, as finalized after. */
+  requirements: InvoiceRequirements;
+  /** The one lot for the header, or each line's lots when there are several. */
+  lots: { header: string; byLine: Map<string, string[]> };
 };
+
+/** "12/10/26", as on the invoices customers know (12/9/26). */
+const shortDate = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}/${d.slice(2, 4)}`;
 
 /** "Oct 27, 2026" */
 const fullDate = (d: string) => `${niceDate(d)}, ${d.slice(0, 4)}`;
@@ -45,12 +58,29 @@ const boxLb = (w: number) => `${w.toLocaleString("en-US", { minimumFractionDigit
 const discountText = (l: PricedLine) =>
   l.discount_kind === "percent" ? `Discount ${Number(l.discount)}%` : `Discount ${priceText(l.discount ?? 0)}`;
 
-export default function InvoiceSheet({ invoice: inv, lines, customerName, billTo, terms, due, settings, boxes, boxWeights, productName }: InvoiceSheetProps) {
+export default function InvoiceSheet({
+  invoice: inv,
+  lines,
+  customerName,
+  billTo,
+  terms,
+  settings,
+  boxes,
+  boxWeights,
+  productName,
+  requirements: req,
+  lots,
+}: InvoiceSheetProps) {
   const t = invoiceTotals(lines);
   const draft = inv.status === "draft";
   const mark = draft ? "DRAFT" : inv.status === "void" ? "VOID" : null;
   const paid = paidCents(inv.payments ?? []);
-  const remit = settings?.remit_to?.trim() || [settings?.business_name, settings?.business_address].filter(Boolean).join("\n");
+  const store = storeLine(req);
+  const codes = req.use_item_codes;
+  // Remit-to prints only when it's set and isn't just FROM again (12/9/26: PCC's invoice has none).
+  const remit = settings?.remit_to?.trim() ?? "";
+  const from = [settings?.business_name, ...(settings?.business_address ?? "").split("\n")].map((x) => (x ?? "").trim()).filter(Boolean);
+  const cols = 5 + (codes ? 1 : 0);
   return (
     <div className="invsheet">
       <section className={`inv-page${draft ? " inv-draft" : ""}`}>
@@ -59,133 +89,162 @@ export default function InvoiceSheet({ invoice: inv, lines, customerName, billTo
             {mark}
           </div>
         )}
-        <div className="inv-head">
-          <div>
-            <div className="inv-co">{settings?.business_name}</div>
-            <div className="whitespace-pre-line">{settings?.business_address}</div>
-            {settings?.business_phone && <div>{settings.business_phone}</div>}
-            {settings?.business_email && <div>{settings.business_email}</div>}
-          </div>
-          <div className="inv-title">
-            <div className="inv-word">{draft ? "DRAFT INVOICE" : "INVOICE"}</div>
+        <div className="inv-word inv-center">{draft ? "DRAFT INVOICE" : "INVOICE"}</div>
+        <div className="inv-top">
+          <table className="inv-parties">
+            <tbody>
+              <tr>
+                <th>TO:</th>
+                <td>
+                  <b>{req.bill_to_name || customerName}</b>
+                  {billTo && <div className="whitespace-pre-line">{billTo}</div>}
+                </td>
+              </tr>
+              <tr>
+                <th>FROM:</th>
+                <td>
+                  <b>{from[0]}</b>
+                  {from.slice(1).map((l) => (
+                    <div key={l}>{l}</div>
+                  ))}
+                  {settings?.business_phone && <div>Phone: {settings.business_phone}</div>}
+                  {settings?.business_email && <div>{settings.business_email}</div>}
+                </td>
+              </tr>
+              {store && (
+                <tr>
+                  <th>STORE:</th>
+                  <td>
+                    <b>{store.name}</b>
+                    {store.number && <b className="inv-storeno">{store.number}</b>}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+          <div className="inv-right">
+            {req.origin_on && req.origin_text && <div className={`inv-origin${req.origin_highlight ? " inv-hl" : ""}`}>{req.origin_text}</div>}
             <table className="inv-facts">
               <tbody>
                 <tr>
-                  <th>Invoice</th>
+                  <th>INVOICE NO.:</th>
                   <td>{inv.number ?? <span className="screen-only">Number needed</span>}</td>
                 </tr>
                 <tr>
-                  <th>Date</th>
-                  <td>{fullDate(inv.invoice_date)}</td>
+                  <th>DATE:</th>
+                  <td>{shortDate(inv.invoice_date)}</td>
                 </tr>
                 <tr>
-                  <th>Terms</th>
-                  <td>{terms === 0 ? "Due on receipt" : `Net ${terms}`}</td>
+                  <th>SUPPLIER:</th>
+                  <td>{req.supplier}</td>
                 </tr>
-                <tr>
-                  <th>Due</th>
-                  <td>{fullDate(due)}</td>
+                {req.vendor_number && (
+                  <tr>
+                    <th>VENDOR NO.:</th>
+                    <td>{req.vendor_number}</td>
+                  </tr>
+                )}
+                {lots.header && (
+                  <tr>
+                    <th>LOT NO.:</th>
+                    <td>{lots.header}</td>
+                  </tr>
+                )}
+                <tr className="screen-only">
+                  <th>Packed:</th>
+                  <td>Week of {fullDate(inv.week_id)}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
 
-        <div className="inv-addr">
-          <div>
-            <b>Bill to</b>
-            <div className="inv-to">{customerName}</div>
-            {billTo && <div className="whitespace-pre-line">{billTo}</div>}
-          </div>
-          <div>
-            <b>Packed</b>
-            <div>Week of {fullDate(inv.week_id)}</div>
-          </div>
-        </div>
-
         <table className="inv-table">
           <thead>
             <tr>
-              <th>Product</th>
-              <th className="num">Boxes</th>
-              <th className="num">Net weight</th>
+              {codes && <th>Item #</th>}
+              <th>Item</th>
               <th className="num">Price</th>
-              <th className="num">Amount</th>
+              <th className="num">Shipped</th>
+              <th className="num">Total</th>
+              <th className="num">{req.show_cases ? "Cases" : "Boxes"}</th>
             </tr>
           </thead>
           <tbody>
             {lines.map((l) => {
-              // Two or more boxes: each box's weight, then the total Price multiplies (11/2/26).
+              const it = lineItem(req, l);
+              // Each box's weight under the item (11/2/26; under the item since 12/9/26). Billed by pack size, the boxes
+              // don't add up to what's billed (ground lamb, 12/1/26): none.
               const boxList = l.kind === "packed" && !l.countNeeded ? (boxWeights.get(l.id) ?? []) : [];
-              // Billed by pack size (ground lamb, 12/1/26), the boxes don't add up to what's billed: just the billed lb.
               const sumsUp = Math.abs(boxList.reduce((s, w) => s + w, 0) - Number(l.quantity ?? 0)) < 0.005;
-              const list = sumsUp ? boxList : [];
-              const many = list.length > 1;
+              const list = sumsUp && l.price_unit !== "case" ? boxList : [];
+              const lineLots = lots.byLine.get(l.id) ?? [];
+              const plain = l.kind === "manual" || l.kind === "charge" || l.kind === "freight";
               return (
-              <Fragment key={l.id}>
-                <tr className={`${l.kind === "shorted" ? "inv-short screen-only" : ""}${many ? " inv-many" : ""}`}>
-                  <td>
-                    {l.description}
-                    {l.not_on_order && <span className="inv-small screen-only"> · not on the order</span>}
-                    {l.kind !== "manual" && l.kind !== "charge" && l.kind !== "freight" && ordered(l) && <span className="inv-small block screen-only">{ordered(l)}</span>}
-                    {l.detail && <span className="inv-small block">{l.detail}</span>}
-                    {l.note && !l.discount && <span className="inv-small block">{l.note}</span>}
-                  </td>
-                  <td className="num">
-                    {l.kind === "manual" || l.kind === "charge" || l.kind === "freight" || (l.kind === "inventory" && !l.boxes) ? "" : l.boxes}
-                  </td>
-                  <td className="num">
-                    {l.kind === "shorted" ? (
-                      "Not shipped"
-                    ) : l.countNeeded ? (
-                      <b className="screen-only">Count needed</b>
-                    ) : l.kind === "manual" || l.kind === "charge" || l.kind === "freight" ? (
-                      Number(l.quantity)
-                    ) : many ? (
-                      <span className="inv-boxlist">
-                        {list.map((w, i) => (
-                          <span key={i} className="inv-box">
-                            {boxLb(w)}
-                          </span>
-                        ))}
-                        <span className="inv-boxtotal">
-                          <small>Total</small> <b>{quantityText(l.quantity, l.price_unit)}</b>
-                        </span>
-                      </span>
-                    ) : l.price_unit === "case" ? (
-                      quantityText(l.quantity, l.price_unit)
-                    ) : (
-                      <b>{quantityText(l.quantity, l.price_unit)}</b>
-                    )}
-                  </td>
-                  <td className="num">
-                    {l.kind === "shorted" ? "" : l.price != null ? `${priceText(l.price)}${l.price_unit ? PER[l.price_unit] : ""}` : <b className="screen-only">Price needed</b>}
-                  </td>
-                  <td className="num">{l.grossCents != null ? centsText(l.grossCents) : ""}</td>
-                </tr>
-                {l.discount != null && (
-                  <tr className="inv-disc">
-                    <td colSpan={4}>
-                      {discountText(l)}
-                      {l.note ? `: ${l.note}` : ""}
+                <Fragment key={l.id}>
+                  <tr className={l.kind === "shorted" ? "inv-short screen-only" : ""}>
+                    {codes && <td className="num">{it.itemNo}</td>}
+                    <td>
+                      {it.item}
+                      {it.missing && <span className="inv-small block screen-only">No customer item code</span>}
+                      {l.not_on_order && <span className="inv-small screen-only"> · not on the order</span>}
+                      {!plain && ordered(l) && <span className="inv-small block screen-only">{ordered(l)}</span>}
+                      {list.length > 0 && <span className="inv-small inv-weights block">{list.map(boxLb).join(", ")}</span>}
+                      {lineLots.length > 0 && <span className="inv-small block">Lot {lineLots.join(", ")}</span>}
+                      {l.detail && <span className="inv-small block">{l.detail}</span>}
+                      {l.note && !l.discount && <span className="inv-small block">{l.note}</span>}
                     </td>
-                    <td className="num">{l.grossCents != null ? `-${centsText(l.discountCents)}` : ""}</td>
+                    <td className="num">
+                      {l.kind === "shorted" ? "" : l.price != null ? `${priceText(l.price)}${l.price_unit ? PER[l.price_unit] : ""}` : <b className="screen-only">Price needed</b>}
+                    </td>
+                    <td className="num">
+                      {l.kind === "shorted" ? (
+                        "Not shipped"
+                      ) : l.countNeeded ? (
+                        <b className="screen-only">Count needed</b>
+                      ) : plain ? (
+                        Number(l.quantity)
+                      ) : (
+                        quantityText(l.quantity, l.price_unit)
+                      )}
+                    </td>
+                    <td className="num">{l.grossCents != null ? centsText(l.grossCents) : ""}</td>
+                    <td className="num">{plain || (l.kind === "inventory" && !l.boxes) ? "" : l.boxes}</td>
                   </tr>
-                )}
-              </Fragment>
+                  {l.discount != null && (
+                    <tr className="inv-disc">
+                      <td colSpan={cols - 2}>
+                        {discountText(l)}
+                        {l.note ? `: ${l.note}` : ""}
+                      </td>
+                      <td className="num">{l.grossCents != null ? `-${centsText(l.discountCents)}` : ""}</td>
+                      <td />
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
         </table>
 
-        <div className="inv-total">
-          <span>
+        {req.show_cases ? (
+          <div className="inv-boxed">
+            <span>
+              Total Cases <b className="inv-box2">{t.boxes}</b>
+            </span>
+            <span>
+              Total LBS <b className="inv-box2">{lbText(t.lbThousandths)}</b>
+            </span>
+          </div>
+        ) : (
+          <div className="inv-count">
             {t.boxes} box{t.boxes === 1 ? "" : "es"}
             {t.lbThousandths > BigInt(0) ? ` · ${lbText(t.lbThousandths)} lb` : ""}
-          </span>
-          <span>
-            {t.complete ? "Total" : "Total so far"} {centsText(t.totalCents)}
-          </span>
+          </div>
+        )}
+        <div className="inv-due">
+          <span>{t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR"}</span>
+          <span>{centsText(t.totalCents)}</span>
         </div>
         {!t.complete && (
           <p className="inv-warn screen-only">
@@ -211,13 +270,24 @@ export default function InvoiceSheet({ invoice: inv, lines, customerName, billTo
           </div>
         )}
         {inv.status === "void" && <p className="inv-warn">Void{inv.void_reason ? `: ${inv.void_reason}` : ""}. Not to be paid.</p>}
-        {inv.memo && <p className="whitespace-pre-line">{inv.memo}</p>}
-        <div className="inv-remit">
-          <b>Please send payment to</b>
-          <div className="whitespace-pre-line">{remit}</div>
-          <div>Please write the invoice number on your payment.</div>
+        <div className="inv-notes">
+          <b>NOTES:</b> {inv.memo && <span className="whitespace-pre-line">{inv.memo}</span>}
         </div>
-        {settings?.invoice_note && <p className="inv-foot">{settings.invoice_note}</p>}
+        {req.received_by && (
+          <div className="inv-received">
+            <b>Received by:</b> <span className="inv-sign" />
+          </div>
+        )}
+        {remit && (
+          <div className="inv-remit">
+            <b>Please send payment to</b>
+            <div className="whitespace-pre-line">{remit}</div>
+          </div>
+        )}
+        <div className="inv-foot">
+          {settings?.invoice_note && <p className="inv-footnote">{settings.invoice_note}</p>}
+          <p>{termsLine(terms)}</p>
+        </div>
       </section>
 
       {boxes && <BoxDetail invoice={inv} customerName={customerName} boxes={boxes} productName={productName} />}

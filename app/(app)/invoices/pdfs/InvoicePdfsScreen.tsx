@@ -18,10 +18,13 @@ import { useLive } from "@/components/data/useLive";
 import { EarlierCopies, SavedLine, useSaver } from "@/components/docs/SavedCopies";
 import { useWeek, WeekBar } from "@/components/Week";
 import { invoiceTotals } from "@/lib/calc/invoice";
+import { displayName } from "@/lib/calc/customers";
 import { invoiceFiles, invoicePdfsUrl } from "@/lib/calc/invoiceFiles";
+import { invoicesCodeWarnings } from "@/lib/calc/invoiceRequirements";
 import { centsText } from "@/lib/calc/prices";
 import { isISODate, weekName } from "@/lib/dates";
 import { loadSavedCopies } from "@/lib/db/documentPackages";
+import CodeWarnings from "../CodeWarnings";
 import { sheetFor } from "../sheet";
 import { useInvoiceWeek } from "../useInvoiceWeek";
 
@@ -57,6 +60,15 @@ export default function InvoicePdfsScreen() {
     };
   });
   const unconfirmed = files.flatMap((f) => f.sheets).filter((s) => !data.pricesConfirmed.has(s.invoice.customer_id)).map((s) => s.customerName);
+  // A line with no customer item code, for a customer that uses them (12/9/26).
+  const codeWarnings = invoicesCodeWarnings(
+    files.flatMap((f) => f.sheets).map((s) => ({ customer_id: s.invoice.customer_id, status: s.invoice.status, lines: s.lines, requirements: s.requirements })),
+    (id) => {
+      const c = customers.byId.get(id);
+      return c ? displayName(c, customers.byId) : "A customer";
+    },
+    (id) => catalog?.productById.get(id)?.name ?? id,
+  );
   const chains = files.filter((f) => f.chain);
   const others = files.filter((f) => !f.chain);
 
@@ -122,6 +134,7 @@ export default function InvoicePdfsScreen() {
           Prices aren&apos;t confirmed yet for: {unconfirmed.join(", ")}. Check them before you send these invoices (Setup &gt; Prices).
         </p>
       )}
+      <CodeWarnings week={week} warnings={codeWarnings} overrides={data.overrides} canChange={canChange} />
       {saver.problem && (
         <p className="note bad" role="alert">
           {saver.problem}

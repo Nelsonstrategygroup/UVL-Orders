@@ -3,6 +3,7 @@
 
 import { displayName } from "@/lib/calc/customers";
 import { dueDate, freightLine, freightRateFor, invoiceTotals, lineBoxWeights, priceLines, termsFor } from "@/lib/calc/invoice";
+import { invoiceLots, keptRequirements, resolveRequirements } from "@/lib/calc/invoiceRequirements";
 import { groupLead } from "@/lib/calc/packTogether";
 import type { Catalog, CustomersData } from "@/lib/db/types";
 import type { InvoiceRow } from "@/lib/db/invoices";
@@ -18,7 +19,11 @@ export function sheetFor(data: InvoiceWeek, inv: InvoiceRow, customers: Customer
   if (inv.status !== "draft" && is) {
     const terms = inv.terms_days ?? 0;
     const lines = priceLines(inv.invoice_lines, [], inv.customer_id, inv.invoice_date);
+    // The settings and item codes as finalized; none kept (before 12/9/26): the default.
+    const requirements = keptRequirements(inv.requirements);
     return {
+      requirements,
+      lots: invoiceLots(lines, inv.invoice_boxes, lead),
       invoice: inv,
       lines,
       // The boxes as finalized (invoice_boxes), never today's box records.
@@ -64,6 +69,9 @@ export function sheetFor(data: InvoiceWeek, inv: InvoiceRow, customers: Customer
     inv.status === "draft" ? data.charges : [],
   );
   return {
+    // Today's settings and item codes while it's a draft (12/9/26).
+    requirements: resolveRequirements(data.requirementRows, data.itemCodes, inv.customer_id, c?.parent_customer_id ?? null),
+    lots: invoiceLots(lines, mine, lead),
     invoice: inv,
     lines,
     boxWeights: lineBoxWeights(lines, mine, lead),

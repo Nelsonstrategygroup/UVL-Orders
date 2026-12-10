@@ -1,4 +1,5 @@
 import { PDFDocument } from "pdf-lib";
+import { DEFAULT_REQUIREMENTS } from "../calc/invoiceRequirements";
 import { describe, expect, test } from "vitest";
 import type { InvoiceSheetProps } from "@/app/(app)/invoices/InvoiceSheet";
 import { priceLines, type InvoiceLineRow } from "../calc/invoice";
@@ -38,6 +39,8 @@ function sheet(id: string, customer_id: string, name: string, qty: number, price
     boxes: null,
     boxWeights: new Map([[`l-${id}`, [qty]]]),
     productName: (x) => x,
+    requirements: DEFAULT_REQUIREMENTS,
+    lots: { header: "", byLine: new Map() },
   };
 }
 const c = (id: string, name: string, parent: string | null = null, bills = false) => ({ id, name, active: true, call_day: null, parent_customer_id: parent, bills_for_locations: bills });
