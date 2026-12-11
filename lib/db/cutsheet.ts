@@ -6,6 +6,28 @@ import { loadLeTrimPlan } from "./load";
 import { num } from "../calc/num";
 import type { CutLine } from "../calc/cutsheet";
 import type { Qty, Units } from "../calc/types";
+import { cutSheetFreezerLines, freezerPart, freshPart } from "../calc/fromFreezer";
+import { labelCustomer } from "../calc/labels";
+
+/** The cut sheet's From freezer lines, with each customer's name as its labels print it ("PCC #02 Kirkland"). */
+async function freezerCutLines(db: SupabaseClient, frozen: { customerId: string; lines: Qty; units: Units; freezer: Qty }[]): Promise<string[]> {
+  const pids = [...new Set(frozen.flatMap((f) => Object.keys(f.freezer)))];
+  const [prods, custs] = await Promise.all([
+    db.from("products").select("id, name, unit, sort").in("id", pids),
+    db.from("customers").select("id, name, parent_customer_id"),
+  ]);
+  const products = new Map(((prods.data ?? []) as { id: string; name: string; unit: string; sort: number }[]).map((p) => [p.id, p]));
+  const byId = new Map(((custs.data ?? []) as { id: string; name: string; parent_customer_id: string | null }[]).map((c) => [c.id, c]));
+  const nameOf = (id: string) => {
+    const c = byId.get(id);
+    if (!c) return "a customer";
+    return labelCustomer(c.name, c.parent_customer_id ? byId.get(c.parent_customer_id)?.name : null);
+  };
+  return cutSheetFreezerLines(
+    frozen.map((f) => ({ customer: nameOf(f.customerId), lines: f.lines, units: f.units, freezer: f.freezer })),
+    products,
+  );
+}
 
 export type SheetLine = CutLine & { id: string; sort: number };
 
@@ -43,6 +65,8 @@ export type CutSheetData = {
   /** customer id -> this week's order lines */
   /** Each customer's order this week, with the units of lines taken in another unit. */
   orders: Map<string, { lines: Qty; units: Units }>;
+  /** "From freezer (not cut): Racks 2 cases (Emerson)", one per product with a freezer part (12/11/26). */
+  fromFreezer: string[];
   /** The most recent earlier week with a cut sheet, for "Copy the week of ..." */
   lastWeekWithSheet: string | null;
 };
@@ -73,7 +97,8 @@ export async function loadCutSheet(db: SupabaseClient, week: string): Promise<Cu
       )
       .eq("week_id", week)
       .order("sort"),
-    db.from("orders").select("customer_id, order_lines(product_id, qty, unit, only_if_extra, fill_qty)").eq("week_id", week),
+    // Every line column, so freezer_qty (12/11/26) can't break the cut sheet before its migration runs.
+    db.from("orders").select("customer_id, order_lines(*)").eq("week_id", week),
     db.from("cut_sheets").select("week_id").lt("week_id", week).order("week_id", { ascending: false }).limit(1),
     loadLeTrimPlan(db, week),
   ]);
@@ -104,24 +129,45 @@ export async function loadCutSheet(db: SupabaseClient, week: string): Promise<Cu
   }));
 
   const orderMap = new Map<string, { lines: Qty; units: Units }>();
+  const frozen: { customerId: string; lines: Qty; units: Units; freezer: Qty }[] = [];
   for (const o of (must(orders) ?? []) as {
     customer_id: string;
-    order_lines: { product_id: string; qty: number; unit: Units[string] | null; only_if_extra?: boolean; fill_qty?: number | string | null }[];
+    order_lines: {
+      product_id: string;
+      qty: number;
+      unit: Units[string] | null;
+      only_if_extra?: boolean;
+      fill_qty?: number | string | null;
+      freezer_qty?: number | string | null;
+    }[];
   }[]) {
     const lines: Qty = {};
     const units: Units = {};
+    const all: Qty = {};
+    const allUnits: Units = {};
+    const freezer: Qty = {};
     for (const l of o.order_lines ?? []) {
+      // From freezer (12/11/26): not cut; listed on its own line below the sets.
+      const fz = freezerPart(num(l.qty), num(l.freezer_qty ?? 0));
+      if (fz > 0) {
+        all[l.product_id] = num(l.qty);
+        if (l.unit) allUnits[l.product_id] = l.unit;
+        freezer[l.product_id] = fz;
+      }
       // "Only if extra" (11/8/26): cut as what it will get (the product's own unit).
       if (l.only_if_extra) {
         const fill = num(l.fill_qty ?? 0);
         if (fill > 0) lines[l.product_id] = fill;
         continue;
       }
-      lines[l.product_id] = num(l.qty);
-      if (l.unit) units[l.product_id] = l.unit;
+      const fresh = freshPart(num(l.qty), fz);
+      if (fresh > 0) lines[l.product_id] = fresh;
+      if (l.unit && fresh > 0) units[l.product_id] = l.unit;
     }
     orderMap.set(o.customer_id, { lines, units });
+    if (Object.keys(freezer).length) frozen.push({ customerId: o.customer_id, lines: all, units: allUnits, freezer });
   }
+  const fromFreezer = frozen.length ? await freezerCutLines(db, frozen) : [];
 
   return {
     week,
@@ -144,6 +190,7 @@ export async function loadCutSheet(db: SupabaseClient, week: string): Promise<Cu
     goals: must(goals) ?? [],
     sets: setList,
     orders: orderMap,
+    fromFreezer,
     lastWeekWithSheet: ((must(last) ?? []) as { week_id: string }[])[0]?.week_id ?? null,
   };
 }

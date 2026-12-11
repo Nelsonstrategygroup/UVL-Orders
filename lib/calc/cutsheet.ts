@@ -200,6 +200,8 @@ export type SheetForText = {
   standing: string;
   sets: CutSet[];
   sizes: { id: string; label: string }[];
+  /** "From freezer (not cut): Racks 2 cases (Emerson)" (12/11/26). None: the text is exactly as before. */
+  fromFreezer?: string[];
 };
 
 function slashDate(iso: string): string {
@@ -227,6 +229,10 @@ export function cutSheetText(s: SheetForText, specs: Map<string, CutSpecLite>, o
       const qty = l.kind === "note" ? "    " : (l.qty == null ? "" : fmt(l.qty)).padStart(4);
       L.push(`  ${qty}  ${text}${l.side_note.trim() ? `   [${l.side_note.trim()}]` : ""}`);
     }
+    L.push("");
+  }
+  if (s.fromFreezer?.length) {
+    for (const f of s.fromFreezer) L.push(f);
     L.push("");
   }
   const p = s.pulled;

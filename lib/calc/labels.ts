@@ -9,6 +9,7 @@ import { packedWith } from "./packTogether";
 import { groupProducts } from "./products";
 import type { Qty } from "./types";
 import { toProductUnit, unitWord } from "./units";
+import { freezerPart, freshPart } from "./fromFreezer";
 
 export type LabelProduct = {
   id: string;
@@ -34,6 +35,8 @@ export type LabelOrder = {
   sortKey: string;
   lines: Qty;
   units?: Record<string, string>;
+  /** From freezer parts of the lines, in the same units (12/11/26): their boxes print on their own "From freezer" labels. */
+  freezer?: Qty;
   /** The store's planned pallet ("P3"; Pallets > Plan pallets), printed on its labels; null: none planned. Left out where the labels aren't printed (This week's check). */
   pallet?: string | null;
 };
@@ -74,6 +77,8 @@ export type LabelRow = {
    * (Kathy, 11/11/26), and "Box ___ of ___".
    */
   writeIn?: WriteIn[];
+  /** A box filled from the freezer (12/11/26): marked FROM FREEZER, printed on its own sheet at the end. */
+  fromFreezer?: boolean;
 };
 
 /** One line on a packed-together label: "Heart  ordered 4 pk  Sent: ____". */
@@ -91,6 +96,8 @@ export type LabelTable = {
   together?: boolean;
   /** The box label category it prints in ("Legs"; lib/calc/labelCategories.ts); "" or missing: none set up. */
   category?: string;
+  /** Boxes filled from the freezer (12/11/26): these tables come after every other. */
+  fromFreezer?: boolean;
 };
 
 export type LabelList = {
@@ -125,6 +132,7 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
   const sorted = [...orders].sort((a, b) => a.sortKey.localeCompare(b.sortKey));
   const ordered = new Set(sorted.flatMap((o) => Object.keys(o.lines).filter((k) => num(o.lines[k]) > 0)));
   const tables: LabelTable[] = [];
+  const frozenTables: LabelTable[] = [];
 
   for (const g of groupProducts([...products.values()].filter((p) => ordered.has(p.id)))) {
     for (const p of g.products) {
@@ -178,8 +186,21 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
         if (table.rows.length) tables.push(table);
         continue;
       }
+      const fresh = plainTable(p, g.group, (o) => freshPart(num(o.lines[p.id]), o.freezer?.[p.id]), false);
+      if (fresh.rows.length) tables.push(fresh);
+      // From freezer (12/11/26): the freezer part's boxes, on their own table, printed last.
+      if (sorted.some((o) => freezerPart(num(o.lines[p.id]), o.freezer?.[p.id]) > 0)) {
+        const fz = plainTable(p, g.group, (o) => freezerPart(num(o.lines[p.id]), o.freezer?.[p.id]), true);
+        if (fz.rows.length) frozenTables.push(fz);
+      }
+    }
+  }
+
+  /** One product's boxes: `qOf` is how much of each customer's line (in the line's unit) goes in them. */
+  function plainTable(p: LabelProduct, group: string, qOf: (o: LabelOrder) => number, fromFreezer: boolean): LabelTable {
       const label = (p.label_name ?? "").trim() || p.name;
-      const table: LabelTable = { product: p, group: g.group, rows: [], weightUnknown: false, noBox: false };
+      const table: LabelTable = { product: p, group, rows: [], weightUnknown: false, noBox: false, ...(fromFreezer ? { fromFreezer: true } : {}) };
+      const keyId = fromFreezer ? `${p.id}~freezer` : p.id;
       const row = (
         o: LabelOrder,
         n: number,
@@ -195,7 +216,7 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
         const ofN = boxCount > 1 ? `${boxNo} of ${boxCount}` : "";
         // Taken in pounds, counted in pieces: the pounds ordered, on box 1 only.
         const taken = o.units?.[p.id];
-        const ordered = boxNo === 1 && taken === "lb" && p.unit !== "lb" ? `${fmt(num(o.lines[p.id]))} lb ordered` : undefined;
+        const ordered = boxNo === 1 && taken === "lb" && p.unit !== "lb" ? `${fmt(qOf(o))} lb ordered` : undefined;
         const line2 = amountText(n, unit, label) + (ordered ? ` (${ordered})` : "");
         return {
           customer: o.customer,
@@ -210,11 +231,12 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
           ...(noBox ? { noBox: true } : {}),
           boxNo,
           boxCount,
-          key: `${o.customerId ?? o.customer}|${p.id}|${boxNo}`,
+          key: `${o.customerId ?? o.customer}|${keyId}|${boxNo}`,
           name,
           location,
-          print: hash([name, location, line2, boxType, boxNo, boxCount, o.pallet ?? ""].join("|")),
+          print: hash([name, location, line2, boxType, boxNo, boxCount, o.pallet ?? "", ...(fromFreezer ? ["FROM FREEZER"] : [])].join("|")),
           pallet: o.pallet ?? null,
+          ...(fromFreezer ? { fromFreezer: true } : {}),
         };
       };
       // A line no box can be worked out for still gets one label, with box "?" (Lucas, 10/21/26).
@@ -223,7 +245,7 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
         table.noBox = true;
       };
       for (const o of sorted) {
-        const q = num(o.lines[p.id]);
+        const q = qOf(o);
         if (!(q > 0)) continue;
         const taken = o.units?.[p.id];
         const amount = toProductUnit(q, taken, { unit: p.unit, lb_per_unit: p.lb_per_unit ?? null });
@@ -240,16 +262,18 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
         if (plan.weightUnknown) table.weightUnknown = true;
         plan.boxes.forEach((b, i) => table.rows.push(row(o, b.amount, p.unit, b.typeName, i + 1, plan.boxes.length, false, b.typeId)));
       }
-      if (table.rows.length) tables.push(table);
-    }
+      return table;
   }
 
+  tables.push(...frozenTables);
+
   // Packed-together labels last, so they print as one batch (Lucas, 10/31/26).
-  tables.sort((a, b) => Number(!!a.together) - Number(!!b.together));
+  // From freezer after everything (12/11/26): they go to the freezer, not the cutting floor.
+  tables.sort((a, b) => Number(!!a.fromFreezer) - Number(!!b.fromFreezer) || Number(!!a.together) - Number(!!b.together));
   const total = tables.reduce((n, t) => n + t.rows.length, 0);
   // Order-independent: the same labels give the same fingerprint on every screen.
   const canon = tables
-    .flatMap((t) => t.rows.map((r) => `${t.product.id}|${r.customer}|${r.line2}|${r.boxType}|${r.ofN}`))
+    .flatMap((t) => t.rows.map((r) => `${t.product.id}${t.fromFreezer ? "~freezer" : ""}|${r.customer}|${r.line2}|${r.boxType}|${r.ofN}`))
     .sort()
     .join("\n");
   return {

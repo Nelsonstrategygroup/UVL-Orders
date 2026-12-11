@@ -94,6 +94,7 @@ export default function LabelsScreen() {
           writeIn: l.writeIn,
           inv: data.invNumber,
           pallet: l.pallet,
+          ...(l.fromFreezer ? { fromFreezer: true } : {}),
         }))
     : [];
   const changedKeys = labels.filter((l) => labelState(l, nums?.get(l.key)).changed).map((l) => l.key);
@@ -149,7 +150,7 @@ export default function LabelsScreen() {
         {list.total > 0 && (
           <PrintLabels
             rows={rows}
-            products={list.tables.map((t) => [t.product.id, t.product.name] as [string, string])}
+            products={[...new Map(list.tables.map((t) => [t.product.id, t.product.name] as [string, string]))]}
             customerOrder={data.orders.map((o) => o.labelCustomer)}
             selected={selected}
             setSelected={setSelected}
@@ -175,9 +176,9 @@ export default function LabelsScreen() {
           <p className="ls-nobox-top">
             {noBox.length} product{noBox.length === 1 ? " has" : "s have"} no box size yet:{" "}
             {noBox.map((t, i) => (
-              <span key={t.product.id}>
+              <span key={`${t.product.id}${t.fromFreezer ? "~freezer" : ""}`}>
                 {i > 0 && ", "}
-                <a href={`#lt-${t.product.id}`}>{t.product.name}</a>
+                <a href={`#lt-${t.product.id}${t.fromFreezer ? "-freezer" : ""}`}>{t.product.name}</a>
               </span>
             ))}
             .
@@ -206,11 +207,16 @@ export default function LabelsScreen() {
 
         <div className="ls-cols">
           {list.tables.map((t, ti) => (
-            <table key={t.product.id} id={`lt-${t.product.id}`} className={`ls-table${t.together ? " ls-together" : ""}`}>
+            <table
+              key={`${t.product.id}${t.fromFreezer ? "~freezer" : ""}`}
+              id={`lt-${t.product.id}${t.fromFreezer ? "-freezer" : ""}`}
+              className={`ls-table${t.together ? " ls-together" : ""}`}
+            >
               <caption>
                 {/* The box label category, over its first product (Kathy, 11/29/26). */}
                 {t.category && t.category !== list.tables[ti - 1]?.category && <span className="ls-cat">{t.category}</span>}
                 {t.product.name}
+                {t.fromFreezer && <b> · FROM FREEZER</b>}
                 <span>
                   {" "}
                   · {t.rows.length} label{t.rows.length === 1 ? "" : "s"}

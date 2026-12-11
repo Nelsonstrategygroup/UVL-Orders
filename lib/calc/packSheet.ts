@@ -58,7 +58,12 @@ export function sheetRows(
 ): SheetRow[] {
   return o.productIds.map((pid) => {
     const prefix = `${o.customerId}|${pid}|`;
-    const mine = labels.filter((l) => l.key.startsWith(prefix)).sort((a, b) => a.boxNo - b.boxNo);
+    // From freezer boxes (12/11/26) after the fresh ones, in the same row.
+    const fzPrefix = `${o.customerId}|${pid}~freezer|`;
+    const mine = [
+      ...labels.filter((l) => l.key.startsWith(prefix)).sort((a, b) => a.boxNo - b.boxNo),
+      ...labels.filter((l) => l.key.startsWith(fzPrefix)).sort((a, b) => a.boxNo - b.boxNo),
+    ];
     const known = mine.length > 0 && !mine.some((l) => l.noBox);
     const row: SheetBlank[] = [];
     const spareType = known ? (mine[mine.length - 1].boxTypeId ?? null) : null;

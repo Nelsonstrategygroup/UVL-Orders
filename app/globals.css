@@ -1645,6 +1645,12 @@
   .cs-line.green {
     background: #73b87e;
   }
+  .cs-fz {
+    margin-top: 12px;
+    padding: 4px 8px;
+    border: 1px dashed #555;
+    font: 600 12px Arial, sans-serif;
+  }
   .cs-foot {
     display: grid;
     grid-template-columns: 150px 1fr;

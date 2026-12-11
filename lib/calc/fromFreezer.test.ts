@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkFreezer, cutSheetFreezerLines, freezerPart, freshPart, holdTotals, orderHolds, splitLines } from "./fromFreezer";
+import { checkFreezer, cutSheetFreezerLines, freezerPart, packingFreezerNote, freshPart, holdTotals, orderHolds, splitLines } from "./fromFreezer";
 import { firmLines, willGetLines, extraLines } from "../weekCalc";
 import { freezerRows, type ViewBox, type ViewProduct } from "./freezerView";
 import type { Order } from "../db/types";
@@ -111,5 +111,17 @@ describe("the cut sheet's From freezer lines", () => {
         products,
       ),
     ).toEqual(["From freezer (not cut): Racks 3 cases (Emerson, Key City)", "From freezer (not cut): Ground Lamb 1 lb 3 cases (Emerson)"]);
+  });
+});
+
+describe("Packing's note on a line", () => {
+  it("says how much is from the freezer and what's packed", () => {
+    expect(packingFreezerNote(3, 2, "case", 1, 1)).toBe("From freezer: 2 cases · 1 box from the freezer packed");
+    expect(packingFreezerNote(2, 2, "case", 2, 0)).toBe("All from freezer · 2 boxes from the freezer packed");
+  });
+  it("notes a box on the other part", () => {
+    expect(packingFreezerNote(2, 2, "case", 1, 1)).toBe("All from freezer · 1 box from the freezer packed · 1 box fresh packed instead");
+    expect(packingFreezerNote(3, undefined, "case", 1, 2)).toBe("1 box from the freezer on a fresh line");
+    expect(packingFreezerNote(3, undefined, "case", 0, 2)).toBeNull();
   });
 });

@@ -155,3 +155,23 @@ export function toLineUnit(n: number, lineUnit: string | undefined, p: UnitProdu
   if (p.unit === "lb") return w > 0 ? r3(n / w) : n;
   return n;
 }
+
+/** The box label category freezer boxes print under, after every other (12/11/26). */
+export const FROM_FREEZER = "From freezer";
+
+/**
+ * Packing's note on a line (12/11/26): how much is From freezer and how many
+ * freezer boxes are packed on it, and a box on the "wrong" part (a fresh box
+ * on a line all from the freezer, or a freezer box on an all-fresh line).
+ * Allowed either way; the note is the record. Null for an all-fresh line with
+ * no freezer box.
+ */
+export function packingFreezerNote(lineQty: number, freezer: number | undefined, unit: string, freezerBoxes: number, freshBoxes: number): string | null {
+  const fz = freezerPart(lineQty, freezer);
+  const boxWord = (n: number) => `${n} ${n === 1 ? "box" : "boxes"}`;
+  if (!(fz > 0)) return freezerBoxes > 0 ? `${boxWord(freezerBoxes)} from the freezer on a fresh line` : null;
+  const part = fz >= lineQty ? "All from freezer" : `From freezer: ${amountIn(fz, unit)}`;
+  const bits = [part, `${boxWord(freezerBoxes)} from the freezer packed`];
+  if (fz >= lineQty && freshBoxes > 0) bits.push(`${boxWord(freshBoxes)} fresh packed instead`);
+  return bits.join(" · ");
+}

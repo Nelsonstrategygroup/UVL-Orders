@@ -12,6 +12,7 @@ import { orderTablesByCategory, type LabelCategory } from "../calc/labelCategori
 import { sheetRows, type SheetLabel, type SheetRow } from "../calc/packSheet";
 import type { BoxSetup } from "../calc/boxes";
 import { num } from "../calc/num";
+import { FROM_FREEZER, freezerPart } from "../calc/fromFreezer";
 import { toProductUnit } from "../calc/units";
 import { boxCount, orderPacked, type BoxCount, type BoxCountRow, type PackLine, type Weight } from "../calc/packing";
 import type { Qty } from "../calc/types";
@@ -106,6 +107,11 @@ export type PackOrder = {
   lines: Qty;
   /** Lines taken in another unit than the product's own ("lb" for a piece product). */
   units: Record<string, string>;
+  /**
+   * From freezer (12/11/26): how much of each line comes out of the freezer,
+   * in the same unit as `lines`. Part of `lines`, not on top of it. Missing: all fresh.
+   */
+  freezer?: Qty;
   marks: Record<string, LineMark>;
   weights: PackWeight[];
   pallet: string;
@@ -262,7 +268,8 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     db
       .from("orders")
       .select(
-        `id, customer_id, notes, order_lines(product_id, qty, unit, only_if_extra, fill_qty), packing_lines(product_id, packed_qty, shorted, flagged, flag_note, packed_by, packed_at), packing_weights(${WEIGHT_COLS}), packing_orders(pallet, updated_by, updated_at, created_at)`,
+        // Every line column, so freezer_qty (12/11/26) can't break Packing before its migration runs.
+        `id, customer_id, notes, order_lines(*), packing_lines(product_id, packed_qty, shorted, flagged, flag_note, packed_by, packed_at), packing_weights(${WEIGHT_COLS}), packing_orders(pallet, updated_by, updated_at, created_at)`,
       )
       .eq("week_id", week),
     // Everything, so route_id (12/2/26) can't break Packing before its migration runs.
@@ -363,7 +370,14 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     id: string;
     customer_id: string;
     notes: string;
-    order_lines: { product_id: string; qty: number; unit: string | null; only_if_extra?: boolean; fill_qty?: number | string | null }[];
+    order_lines: {
+      product_id: string;
+      qty: number;
+      unit: string | null;
+      only_if_extra?: boolean;
+      fill_qty?: number | string | null;
+      freezer_qty?: number | string | null;
+    }[];
     packing_lines: {
       product_id: string;
       packed_qty: number | null;
@@ -381,19 +395,27 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
   };
 
   const list: PackOrder[] = [];
+  const unitOf = new Map(((must(products) as PackProduct[]) ?? []).map((x) => [x.id, x]));
   for (const o of must(orders) as Row[]) {
     const lines: Qty = {};
     const units: Record<string, string> = {};
+    let freezer: Qty | undefined;
     for (const l of o.order_lines ?? []) {
       if (num(l.qty) <= 0) continue;
+      const fz = freezerPart(num(l.qty), num(l.freezer_qty ?? 0));
       // "Only if extra" (11/8/26): packed as what it will get, in the product's own unit; nothing: not on Packing.
+      // Its freezer part is firm (12/11/26), so it's packed on top, in the product's own unit too.
       if (l.only_if_extra) {
-        const fill = num(l.fill_qty ?? 0);
-        if (fill > 0) lines[l.product_id] = fill;
+        const p = unitOf.get(l.product_id);
+        const fzOwn = fz > 0 ? (p ? toProductUnit(fz, l.unit ?? undefined, { unit: p.unit, lb_per_unit: p.lb_per_unit == null ? null : num(p.lb_per_unit), pieces_per_pack: p.pieces_per_pack == null ? null : num(p.pieces_per_pack) }) : fz) : 0;
+        const got = num(l.fill_qty ?? 0) + fzOwn;
+        if (got > 0) lines[l.product_id] = got;
+        if (fzOwn > 0) (freezer ??= {})[l.product_id] = fzOwn;
         continue;
       }
       lines[l.product_id] = num(l.qty);
       if (l.unit) units[l.product_id] = l.unit;
+      if (fz > 0) (freezer ??= {})[l.product_id] = fz;
     }
     if (!Object.keys(lines).length) continue;
 
@@ -448,6 +470,7 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
       routeId: route ? routeId : null,
       lines,
       units,
+      ...(freezer ? { freezer } : {}),
       marks,
       weights,
       pallet: po?.pallet ?? "",
@@ -579,12 +602,22 @@ export function packingLabels(data: PackingData, boxes: BoxSetup, palletOf?: Map
       sortKey: o.sortKey,
       lines: o.lines,
       units: o.units,
+      ...(o.freezer ? { freezer: o.freezer } : {}),
     })),
     data.products,
     boxes,
   );
   // Category by category (Kathy, 11/29/26), so every screen numbers the boxes in the same order.
-  return { ...list, tables: orderTablesByCategory(list.tables, data.products, data.labelCategories) };
+  // From freezer (12/11/26): after every category, on a sheet of their own.
+  const fresh = list.tables.filter((t) => !t.fromFreezer);
+  const frozen = list.tables.filter((t) => t.fromFreezer);
+  return {
+    ...list,
+    tables: [
+      ...orderTablesByCategory(fresh, data.products, data.labelCategories),
+      ...orderTablesByCategory(frozen, data.products, data.labelCategories).map((t) => ({ ...t, category: FROM_FREEZER })),
+    ],
+  };
 }
 
 /** The box rows the packing sheet needs, from the week's box label list. */

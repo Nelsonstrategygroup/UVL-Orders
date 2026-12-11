@@ -8,7 +8,7 @@ import { num } from "./calc/num";
 import { cutSheetTotals } from "./calc/summary";
 import { inProductUnits, toProductUnit } from "./calc/units";
 import { calcWeek } from "./calc/week";
-import { freshPart } from "./calc/fromFreezer";
+import { freezerPart, freshPart } from "./calc/fromFreezer";
 import type { Catalog, Order, WeekData } from "./db/types";
 import type { Qty } from "./calc/types";
 
@@ -32,28 +32,34 @@ export function firmLines(o: Pick<Order, "lines" | "extra" | "freezer">): Qty {
  * What an order goes out as: firm lines as ordered, "Only if extra" lines as
  * what they will get (saved on the line, in the product's own unit; nothing:
  * left out). The same as Packing and the box labels read (lib/db/packing.ts).
+ * `freezer` (12/11/26): the From freezer part of each line, in the same unit
+ * as `lines` (part of it, not on top), for the box labels.
  */
 export function willGetLines(
   o: Pick<Order, "lines" | "units" | "extra" | "freezer">,
   productById?: Map<string, { unit: string; lb_per_unit?: number | null; pieces_per_pack?: number | null }>,
-): { lines: Qty; units: Order["units"] } {
-  if (!o.extra) return { lines: o.lines, units: o.units };
+): { lines: Qty; units: Order["units"]; freezer?: Qty } {
+  if (!o.extra && !o.freezer) return { lines: o.lines, units: o.units };
   const lines: Qty = {};
   const units: Order["units"] = {};
+  let freezer: Qty | undefined;
   for (const [k, v] of Object.entries(o.lines)) {
-    const x = o.extra[k];
+    const fz = freezerPart(v, o.freezer?.[k]);
+    const x = o.extra?.[k];
     if (x) {
-      // The freezer part is firm (Lucas, 12/11/26): it goes out with what extras give.
-      const fz = num(o.freezer?.[k] ?? 0);
+      // The freezer part is firm (Lucas, 12/11/26): it goes out with what extras give, in the product's own unit.
       const p = productById?.get(k);
-      const got = num(x.fill ?? 0) + (fz > 0 ? (p ? toProductUnit(fz, o.units[k], p) : fz) : 0);
+      const fzOwn = fz > 0 ? (p ? toProductUnit(fz, o.units[k], p) : fz) : 0;
+      const got = num(x.fill ?? 0) + fzOwn;
       if (got > 0) lines[k] = got;
+      if (fzOwn > 0) (freezer ??= {})[k] = fzOwn;
       continue;
     }
     lines[k] = v;
     if (o.units[k]) units[k] = o.units[k];
+    if (fz > 0) (freezer ??= {})[k] = fz;
   }
-  return { lines, units };
+  return freezer ? { lines, units, freezer } : { lines, units };
 }
 
 /** The week's "Only if extra" lines, what each asked for in the product's own unit. */
