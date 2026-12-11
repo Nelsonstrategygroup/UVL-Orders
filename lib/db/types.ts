@@ -182,6 +182,13 @@ export type Order = {
    * product's own unit), kept current by the app (lib/calc/extras.ts).
    */
   extra?: Record<string, LineExtra>;
+  /**
+   * From freezer (12/11/26), by product: how much of the line comes out of the
+   * freezer, in the line's own unit (never more than the line). It goes out
+   * with the order but doesn't count toward the lamb count or the cut sheet.
+   * Missing: all fresh.
+   */
+  freezer?: Qty;
 };
 
 /** An "Only if extra" line: what it will get, Kathy's share, and whether packing started. */
@@ -204,6 +211,8 @@ export type OrderRequest = {
   requested_by_name: string;
   /** The week it was moved from ("Move to next week"), or null. */
   moved_from_week: string | null;
+  /** From freezer, carried from the line it was moved from (12/11/26); null or missing: all fresh. */
+  freezer_qty?: number | null;
 };
 
 export type WeekData = {

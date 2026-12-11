@@ -8,14 +8,23 @@ import { num } from "./calc/num";
 import { cutSheetTotals } from "./calc/summary";
 import { inProductUnits, toProductUnit } from "./calc/units";
 import { calcWeek } from "./calc/week";
+import { freshPart } from "./calc/fromFreezer";
 import type { Catalog, Order, WeekData } from "./db/types";
 import type { Qty } from "./calc/types";
 
-/** An order's firm lines: everything but "Only if extra" lines (they don't count; 11/8/26). */
-export function firmLines(o: Pick<Order, "lines" | "extra">): Qty {
-  if (!o.extra) return o.lines;
+/**
+ * An order's lines that count toward the lamb count and the cut sheet: firm
+ * lines, less any part From freezer (12/11/26). "Only if extra" lines don't
+ * count (11/8/26), and neither does the freezer part of any line.
+ */
+export function firmLines(o: Pick<Order, "lines" | "extra" | "freezer">): Qty {
+  if (!o.extra && !o.freezer) return o.lines;
   const out: Qty = {};
-  for (const [k, v] of Object.entries(o.lines)) if (!o.extra[k]) out[k] = v;
+  for (const [k, v] of Object.entries(o.lines)) {
+    if (o.extra?.[k]) continue;
+    const fresh = freshPart(v, o.freezer?.[k]);
+    if (fresh > 0) out[k] = fresh;
+  }
   return out;
 }
 
@@ -24,14 +33,21 @@ export function firmLines(o: Pick<Order, "lines" | "extra">): Qty {
  * what they will get (saved on the line, in the product's own unit; nothing:
  * left out). The same as Packing and the box labels read (lib/db/packing.ts).
  */
-export function willGetLines(o: Pick<Order, "lines" | "units" | "extra">): { lines: Qty; units: Order["units"] } {
+export function willGetLines(
+  o: Pick<Order, "lines" | "units" | "extra" | "freezer">,
+  productById?: Map<string, { unit: string; lb_per_unit?: number | null; pieces_per_pack?: number | null }>,
+): { lines: Qty; units: Order["units"] } {
   if (!o.extra) return { lines: o.lines, units: o.units };
   const lines: Qty = {};
   const units: Order["units"] = {};
   for (const [k, v] of Object.entries(o.lines)) {
     const x = o.extra[k];
     if (x) {
-      if (num(x.fill ?? 0) > 0) lines[k] = num(x.fill);
+      // The freezer part is firm (Lucas, 12/11/26): it goes out with what extras give.
+      const fz = num(o.freezer?.[k] ?? 0);
+      const p = productById?.get(k);
+      const got = num(x.fill ?? 0) + (fz > 0 ? (p ? toProductUnit(fz, o.units[k], p) : fz) : 0);
+      if (got > 0) lines[k] = got;
       continue;
     }
     lines[k] = v;
@@ -45,7 +61,8 @@ export function extraLines(data: Pick<WeekData, "orders">, catalog: Pick<Catalog
   const out: ExtraLine[] = [];
   for (const o of data.orders.values()) {
     for (const [productId, x] of Object.entries(o.extra ?? {})) {
-      const q = num(o.lines[productId] ?? 0);
+      // Only the fresh part fills from extras; the freezer part is firm (12/11/26).
+      const q = freshPart(num(o.lines[productId] ?? 0), o.freezer?.[productId]);
       const p = catalog.productById.get(productId);
       if (!(q > 0)) continue;
       out.push({
@@ -113,7 +130,10 @@ export function weekCalc(
       orders: [
         // Firm lines only: "Only if extra" lines fill from what's left afterwards.
         ...[...data.orders.values()].map((o) => inProductUnits(firmLines(o), o.units, catalog.productById)),
-        ...requested.map((r) => inProductUnits({ [r.product_id]: r.qty }, r.unit ? { [r.product_id]: r.unit } : {}, catalog.productById)),
+        // A request carried with a freezer part (12/11/26) counts only its fresh part.
+        ...requested.map((r) =>
+          inProductUnits({ [r.product_id]: freshPart(r.qty, r.freezer_qty) }, r.unit ? { [r.product_id]: r.unit } : {}, catalog.productById),
+        ),
       ],
       shortfall: short,
       override: w?.lamb_override ?? null,

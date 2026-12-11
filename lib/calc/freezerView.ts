@@ -50,8 +50,11 @@ export type FreezerRow = {
   noWeight: number;
   /** Null: sold by the pound (no count). */
   count: { known: number; uncounted: number } | null;
-  /** What pending half and whole orders count on, in the product's unit. */
+  /** What pending half and whole orders and order lines From freezer count on, in the product's unit. */
   held: number;
+  /** Of that, order lines From freezer (12/11/26), and whose. */
+  heldOrders?: number;
+  heldFor?: string[];
   /** In the product's unit (lb for pound products); null when the count isn't known. */
   free: number | null;
   /** On the freezer log but not in any box ("Add or take out"), in the product's unit. */
@@ -108,6 +111,8 @@ export function freezerRows(input: {
   onHand: Record<string, number>;
   /** Every product the old table listed (active, not fresh only), even with nothing in. */
   showAll: boolean;
+  /** Order lines From freezer not packed yet (lib/calc/fromFreezer.ts orderHolds). */
+  orderHolds?: { productId: string; customer: string; qty: number }[];
 }): FreezerRow[] {
   const byId = new Map(input.products.map((p) => [p.id, p]));
   const rows = new Map<string, FreezerRow>();
@@ -153,13 +158,24 @@ export function freezerRows(input: {
     }
     inBoxes[b.product_id] = r3((inBoxes[b.product_id] ?? 0) + b.qty_left);
   }
+  const ordersHold: Record<string, number> = {};
+  const holdFor: Record<string, string[]> = {};
+  for (const h of input.orderHolds ?? []) {
+    ordersHold[h.productId] = r3((ordersHold[h.productId] ?? 0) + h.qty);
+    (holdFor[h.productId] ??= []).push(h.customer);
+  }
   for (const p of input.products) {
-    const held = input.need[p.id] ?? 0;
+    const fromOrders = ordersHold[p.id] ?? 0;
+    const held = (input.need[p.id] ?? 0) + fromOrders;
     const loose = r3((input.onHand[p.id] ?? 0) - (inBoxes[p.id] ?? 0));
     const listed = input.showAll && p.active && !p.fresh_only;
     if (!held && !loose && !listed && !rows.has(rowKey(p))) continue;
     const r = row(p);
     r.held = r3(r.held + held);
+    if (fromOrders) {
+      r.heldOrders = r3((r.heldOrders ?? 0) + fromOrders);
+      r.heldFor = [...new Set([...(r.heldFor ?? []), ...(holdFor[p.id] ?? [])])];
+    }
     r.notInBox = r3(r.notInBox + loose);
   }
   for (const r of rows.values()) {
