@@ -204,3 +204,15 @@ Two more rules:
 - **Q4:** the outlier average uses draft weeks too. Open weeks, and weeks with completeness warnings, still show as drafts on the chart, but they count toward the normal range.
 - **Q5:** stacked by the 9 product groups (`products.group_name`). Clicking a group drills into its products, the same way PCC drills into its stores. Doing it by product directly would mean 60+ segments, too many to read.
 - **Q6:** one-off expense lines go in bar 9, Adjustments.
+
+## Stage 2 notes (12/10/26)
+
+- **Weeks with no net yet** (no carcass weights, or no income) are left out of their month's, quarter's and year's totals. They are listed by name, and the period shows as a draft. One unfinished week doesn't blank a whole month. Today that's Oct 5, Oct 12, Oct 19 (INV 3000), Nov 23 and Dec 14.
+- **Sentences** say the line's change and how much of it is beyond what the change in lambs explains. That beyond-lambs part is the bar, and the reason the line is in the top three. Example: "Producer pay was up $11,916, $913 more than expected with 29 more lambs." When all of it comes from the lambs: "… because 22 more lambs were killed."
+- **Outliers** use the sample standard deviation (n − 1) of up to the last N prior periods that have a value.
+- **Bars by category group:**
+  - Cost of product: weigh-sheet categories are Producer pay; all others are Processing.
+  - Delivery group: Delivery.
+  - Operating group: Operating.
+
+  This goes by group and method, not by name, so a renamed category stays in its bar.
