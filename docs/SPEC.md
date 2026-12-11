@@ -894,3 +894,18 @@ begin; select restore_deleted_record('<id>'); select * from packing_weights wher
 select restore_deleted_record('<id>');
 ```
 Run as the database owner (`npx supabase db query --linked`), nobody signed in: `restored_by_name` reads "Back end". If it refuses for a schema change, insert the rows by hand from `snapshot` in `restore_order` (`insert into packing_weights select * from jsonb_populate_record(null::packing_weights, '<row>')`, filling any new required column), with `select set_config('uvl.restoring', 'on', true)` first so the triggers leave the row as it was, then set `restored_at`, `restored_by_name` on the record.
+
+## 21. Order lines filled from the freezer (Lucas, 12/10-11/26; migration 20261213000100; revert in `supabase/rollback`)
+
+Some customers (Christmas specials) want part of an order from boxes already in the freezer. Part of a line can be marked **From freezer**.
+
+- **Stored:** `order_lines.freezer_qty`, in the line's own unit, part of `qty` (not on top). Blank = all fresh. A trigger keeps it between 0 and `qty` (lowering the line lowers it; 0 clears it). `order_requests.freezer_qty` carries it with Move to next week, and Confirm / Undo put it back (`add_freezer_to_line`). Set with `set_order_freezer(week, customer, {product: amount}, replace)`; anyone who can change orders or calls. Voice and Ask tools read it but don't set it.
+- **Firm:** the freezer part is a firm order, even on an "Only if extra" line (Lucas). On such a line extras fill only the fresh part; what goes out is the fill plus the freezer part.
+- **Not counted or cut:** lambs needed, This week's balance, Put these on this set (`fill_cut_set` via `line_to_cut`) and the cut sheet all use the fresh part. The cut sheet adds one line per product, "From freezer (not cut): Racks 2 cases (Emerson)", so Mohawk sees it isn't missing. Product totals has a **From freezer** column, left out of **Total to cut**.
+- **Still on the order:** read-back, order summaries, order sheets, Packing, the manifest, shipping documents and the invoice show the whole line. The invoice fingerprint adds the freezer part only when there is one, so existing drafts don't read as changed.
+- **Order screen:** a "From freezer" link shows only on lines whose product has boxes in the freezer now (no clutter otherwise). It opens a small panel with what's in the freezer, what's held, and what's free. Asking for more than is free shows an alert offering to cut the rest fresh (lowers the freezer part) or keep it all from the freezer. Once set, a pale blue tag on the line ("2 cases from freezer") opens the panel again. Same as last week carries the freezer part.
+- **Freezer page:** order lines From freezer count in **Held for orders**, with the customers named, until their freezer boxes are packed on that order. Free = in the freezer − held. A box with no count makes free unknown.
+- **Box labels:** the freezer part gets its own labels (`customer|product~freezer|n`), printed with a dark blue band and **FROM FREEZER** on the bottom line, in a "From freezer" section at the end of the print run. Products packed together (Heart, Liver, Kidney) are not split.
+- **Packing:** scanning a freezer box on the order packs it and takes it out of the freezer, as before. The line shows "From freezer: 2 cases · 1 box from the freezer packed", and notes a fresh box on an all-freezer line or a freezer box on an all-fresh line. Allowed either way. Unfilled shows like any other short line.
+- **This week:** lists the From freezer lines under the balance, and warns when order lines ask the freezer for more than is free.
+- **P&L:** no new rule; freezer boxes packed already show as Out of freezer.

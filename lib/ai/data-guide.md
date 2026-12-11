@@ -185,15 +185,15 @@ Columns: id (uuid), week_id (date), customer_id (uuid), status (text), notes (te
 <!-- /columns -->
 
 ### order_lines
-What each order asks for: one row per product per order. `qty` is in the line's `unit`, or the product's unit when blank (see General). `only_if_extra` = fill only from what's extra (Emerson). Join `orders` for the week and customer.
+What each order asks for: one row per product per order. `qty` is in the line's `unit`, or the product's unit when blank (see General). `only_if_extra` = fill only from what's extra (Emerson). `freezer_qty` = how much of `qty` (same unit) is filled from boxes already in the freezer, not cut this week (blank = all fresh); it is still on the order, labels and invoice, but not in the lamb count or the cut sheet. Join `orders` for the week and customer.
 <!-- columns -->
-Columns: order_id (uuid), product_id (text), qty (numeric), unit (text), only_if_extra (boolean), fill_qty (numeric), fill_chosen (numeric), fill_locked (boolean)
+Columns: order_id (uuid), product_id (text), qty (numeric), unit (text), only_if_extra (boolean), fill_qty (numeric), fill_chosen (numeric), fill_locked (boolean), freezer_qty (numeric)
 <!-- /columns -->
 
 ### order_requests
 Lines asked for a later week (moved to next week, or requested ahead), not confirmed yet. They count toward that week's cutting but aren't packed until confirmed.
 <!-- columns -->
-Columns: id (uuid), week_id (date), customer_id (uuid), product_id (text), qty (numeric), unit (text), requested_at (timestamp with time zone), requested_by (uuid), moved_from_week (date)
+Columns: id (uuid), week_id (date), customer_id (uuid), product_id (text), qty (numeric), unit (text), requested_at (timestamp with time zone), requested_by (uuid), moved_from_week (date), freezer_qty (numeric)
 <!-- /columns -->
 
 ### week_extra_lambs
@@ -567,7 +567,7 @@ The official count is on This week. A week has one lamb count, from the first of
 3. Otherwise the count recommended from orders = lambs for parts + carcass lambs + extra lambs.
 
 Lambs for parts, step by step:
-- Add up each product's order lines for the week. Lines with `only_if_extra` are left out (they fill from what's left afterwards). Lines asked for this week but not confirmed yet (`order_requests` for the week) count too. Pending half and whole lamb orders the freezer can't cover add to the totals.
+- Add up each product's order lines for the week. Lines with `only_if_extra` are left out (they fill from what's left afterwards), and so is any line's `freezer_qty` part (it comes from the freezer). Lines asked for this week but not confirmed yet (`order_requests` for the week) count too. Pending half and whole lamb orders the freezer can't cover add to the totals.
 - A line in another unit is turned into the product's own unit with `lb_per_unit` (pounds of a piece product become whole pieces, to the nearest piece, at least 1; without `lb_per_unit` it counts as 0).
 - Products with `carcass` true go out uncut: each is one lamb, added on top (the carcass lambs). Products with a `fill_note` (Le Trim) are filled from extras and take nothing. Products with `counts_toward_lambs` false or `not_lamb` true use parts but never set the count.
 - Each product unit uses parts (`product_part_uses.qty` per unit), giving the need for each part.

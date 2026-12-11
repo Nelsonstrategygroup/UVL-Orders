@@ -477,3 +477,11 @@ as $$
     ), '')
   );
 $$;
+
+-- Ask reads the freezer part too (the views list their columns; a new one goes on the end).
+create or replace view ai.order_lines as
+  select order_id, product_id, qty, unit, only_if_extra, fill_qty, fill_chosen, fill_locked, freezer_qty
+  from public.order_lines;
+create or replace view ai.order_requests as
+  select id, week_id, customer_id, product_id, qty, unit, requested_at, requested_by, moved_from_week, freezer_qty
+  from public.order_requests;

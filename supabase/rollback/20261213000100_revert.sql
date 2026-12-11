@@ -342,5 +342,16 @@ drop function if exists public.add_freezer_to_line(date, uuid, text, numeric);
 drop function if exists public.line_to_cut(numeric, text, boolean, numeric, numeric, text, numeric);
 drop trigger if exists order_lines_freezer_fit on public.order_lines;
 drop function if exists public.order_lines_freezer_fit();
+-- Ask views without the freezer part (before the columns go).
+drop view if exists ai.order_lines;
+create view ai.order_lines as
+  select order_id, product_id, qty, unit, only_if_extra, fill_qty, fill_chosen, fill_locked
+  from public.order_lines;
+drop view if exists ai.order_requests;
+create view ai.order_requests as
+  select id, week_id, customer_id, product_id, qty, unit, requested_at, requested_by, moved_from_week
+  from public.order_requests;
+-- Dropping a view drops its grants: give each reader back what its role allows.
+select ai_private.sync_reader_grants();
 alter table public.order_requests drop column if exists freezer_qty;
 alter table public.order_lines drop column if exists freezer_qty;
