@@ -3,10 +3,11 @@
 // P&L Setup: owners (Lucas, 11/17/26). The owners review the Weekly P&L:
 // "Reviewed by" lists them, and only they see Review. An owner is a user, or
 // a name for someone with no login yet; link the name to their user once
-// they have one. Admins only.
+// they have one. Admins see the list; only an owner changes it (12/10/26).
 
 import { useCallback, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { useMe } from "@/components/CurrentUser";
 import { getDb } from "@/components/data/StaffData";
 import { useLive } from "@/components/data/useLive";
 import { useToast } from "@/components/Toast";
@@ -23,6 +24,7 @@ async function loadAll(db: SupabaseClient) {
 export default function OwnersSetup() {
   const db = getDb();
   const toast = useToast();
+  const me = useMe();
   const load = useCallback((d: SupabaseClient) => loadAll(d), []);
   const { data, refresh } = useLive("pnl-owners", load, ["pnl_owners"]);
   const [name, setName] = useState("");
@@ -35,13 +37,30 @@ export default function OwnersSetup() {
   };
   const free = data.people.filter((x) => !data.owners.some((o) => o.profile_id === x.id));
   const nameOf = (id: string | null) => data.people.find((x) => x.id === id)?.display_name ?? "";
+  const isOwner = data.owners.some((o) => o.profile_id === me.id);
+
+  if (!isOwner)
+    return (
+      <section className="panel mt-3" aria-labelledby="pnl-owners">
+        <h3 id="pnl-owners">Owners</h3>
+        <p className="small muted mt-1">The owners review the Weekly P&amp;L. Only an owner can change this list.</p>
+        <ul className="m-0 list-none p-0">
+          {data.owners.map((o) => (
+            <li key={o.id} className="border-t border-line py-1.5">
+              <b>{o.name}</b>
+              {!o.profile_id && <span className="small muted"> · no login yet</span>}
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
 
   return (
     <section className="panel mt-3" aria-labelledby="pnl-owners">
       <h3 id="pnl-owners">Owners</h3>
       <p className="small muted mt-1">
         The owners review the Weekly P&amp;L: &quot;Reviewed by&quot; lists them, and only they see Review. Any admin can still
-        close and reopen a week. Someone with no login yet is added by name; link them to their user once they have one.
+        close and reopen a week. Only an owner can change this list. Someone with no login yet is added by name; link them to their user once they have one.
       </p>
       <ul className="m-0 list-none p-0">
         {data.owners.map((o) => (
