@@ -327,3 +327,54 @@ export function deviceId(): string {
     return fallbackDevice;
   }
 }
+
+/** An order line with a part From freezer (12/11/26), for "Held for orders" and Free. */
+export type FreezerOrderLine = {
+  order_id: string;
+  week_id: string;
+  customer_id: string;
+  product_id: string;
+  qty: number;
+  unit: string | null;
+  freezer_qty: number;
+};
+
+/**
+ * Order lines From freezer in this week and later, and what freezer boxes
+ * already packed on them took out (order id -> product id -> qty), so only
+ * what's still to pack is held. Empty before its migration runs.
+ */
+export async function loadFreezerOrderLines(
+  db: SupabaseClient,
+  fromWeek: string,
+): Promise<{ lines: FreezerOrderLine[]; packed: Map<string, Record<string, number>> }> {
+  const empty = { lines: [], packed: new Map<string, Record<string, number>>() };
+  const { data, error } = await db
+    .from("order_lines")
+    .select("order_id, product_id, qty, unit, freezer_qty, orders!inner(week_id, customer_id)")
+    .not("freezer_qty", "is", null)
+    .gte("orders.week_id", fromWeek);
+  if (error) return empty;
+  type Row = { order_id: string; product_id: string; qty: number | string; unit: string | null; freezer_qty: number | string; orders: { week_id: string; customer_id: string } | { week_id: string; customer_id: string }[] };
+  const lines: FreezerOrderLine[] = ((data ?? []) as unknown as Row[]).map((r) => {
+    const o = Array.isArray(r.orders) ? r.orders[0] : r.orders;
+    return { order_id: r.order_id, week_id: o.week_id, customer_id: o.customer_id, product_id: r.product_id, qty: Number(r.qty), unit: r.unit, freezer_qty: Number(r.freezer_qty) };
+  });
+  const packed = new Map<string, Record<string, number>>();
+  const orderIds = [...new Set(lines.map((l) => l.order_id))];
+  if (!orderIds.length) return { lines, packed };
+  // Boxes packed on those orders that came out of the freezer (freezer_takes.packing_weight_id).
+  const w = await db.from("packing_weights").select("id, order_id, product_id").in("order_id", orderIds);
+  const boxes = (w.data ?? []) as { id: string; order_id: string; product_id: string }[];
+  if (w.error || !boxes.length) return { lines, packed };
+  const t = await db.from("freezer_takes").select("packing_weight_id, qty").in("packing_weight_id", boxes.map((b) => b.id));
+  const byBox = new Map(boxes.map((b) => [b.id, b]));
+  for (const r of (t.data ?? []) as { packing_weight_id: string; qty: number | string }[]) {
+    const b = byBox.get(r.packing_weight_id);
+    if (!b) continue;
+    const m = packed.get(b.order_id) ?? {};
+    m[b.product_id] = (m[b.product_id] ?? 0) + Number(r.qty);
+    packed.set(b.order_id, m);
+  }
+  return { lines, packed };
+}

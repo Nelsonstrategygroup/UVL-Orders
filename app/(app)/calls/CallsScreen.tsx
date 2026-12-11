@@ -16,7 +16,7 @@ import { useToast } from "@/components/Toast";
 import { useWeek, WeekBar } from "@/components/Week";
 import { callQueue, displayName, isDone, orderingCustomers } from "@/lib/calc/customers";
 import { addDays, ago, niceDate, todayName } from "@/lib/dates";
-import { setOrder } from "@/lib/db/save";
+import { setOrder, setOrderFreezer } from "@/lib/db/save";
 import type { Customer, Order, OrderStatus, Qty, Units } from "@/lib/db/types";
 import { hasLines, snapshot, STATUS_LABEL } from "@/lib/orders";
 
@@ -118,9 +118,16 @@ export default function CallsScreen() {
    * Save an answer. Undo only when there's no other way back (Lucas, 10/22/26):
    * "No order this week" clears the lines; a status can just be tapped again.
    */
-  async function apply(change: { status: OrderStatus; notes?: string; lines?: Qty; units?: Units }, message: string, undoable = false) {
+  async function apply(
+    change: { status: OrderStatus; notes?: string; lines?: Qty; units?: Units },
+    message: string,
+    undoable = false,
+    /** "Same as last week" carries last week's From freezer amounts (12/11/26). */
+    freezer?: Qty,
+  ) {
     const cid = current.id;
     const before = snapshot(data!.orders.get(cid));
+    const beforeFreezer = data!.orders.get(cid)?.freezer ?? {};
     const next: Order = {
       id: order?.id ?? "",
       customer_id: cid,
@@ -128,12 +135,13 @@ export default function CallsScreen() {
       notes: change.notes ?? before.notes,
       lines: change.lines ?? before.lines,
       units: change.units ?? (change.lines ? {} : before.units),
+      ...(freezer && Object.keys(freezer).length ? { freezer } : {}),
     };
     patchOrder(cid, next);
     setPickedId(cid);
     setAfterId(cid);
     window.scrollTo(0, 0);
-    const err = await setOrder(db, { week, customerId: cid, ...change });
+    const err = (await setOrder(db, { week, customerId: cid, ...change })) ?? (freezer ? await setOrderFreezer(db, week, cid, freezer, true) : null);
     refresh();
     if (err) {
       setAfterId(null);
@@ -146,6 +154,7 @@ export default function CallsScreen() {
       setAfterId(null);
       setPickedId(cid);
       await setOrder(db, { week, customerId: cid, ...before });
+      if (freezer) await setOrderFreezer(db, week, cid, beforeFreezer, true);
       refresh();
     });
   }
@@ -169,7 +178,7 @@ export default function CallsScreen() {
                 ? "Saved. Read this back to them:"
                 : "Saved."}
         </p>
-        {status === "ordered" && <ReadBack lines={order?.lines ?? {}} units={order?.units} products={catalog.products} extra={order?.extra} />}
+        {status === "ordered" && <ReadBack lines={order?.lines ?? {}} units={order?.units} products={catalog.products} extra={order?.extra} freezer={order?.freezer} />}
         {status === "ordered" && canAnswer && (
           <button type="button" className="bigbtn alt" onClick={() => setEditingId(current.id)}>
             Fix something
@@ -202,12 +211,12 @@ export default function CallsScreen() {
         {status === "ordered" ? (
           <>
             <p className="mt-3 mb-0">Already ordered this week:</p>
-            <ReadBack lines={order?.lines ?? {}} units={order?.units} products={catalog.products} extra={order?.extra} />
+            <ReadBack lines={order?.lines ?? {}} units={order?.units} products={catalog.products} extra={order?.extra} freezer={order?.freezer} />
           </>
         ) : hasPrev ? (
           <>
             <p className="mt-3 mb-0">Last week they ordered:</p>
-            <ReadBack lines={prevLines} units={prev?.units} products={catalog.products} />
+            <ReadBack lines={prevLines} units={prev?.units} products={catalog.products} freezer={prev?.freezer} />
           </>
         ) : (
           <p className="muted">No order last week.</p>
@@ -217,7 +226,7 @@ export default function CallsScreen() {
             type="button"
             className="bigbtn"
             onClick={() =>
-              void apply({ status: "ordered", lines: { ...prevLines }, units: { ...(prev?.units ?? {}) } }, "Copied last week's order")
+              void apply({ status: "ordered", lines: { ...prevLines }, units: { ...(prev?.units ?? {}) } }, "Copied last week's order", false, { ...(prev?.freezer ?? {}) })
             }
           >
             Same as last week

@@ -87,7 +87,7 @@ export default function WeekScreen() {
       const parent = cu?.parent_customer_id ? customers.byId.get(cu.parent_customer_id) : undefined;
       const name = cu ? labelCustomer(cu.name, parent?.name) : "";
       // What it goes out as ("Only if extra" lines: what they'll get), as Packing prints it.
-      return { customer: name, sortKey: name, ...willGetLines(o) };
+      return { customer: name, sortKey: name, ...willGetLines(o, catalog.productById) };
     }),
     catalog.productById,
     catalog.boxes,
@@ -106,7 +106,7 @@ export default function WeekScreen() {
   const answered = ordering.filter((cu) => isDone(data.orders.get(cu.id)?.status)).length;
   // A line is packed once it has a weight or is marked not filled.
   const { done: linesPacked, total: linesTotal } = packStats(
-    [...data.orders.values()].map((o) => ({ o, ...willGetLines(o) })).map(({ o, lines, units }) => ({
+    [...data.orders.values()].map((o) => ({ o, ...willGetLines(o, catalog.productById) })).map(({ o, lines, units }) => ({
       // Products packed in one box (Heart, Liver, Kidney) are one line, as on Packing (11/10/26).
       lines: packRows(
         Object.entries(lines)

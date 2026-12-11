@@ -139,3 +139,19 @@ export function splitLines(lines: Qty, freezer: Qty | undefined): { fresh: Qty; 
   }
   return { fresh, frozen };
 }
+
+/**
+ * An amount in the product's own unit back in the unit a line was taken in
+ * (the other way from toProductUnit): pieces to pounds by the weight per
+ * piece, packs and pieces by the pack size. Unknown weight: unchanged.
+ */
+export function toLineUnit(n: number, lineUnit: string | undefined, p: UnitProduct): number {
+  if (!lineUnit || lineUnit === p.unit) return n;
+  const per = p.pieces_per_pack ?? 0;
+  if (per > 0 && lineUnit === "pack" && p.unit === "each") return r3(n / per);
+  if (per > 0 && lineUnit === "each" && p.unit === "pack") return r3(n * per);
+  const w = p.lb_per_unit ?? 0;
+  if (lineUnit === "lb") return w > 0 ? r3(n * w) : n;
+  if (p.unit === "lb") return w > 0 ? r3(n / w) : n;
+  return n;
+}
