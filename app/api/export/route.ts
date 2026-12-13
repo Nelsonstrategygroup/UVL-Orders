@@ -1,14 +1,15 @@
 // GET /api/export: every table as CSV in one zip (SPEC 5.10). Admins only.
 // ?format=xlsx gives one Excel workbook instead, a sheet per table.
-// Reads with the admin's own session, so RLS still applies (admins can read
-// every table); the service role key isn't needed.
+// Checks the caller is an admin, then reads with the service role (server only)
+// so every table comes out whole, even rows RLS keeps to their own person
+// (P&L reviews, saved settings). Admins can already see every area.
 
 import JSZip from "jszip";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { todayISO } from "@/lib/dates";
 import { EXPORT_TABLES, exportReadme, toCsv, toSheet } from "@/lib/export";
 import { xlsxFile, XLSX_TYPE, type Sheet } from "@/lib/xlsx";
-import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const PAGE = 1000;
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
     return new Response("Only an admin can export all data.", { status: 403 });
   }
 
-  const db = await createClient();
+  const db = createAdminClient();
   const zip = new JSZip();
   const counts: { table: string; rows: number }[] = [];
   const sheets: Sheet[] = [];

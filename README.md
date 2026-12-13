@@ -127,7 +127,7 @@ Set these by hand in the Supabase dashboard. They are not stored in the repo.
   list, one customer's order history, sales over a date range, and freezer on hand. Built in
   `lib/reports.ts` (tested in `lib/reports.test.ts`). The Orders screen and each customer's page
   also have their own download button.
-- **Export all data** (admins): Setup, Your records. Downloads every table as a CSV file in one
+- **Export all data** (admins): Setup, Your records. Downloads every table (`lib/export.ts`; its test checks the list against the migrations) as a CSV file in one
   zip, with a README listing the order to load them into a new database.
 - **Questions waiting on Kathy and Chris**: [docs/questions-for-kathy-and-chris.md](docs/questions-for-kathy-and-chris.md).
 
@@ -178,9 +178,11 @@ setting is an environment variable, every database change is a migration in
    - create a new project, run `npx supabase link --project-ref NEW_REF` and
      `npx supabase db push`, then load the data export (the CSV zip from Setup > "Export all
      data", built in Phase 6) table by table with the Supabase Table Editor's CSV import or `psql \copy`.
-     Load in this order so links line up: parts, size_classes, cut_specs, products,
-     product_part_uses, customers, customer_contacts, weeks, orders, order_lines,
-     cut_sheets, then the rest. Logins are not in the export: recreate people with
+     Load the tables in the order the export's README.txt lists, so links line up.
+     parts, customers and invoices also point at rows of their own table (`made_from`,
+     `parent_customer_id`, `replaces_id`): load those with that column blank, then fill it in.
+     Files are not in the export: copy the Storage buckets (box-photos, kill-sheets,
+     pnl-files, shipping-docs, truck-files) across too. Logins are not in the export: recreate people with
      `npm run create-admin` and the Users screen, then load `profiles` rows only for
      matching ids, or skip `profiles` and re-add people.
 3. **Environment variables.** Update all four in Vercel with the new Supabase URL and keys
