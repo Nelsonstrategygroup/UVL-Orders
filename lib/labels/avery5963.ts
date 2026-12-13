@@ -605,22 +605,36 @@ export async function alignmentPdf(offset: Offset = { x: 0, y: 0 }): Promise<Uin
  * and centered, to stick on freezer boxes or packs. `count` labels from
  * position `start` (1 to 10) on the first sheet, so a part-used sheet can be finished.
  */
+/** Width a Previously Frozen label's snowflake and words may take: the label less the band and padding. */
+export const PF_ROOM = 288 - 11 - 14;
+
 export async function previouslyFrozenPdf(count: number, start = 1, offset: Offset = { x: 0, y: 0 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle("Previously Frozen labels (Avery 5963)");
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const pages: PDFPage[] = [];
-  const size = 34;
   const lines = ["Previously", "Frozen"];
+  // Like the freezer box labels (Lucas, 12/13/26): the light blue band down the left edge and the
+  // snowflake, beside the words in black (clear on a black and white printer). Centered as a group.
+  const r = 24;
+  const gap = 12;
+  const left = 7 + 4; // clear of the band
+  const room = PF_ROOM - 2 * r - gap;
+  const size = Math.min(34, ...lines.map((t) => (34 * room) / bold.widthOfTextAtSize(t, 34)));
   const lead = size * 1.1;
+  const textW = Math.max(...lines.map((t) => bold.widthOfTextAtSize(t, size)));
   for (const { page, slot } of placeLabels(Math.max(0, Math.floor(count)), start)) {
     while (pages.length <= page) pages.push(doc.addPage([PAGE.w, PAGE.h]));
+    const pg = pages[page];
     const b = slotBox(slot, offset);
-    // Two lines centered in the label: the block's middle at the label's middle.
-    const blockTop = b.y + b.h / 2 + (lead + size * ASCENT) / 2;
-    lines.forEach((t, i) =>
-      pages[page].drawText(t, { x: b.x + (b.w - bold.widthOfTextAtSize(t, size)) / 2, y: blockTop - size * ASCENT - i * lead, size, font: bold, color: rgb(0, 0, 0) }),
-    );
+    pg.drawRectangle({ x: b.x + 2.5, y: b.y + 4, width: 4.5, height: b.h - 8, color: ICE });
+    const x0 = b.x + left + (b.w - left - 2 * r - gap - textW) / 2;
+    const cy = b.y + b.h / 2;
+    drawSnowflake(pg, x0 + r, cy, r);
+    // Two lines: the block's middle at the label's middle.
+    const blockTop = cy + (lead + size * ASCENT) / 2;
+    const tx = x0 + 2 * r + gap;
+    lines.forEach((t, i) => pg.drawText(t, { x: tx + (textW - bold.widthOfTextAtSize(t, size)) / 2, y: blockTop - size * ASCENT - i * lead, size, font: bold, color: rgb(0, 0, 0) }));
   }
   if (!pages.length) doc.addPage([PAGE.w, PAGE.h]);
   return doc.save();
