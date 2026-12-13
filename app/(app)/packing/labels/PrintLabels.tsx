@@ -10,14 +10,22 @@
 // left blank, with "Legs · page 1 of 2" in the top margin. Reprints (Print
 // selected, Print one category) always print continuously from "Start at
 // label" (Lucas, 11/30/26).
+//
+// Freezer pull (12/13/26): freezer labels never share a sheet with fresh ones.
+// They start a new sheet after the fresh labels, by category ("Freezer pull ·
+// Racks") when each category starts a new sheet, else all together.
 
 import { useState } from "react";
 import { getLabelOffset } from "@/components/labelOffset";
 import { useToast } from "@/components/Toast";
-import { alignmentPdf, labelsPdf, parseRange, PER_SHEET, type PrintLabel, type SheetSection } from "@/lib/labels/avery5963";
+import { alignmentPdf, labelsPdf, parseRange, PER_SHEET, placeSections, type PrintLabel, type SheetSection } from "@/lib/labels/avery5963";
+import { FROM_FREEZER } from "@/lib/calc/fromFreezer";
+import { categoryRuns, printSections } from "@/lib/labels/printSections";
+
+export { categoryRuns, printSections };
 
 /** Open a PDF in a new tab to print. The tab is opened on the tap, so it isn't blocked. */
-async function openPdf(make: () => Promise<Uint8Array>, name: string) {
+export async function openPdf(make: () => Promise<Uint8Array>, name: string) {
   const tab = window.open("", "_blank");
   const bytes = await make();
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
@@ -33,17 +41,6 @@ async function openPdf(make: () => Promise<Uint8Array>, name: string) {
 }
 
 export type PrintRow = PrintLabel & { key: string; print: string; productId: string; customer: string; category: string };
-
-/** Rows in report order as runs of one category each: "Legs" 12, "Loins" 3. */
-export function categoryRuns(rows: { category: string }[]): SheetSection[] {
-  const runs: SheetSection[] = [];
-  for (const r of rows) {
-    const last = runs[runs.length - 1];
-    if (last && last.name === r.category) last.count++;
-    else runs.push({ name: r.category, count: 1 });
-  }
-  return runs;
-}
 
 export default function PrintLabels({
   rows,
@@ -83,9 +80,13 @@ export default function PrintLabels({
   const runs = categoryRuns(rows);
   const hasCats = rows.some((r) => r.category);
   const sheetsOn = hasCats && bySheet;
-  const sheetBlanks = runs.reduce((n, r) => n + (PER_SHEET - (r.count % PER_SHEET)) % PER_SHEET, 0);
-  const sheetCount = runs.reduce((n, r) => n + Math.ceil(r.count / PER_SHEET), 0);
+  const allSections = printSections(rows, sheetsOn, start);
+  const sheetPlan = placeSections(printSections(rows, true, 1) ?? []);
+  const sheetBlanks = sheetPlan.blanks;
+  const sheetCount = new Set(sheetPlan.places.map((p) => p.page)).size;
   const catRows = rows.filter((r) => r.category === oneCat);
+  // Freezer pull on its own: its sheets as Print all lays them out; any other category continuous.
+  const catSections = oneCat === FROM_FREEZER ? printSections(catRows, sheetsOn, start) : undefined;
 
   async function print(list: PrintRow[], all: boolean, sections?: SheetSection[]) {
     if (!list.length) return;
@@ -127,11 +128,11 @@ export default function PrintLabels({
                   type="button"
                   className="btn"
                   disabled={busy || !rows.length}
-                  onClick={() => void print(rows, true, sheetsOn ? runs : undefined)}
+                  onClick={() => void print(rows, true, allSections)}
                 >
                   Print all ({rows.length})
                 </button>
-                <button type="button" className="btn ghost" disabled={busy || !chosen.length} onClick={() => void print(chosen, false)}>
+                <button type="button" className="btn ghost" disabled={busy || !chosen.length} onClick={() => void print(chosen, false, printSections(chosen, false, start))}>
                   Print selected ({chosen.length})
                 </button>
               </div>
@@ -152,6 +153,9 @@ export default function PrintLabels({
                       {sheetBlanks ? `, ${sheetBlanks} label${sheetBlanks === 1 ? "" : "s"} left blank` : ""}. Print all starts at label 1. Reprints
                       print continuously.
                     </span>
+                  )}
+                  {!sheetsOn && rows.some((r) => r.fromFreezer) && (
+                    <span className="small muted">Freezer labels still start on a new sheet of their own.</span>
                   )}
                 </fieldset>
               )}
@@ -192,7 +196,7 @@ export default function PrintLabels({
                       </option>
                     ))}
                   </select>
-                  <button type="button" className="btn ghost" disabled={busy || !catRows.length} onClick={() => void print(catRows, false)}>
+                  <button type="button" className="btn ghost" disabled={busy || !catRows.length} onClick={() => void print(catRows, false, catSections)}>
                     Print
                   </button>
                 </span>

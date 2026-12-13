@@ -226,6 +226,13 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
         return { kind: "done", note: `A freezer box wasn't matched: ${r.error.message}` };
       return classify(r.error, r.status);
     }
+    case "freezer-skip": {
+      const r = await withTimeout(db.rpc("record_freezer_skip", { p_client_id: a.client_id, p_box_id: a.box_id }).setHeader(SOURCE_HEADER, src));
+      // The box didn't save (a duplicate, say), or the database is from before 12/13/26: nothing to note.
+      if (r.error && ["P0002", "PGRST202", "42883"].includes(r.error.code ?? ""))
+        return { kind: "done", note: `A newer freezer box wasn't noted: ${r.error.message}` };
+      return classify(r.error, r.status);
+    }
     case "freezer-remove": {
       const found = await withTimeout(db.from("freezer_boxes").select("id").eq("client_id", a.client_id).maybeSingle());
       if (found.error) return classify(found.error, found.status);

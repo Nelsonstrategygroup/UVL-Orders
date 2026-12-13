@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { countText, daysIn, freeText, freezerRows, freezerTotals, heldText, isBulkLine, type ViewBox, type ViewProduct } from "./freezerView";
+import { byOldest, countText, daysIn, freeText, freezerRows, freezerTotals, heldText, isBulkLine, type ViewBox, type ViewProduct } from "./freezerView";
 
 const P: ViewProduct[] = [
   { id: "racks", name: "Racks", unit: "each", sort: 1, active: true, fresh_only: false },
@@ -69,6 +69,16 @@ describe("freezerRows", () => {
 
   test("oldest first", () => {
     expect(get("racks").boxes.map((b) => b.added_on)).toEqual(["2026-11-17", "2026-11-17", "2026-11-17", "2026-11-30", "2026-11-30"]);
+  });
+
+  test("oldest first matches the pull order: pack date, then date in, then serial (12/13/26)", () => {
+    const b = [
+      box({ product_id: "racks", id: "a", added_on: "2026-11-30", pack_date: null, serial: "1" }),
+      box({ product_id: "racks", id: "b", added_on: "2026-12-07", pack_date: "2026-10-19", serial: "9" }),
+      box({ product_id: "racks", id: "c", added_on: "2026-11-17", pack_date: "2026-10-26", serial: "2" }),
+      box({ product_id: "racks", id: "d", added_on: "2026-12-07", pack_date: "2026-10-19", serial: "5" }),
+    ].sort(byOldest);
+    expect(b.map((x) => x.id)).toEqual(["d", "b", "c", "a"]);
   });
 
   test("some counted: what's known plus the boxes not counted", () => {

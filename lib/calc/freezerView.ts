@@ -80,11 +80,15 @@ export function boxCount(b: ViewBox): number | null {
   return b.count_in_box == null ? null : r2(b.count_in_box * share(b));
 }
 
-/** Oldest first: date in, then pack date, then when it was saved. */
+/**
+ * Oldest first, the order boxes are pulled in (Lucas, 12/13/26): pack date (not recorded last),
+ * then date in, then serial (none last), then when it was saved.
+ */
 export function byOldest(a: ViewBox, b: ViewBox): number {
   return (
-    a.added_on.localeCompare(b.added_on) ||
     (a.pack_date ?? "9999").localeCompare(b.pack_date ?? "9999") ||
+    a.added_on.localeCompare(b.added_on) ||
+    (a.serial ?? "~").localeCompare(b.serial ?? "~") ||
     a.created_at.localeCompare(b.created_at)
   );
 }

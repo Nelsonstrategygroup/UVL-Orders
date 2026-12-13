@@ -206,7 +206,7 @@ describe("the label layout (10/24/26)", async () => {
     expect(l.boxText.text).toBe("Box");
     expect(l.boxMore.map((t) => t.text)).toEqual(["of"]);
     expect(l.blanks).toHaveLength(2);
-    expect(l.blanks[1].x + l.blanks[1].w).toBeLessThan(l.labelNo.x);
+    expect(l.blanks[1].x + l.blanks[1].w).toBeLessThan(l.labelNo!.x);
     expect(l.boxText.y).toBeGreaterThan(l.band!.y + l.band!.h);
   });
 
@@ -223,7 +223,7 @@ describe("the label layout (10/24/26)", async () => {
     expect(l.inv.y - l.inv.size * 0.718).toBeCloseTo(0.18 * 72);
     expect(L({ inv: null }).inv.text).toBe("INV# ______");
     // Only once: not with the label number any more.
-    expect(l.labelNo.text).not.toContain("INV");
+    expect(l.labelNo!.text).not.toContain("INV");
   });
 
   // The longest customer and location in the system (PCC #24 Central District), and longer, on both kinds of label.
@@ -289,9 +289,9 @@ describe("the label layout (10/24/26)", async () => {
     expect(l.boxTag).not.toBeNull();
     expect(l.boxText.text).toBe("BOX 10 OF 12");
     expect(l.typeText!.text).toBe("ROLL STOCK");
-    expect(l.labelNo.text).toBe("label 168");
-    expect(l.boxTag!.x + l.boxTag!.w).toBeLessThan(l.labelNo.x);
-    expect(l.labelNo.x + l.labelNo.w).toBeLessThan(l.typeTag!.x);
+    expect(l.labelNo!.text).toBe("label 168");
+    expect(l.boxTag!.x + l.boxTag!.w).toBeLessThan(l.labelNo!.x);
+    expect(l.labelNo!.x + l.labelNo!.w).toBeLessThan(l.typeTag!.x);
   });
 
   it("a single-box label never shows the red tag", () => {
@@ -305,7 +305,95 @@ describe("the label layout (10/24/26)", async () => {
     const l = L({ boxType: "?" });
     expect(l.typeTag).toBeNull();
     expect(l.typeText).toBeNull();
-    const all = [...l.dest, ...l.qtyLines, ...l.productLines, l.boxText, l.labelNo].map((x) => x.text).join(" ");
+    const all = [...l.dest, ...l.qtyLines, ...l.productLines, l.boxText, l.labelNo!].map((x) => x.text).join(" ");
     expect(all).not.toContain("?");
+  });
+});
+
+describe("freezer labels (12/13/26, Option A)", async () => {
+  const { PDFDocument: Doc, StandardFonts } = await import("pdf-lib");
+  const { layoutLabel } = await import("./avery5963");
+  const doc = await Doc.create();
+  const bf = await doc.embedFont(StandardFonts.HelveticaBold);
+  const rf = await doc.embedFont(StandardFonts.Helvetica);
+  const measure = { bold: (t: string, s: number) => bf.widthOfTextAtSize(t, s), regular: (t: string, s: number) => rf.widthOfTextAtSize(t, s) };
+  const L = (over: Partial<PrintLabel>) => layoutLabel({ ...label(14), ...over }, measure);
+  const pull = "Pull 2629210156 · packed 10/19/26 · lot 111326";
+
+  it("nothing above the bottom line moves or shrinks against a fresh label", () => {
+    for (const name of ["Emerson", "PCC #24 Central District, Seattle"]) {
+      const fresh = L({ name, location: "", inv: "3006", pallet: "P3" });
+      const frozen = L({ name, location: "", inv: "3006", pallet: "P3", fromFreezer: true, pull });
+      expect(frozen.dest).toEqual(fresh.dest);
+      expect(frozen.qtyBox).toEqual(fresh.qtyBox);
+      expect(frozen.band).toEqual(fresh.band);
+      expect(frozen.productLines).toEqual(fresh.productLines);
+      expect(frozen.inv).toEqual(fresh.inv);
+      expect(frozen.pallet).toEqual(fresh.pallet);
+    }
+  });
+
+  it("the box to pull sits in the top middle, clear of the pallet and INV#, and above the customer", () => {
+    for (const pallet of ["P3", "P___", "P12"]) {
+      const l = L({ fromFreezer: true, pull, inv: "3006", pallet, name: "PCC", location: "#24 Central District" });
+      const p = l.pullLine!;
+      expect(p.text).toBe("Pull 2629210156 · packed 10/19/26 · lot 111326");
+      expect(p.size).toBeGreaterThanOrEqual(5.5);
+      expect(p.x).toBeGreaterThan(l.pallet.x + l.pallet.w);
+      expect(p.x + measure.regular(p.text, p.size)).toBeLessThan(l.inv.x);
+      for (const d of l.dest) expect(d.y - d.size * 0.718).toBeGreaterThan(p.y + 2);
+    }
+  });
+
+  it("the snowflake and PREVIOUSLY FROZEN fit between the box count and the box type, even the widest", () => {
+    const l = L({ fromFreezer: true, pull, number: 168, boxNo: 10, boxCount: 12, boxType: "Roll Stock" });
+    const m = l.freezerMark!;
+    expect(m.text.text).toBe("PREVIOUSLY FROZEN");
+    expect(m.text.size).toBeGreaterThanOrEqual(7.5);
+    expect(m.cx - m.r).toBeGreaterThan(l.boxTag!.x + l.boxTag!.w);
+    const end = l.labelNo ? l.labelNo.x + l.labelNo.w : m.text.x + measure.bold(m.text.text, m.text.size);
+    expect(end).toBeLessThan(l.typeTag!.x);
+    expect(m.r * 2).toBeLessThanOrEqual(0.21 * 72);
+    // A simple label keeps its number.
+    const s = L({ fromFreezer: true, pull, boxNo: 1, boxCount: 1, boxType: "MVM" });
+    expect(s.labelNo?.text).toBe("label 14");
+    expect(s.freezerMark!.text.size).toBe(10);
+  });
+
+  it("a short label says so where the box would be, and NOT IN FREEZER", () => {
+    const l = L({ fromFreezer: true, short: "Short: 4 racks not in freezer" });
+    expect(l.pullLine).toMatchObject({ text: "Short: 4 racks not in freezer", bold: true });
+    expect(l.freezerMark!.text.text).toBe("NOT IN FREEZER");
+  });
+
+  it("fresh labels don't change: no edge, no snowflake, no pull line", () => {
+    const l = L({});
+    expect(l.edge).toBeUndefined();
+    expect(l.freezerMark).toBeUndefined();
+    expect(l.pullLine).toBeUndefined();
+  });
+
+  it("freezer labels make a PDF, with the Freezer pull heading", async () => {
+    const pdf = await labelsPdf([{ ...label(1), fromFreezer: true, pull }, { ...label(2), fromFreezer: true, short: "Short: 2 not in freezer" }], {
+      sections: [{ name: "Freezer pull · Racks", count: 2 }],
+    });
+    expect((await PDFDocument.load(pdf)).getPageCount()).toBe(1);
+  });
+
+  it("a section can start part way down a sheet, and one with no name has no heading", () => {
+    const { places, headings, blanks } = placeSections([
+      { name: "", count: 4, start: 8 },
+      { name: "Freezer pull", count: 2 },
+    ]);
+    expect(places).toEqual([
+      { page: 0, slot: 8 },
+      { page: 0, slot: 9 },
+      { page: 0, slot: 10 },
+      { page: 1, slot: 1 },
+      { page: 2, slot: 1 },
+      { page: 2, slot: 2 },
+    ]);
+    expect(headings).toEqual([{ page: 2, name: "Freezer pull", pageNo: 1, pageCount: 1 }]);
+    expect(blanks).toBe(9 + 8);
   });
 });
