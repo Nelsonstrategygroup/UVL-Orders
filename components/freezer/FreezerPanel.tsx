@@ -52,6 +52,9 @@ export default function FreezerPanel(props: {
   // Free for this line, in the freezer's unit (lb for pound products): Freezer's Free plus what this line holds itself.
   const free = row ? (row.free == null ? null : row.free + ownHold) : 0;
   const heldOthers = row ? Math.max(0, row.held - ownHold) : 0;
+  // Some boxes not counted (12/13/26): what the counted boxes leave free is the least there is.
+  const uncounted = row?.count?.uncounted ?? 0;
+  const atLeast = row?.count && free == null ? Math.max(0, row.count.known + row.notInBox - row.held + ownHold) : null;
 
   function trySave() {
     if (!(asked > 0)) return onSave(null);
@@ -64,7 +67,8 @@ export default function FreezerPanel(props: {
   const short = check?.kind === "short" ? check : null;
   const keepLine = short ? Math.max(0, Math.min(asked, toLineUnit(short.free, unit, p))) : 0;
   const restLine = short ? Math.max(0, Math.round((asked - keepLine) * 1000) / 1000) : 0;
-  const unknown = free == null && asked > 0;
+  // Only worth a word when the counted boxes don't cover it.
+  const unknown = free == null && asked > 0 && toProductUnit(asked, unit, p) > (atLeast ?? 0);
 
   return (
     <div className="fzpanel" role="group" aria-label={`${p.name} from the freezer`}>
@@ -79,7 +83,12 @@ export default function FreezerPanel(props: {
         </p>
       )}
       <p className="small mt-0 mb-2">
-        Free: {free == null ? `count not known (${boxes(row?.boxes.length ?? 0)})` : `${fmt(Math.max(0, free))} ${countWord(rowUnit, Math.max(0, free))}`}
+        Free:{" "}
+        {free != null
+          ? `${fmt(Math.max(0, free))} ${countWord(rowUnit, Math.max(0, free))}`
+          : atLeast
+            ? `at least ${fmt(atLeast)} ${countWord(rowUnit, atLeast)} (${boxes(uncounted)} not counted)`
+            : `count not known (${boxes(uncounted || (row?.boxes.length ?? 0))} not counted)`}
       </p>
       <label className="small" htmlFor={`fz-${p.id}`}>
         How much of the {qtyText(qty, unit)} comes from the freezer?
@@ -109,7 +118,8 @@ export default function FreezerPanel(props: {
       </p>
       {unknown && (
         <p className="note warn small mt-2 mb-0">
-          The count in {boxes(row?.boxes.length ?? 0)} isn&apos;t known. Check the boxes before promising {qtyText(asked, unit)}.
+          {atLeast ? `Only ${fmt(atLeast)} counted ${countWord(rowUnit, atLeast)} ${atLeast === 1 ? "is" : "are"} free, and ` : ""}
+          {atLeast ? "the " : "The "}count in {boxes(uncounted || (row?.boxes.length ?? 0))} isn&apos;t known. Check the boxes before promising {qtyText(asked, unit)}.
         </p>
       )}
       {short && (
