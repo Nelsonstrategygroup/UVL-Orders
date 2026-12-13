@@ -8,12 +8,11 @@ const frozen = (sub: string, n: number) => Array.from({ length: n }, () => ({ ca
 describe("freezer labels on their own sheets (12/13/26)", () => {
   const rows = [...fresh("Legs", 12), ...fresh("Loins", 3), ...frozen("Legs", 2), ...frozen("Loins", 1)];
 
-  it("each category on a new sheet: the freezer ones too, after every fresh one, by their own category", () => {
+  it("each category on a new sheet: the freezer ones after every fresh one, all together, not by category", () => {
     expect(printSections(rows, true, 1)).toEqual([
       { name: "Legs", count: 12 },
       { name: "Loins", count: 3 },
-      { name: "Freezer pull · Legs", count: 2 },
-      { name: "Freezer pull · Loins", count: 1 },
+      { name: "Freezer pull", count: 3 },
     ]);
   });
 

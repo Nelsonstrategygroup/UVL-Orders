@@ -40,7 +40,7 @@ export async function openPdf(make: () => Promise<Uint8Array>, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export type PrintRow = PrintLabel & { key: string; print: string; productId: string; customer: string; category: string; subCategory?: string };
+export type PrintRow = PrintLabel & { key: string; print: string; productId: string; customer: string; category: string };
 
 export default function PrintLabels({
   rows,

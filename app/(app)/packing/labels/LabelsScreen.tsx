@@ -85,7 +85,6 @@ export default function LabelsScreen() {
           productId: l.productId,
           customer: l.customer,
           category: l.category,
-          ...(l.subCategory != null ? { subCategory: l.subCategory } : {}),
           number: nums.get(l.key)!.number,
           name: l.name,
           location: l.location,
