@@ -107,6 +107,13 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "deleted_records", order: ["id"] },
   { table: "party_documents", order: ["id"] },
   { table: "document_packages", order: ["id"] },
+  { table: "customer_invoice_requirements", order: ["customer_id"] },
+  { table: "customer_item_codes", order: ["id"] },
+  { table: "print_warning_overrides", order: ["id"] },
+  { table: "pl_trends_settings", order: ["id"] },
+  { table: "pnl_week_summaries", order: ["week_id"] },
+  { table: "pl_notes", order: ["id"] },
+  { table: "pl_trends_prefs", order: ["user_id"] },
   { table: "audit_log", order: ["id"] },
 ];
 
