@@ -1645,6 +1645,12 @@
   .cs-line.green {
     background: #73b87e;
   }
+  .cs-fz {
+    margin-top: 12px;
+    padding: 4px 8px;
+    border: 1px dashed #555;
+    font: 600 12px Arial, sans-serif;
+  }
   .cs-foot {
     display: grid;
     grid-template-columns: 150px 1fr;
@@ -4806,4 +4812,35 @@ table.simple tr.price-group th {
 }
 table.simple tr.price-group:first-child th {
   border-top: 0;
+}
+
+@layer components {
+  /* From freezer on an order line (12/11/26): a pale blue tag, and the panel under the line. */
+  .tag.freezer {
+    background: #dceaf6;
+    color: #1d4a72;
+    border: 0;
+    cursor: pointer;
+  }
+  .fzpanel {
+    border: 1px solid #b9d3ea;
+    background: #f2f7fc;
+    border-radius: 8px;
+    padding: 0.7rem 0.8rem;
+    margin: 0.25rem 0 0.6rem;
+  }
+  .fzpanel .fzinput {
+    width: 5.5rem;
+    font-size: 1.1rem;
+    padding: 0.4rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    text-align: center;
+  }
+  .fzpanel .btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+  }
 }

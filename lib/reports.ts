@@ -10,6 +10,7 @@ import { lineUnit, toProductUnit, unitWord } from "./calc/units";
 import { csvCell } from "./import/csv";
 import { boxCellText, type BoxLimit, type BoxType } from "./calc/boxes";
 import { fmt } from "./calc/num";
+import { freezerPart } from "./calc/fromFreezer";
 import type { CarcassReport } from "./calc/carcassReport";
 import { packedWith } from "./calc/packTogether";
 
@@ -148,6 +149,7 @@ export const PRODUCT_TOTAL_COLUMNS = [
   "Ordered",
   "Includes requested",
   "For half and whole",
+  "From freezer",
   "Total to cut",
   "Packed (lb)",
   "Short (lb)",
@@ -160,28 +162,38 @@ export function productTotalsTable(
   packed: Map<string, Qty>,
   halfWholeShort: Qty,
   /** Lines requested for this week, not confirmed yet: counted, and shown on their own (10/22/26). */
-  requested: { product_id: string; qty: number; unit: string | null }[] = [],
+  requested: { product_id: string; qty: number; unit: string | null; freezer_qty?: number | null }[] = [],
 ): Table {
   const rows: Cell[][] = [];
   for (const p of [...products].sort((a, b) => a.sort - b.sort)) {
     let ordered = 0;
     let got = 0;
     let customers = 0;
+    // From freezer (12/11/26): on the orders, not cut.
+    let frozen = 0;
     for (const o of orders) {
       // In the product's own unit (pounds of a piece product become pieces).
       const q = toProductUnit(o.lines[p.id] ?? 0, o.units?.[p.id], p);
       if (!q) continue;
       customers++;
       ordered += q;
+      const fz = freezerPart(o.lines[p.id] ?? 0, o.freezer?.[p.id]);
+      if (fz > 0) frozen += toProductUnit(fz, o.units?.[p.id], p);
       got += packed.get(o.id)?.[p.id] ?? 0;
     }
     let asked = 0;
-    for (const r of requested) if (r.product_id === p.id) asked += toProductUnit(r.qty, r.unit ?? undefined, p);
+    for (const r of requested) {
+      if (r.product_id !== p.id) continue;
+      asked += toProductUnit(r.qty, r.unit ?? undefined, p);
+      const fz = freezerPart(r.qty, r.freezer_qty);
+      if (fz > 0) frozen += toProductUnit(fz, r.unit ?? undefined, p);
+    }
     const hw = halfWholeShort[p.id] ?? 0;
     if (!ordered && !hw && !asked) continue;
     // Short in pounds only makes sense for products ordered by the pound.
     const short = p.unit === "lb" ? Math.max(0, ordered - got) : 0;
-    rows.push([week, p.name, p.group_name, p.unit, customers, ordered + asked, asked || "", hw || "", ordered + asked + hw, got || "", short || ""]);
+    const fz = Math.round(frozen * 1000) / 1000;
+    rows.push([week, p.name, p.group_name, p.unit, customers, ordered + asked, asked || "", hw || "", fz || "", Math.round((ordered + asked + hw - fz) * 1000) / 1000, got || "", short || ""]);
   }
   return table(PRODUCT_TOTAL_COLUMNS, rows);
 }

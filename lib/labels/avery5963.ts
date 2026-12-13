@@ -119,6 +119,8 @@ export type PrintLabel = {
   inv?: string | null;
   /** The store's planned pallet (Pallets > Plan pallets), top left: "P3"; blank prints "P___" to write in. */
   pallet?: string | null;
+  /** Filled from the freezer (12/11/26): a blue band and "FROM FREEZER" on the bottom line, so it goes to the freezer. */
+  fromFreezer?: boolean;
 };
 
 // The standard PDF fonts only have Western characters: swap the common
@@ -271,9 +273,11 @@ export function layoutLabel(l: PrintLabel, m: Measure): LabelLayout {
     dest = d.lines.map((text, i) => ({ text, x: PAD, y: lastBase - (d.lines.length - 1 - i) * d.size * 1.05, size: d.size }));
   }
 
-  const no = `label ${l.number}`;
-  const noW = m.regular(no, 6.5);
-  const labelNo = { text: no, x: (W - noW) / 2, y: midTag(6.5), size: 6.5, w: noW };
+  // From freezer (12/11/26): said in bold on the bottom line, with the label number.
+  const no = l.fromFreezer ? `FROM FREEZER · label ${l.number}` : `label ${l.number}`;
+  const noSize = l.fromFreezer ? 8.5 : 6.5;
+  const noW = l.fromFreezer ? m.bold(no, noSize) : m.regular(no, noSize);
+  const labelNo = { text: no, x: (W - noW) / 2, y: midTag(noSize), size: noSize, w: noW };
 
   if (l.writeIn?.length) return { dest, ruleY, labelNo, inv, pallet, ...writeInLayout(l.writeIn, itemTop, midTag, inner, m) };
 
@@ -423,6 +427,8 @@ function roundRect(w: number, h: number, r: number): string {
 const FOREST = cmyk(0.37, 0, 0.59, 0.63);
 const PALE = cmyk(0.04, 0, 0.08, 0.07);
 const BARN = rgb(0x7a / 255, 0x33 / 255, 0x27 / 255);
+/** From freezer boxes (12/11/26): a dark blue, so they stand apart from the green fresh labels. */
+const FREEZER_BLUE = rgb(0x1d / 255, 0x4a / 255, 0x72 / 255);
 
 function drawLabel(page: PDFPage, box: ReturnType<typeof slotBox>, l: PrintLabel, f: { regular: PDFFont; bold: PDFFont }) {
   const m: Measure = { bold: (t, s) => f.bold.widthOfTextAtSize(t, s), regular: (t, s) => f.regular.widthOfTextAtSize(t, s) };
@@ -441,7 +447,7 @@ function drawLabel(page: PDFPage, box: ReturnType<typeof slotBox>, l: PrintLabel
 
   if (L.qtyBox) rounded(L.qtyBox, LAYOUT.radius, { color: black });
   for (const t of L.qtyLines) text(t, f.bold, white);
-  if (L.band) rounded(L.band, LAYOUT.radius, { color: FOREST });
+  if (L.band) rounded(L.band, LAYOUT.radius, { color: l.fromFreezer ? FREEZER_BLUE : FOREST });
   for (const t of L.productLines) text(t, f.bold, white);
   // Write-in label: white boxes to write in on the green band, the names in white, what was ordered in pale green.
   for (const r of L.writeBoxes) rounded(r, LAYOUT.tagRadius, { color: white });
@@ -454,7 +460,8 @@ function drawLabel(page: PDFPage, box: ReturnType<typeof slotBox>, l: PrintLabel
     rounded(L.boxTag, LAYOUT.tagRadius, { color: BARN });
     text(L.boxText, f.bold, white);
   } else text(L.boxText, f.regular);
-  text(L.labelNo, f.regular, rgb(0.45, 0.45, 0.45));
+  if (l.fromFreezer) text(L.labelNo, f.bold, FREEZER_BLUE);
+  else text(L.labelNo, f.regular, rgb(0.45, 0.45, 0.45));
   text(L.inv, f.bold);
   text(L.pallet, f.bold);
   if (L.typeTag && L.typeText) {

@@ -89,6 +89,15 @@ export default function MohawkSheet({
           </div>
         ))}
 
+        {/* From freezer (12/11/26): on the order, not cut, so it isn't missing from the sheet. */}
+        {data.fromFreezer?.length ? (
+          <div className="cs-fz">
+            {data.fromFreezer.map((f) => (
+              <div key={f}>{f}</div>
+            ))}
+          </div>
+        ) : null}
+
         <div className="cs-foot">
           <div>
             Lambs Pulled From Inventory

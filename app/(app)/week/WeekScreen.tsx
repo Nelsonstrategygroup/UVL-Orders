@@ -24,6 +24,9 @@ import { legBreakdown, legBreakdownText, shortParts, weekNumbers } from "@/lib/c
 import { packPartIncludes, partPackSizes } from "@/lib/calc/packs";
 import { plannedExtras, sharedNote, sharedTakes, wholeLeft, wholeNeed, type PartRow } from "@/lib/calc/week";
 import { firmLines, weekCalc, willGetLines } from "@/lib/weekCalc";
+import { useFreezerStock } from "@/components/freezer/useFreezerStock";
+import { cutSheetFreezerLines } from "@/lib/calc/fromFreezer";
+import { countWord } from "@/lib/calc/freezerView";
 import ExtrasPanel from "./ExtrasPanel";
 import { qtyWords } from "@/lib/calc/carcassReport";
 import Working from "./Working";
@@ -50,6 +53,8 @@ export default function WeekScreen() {
   const seePacking = useCan("packing").view;
   const seeCalls = useCan("calls").view;
   const seeOrders = useCan("orders").view;
+  // Order lines From freezer (12/11/26): what's free, to warn when more is promised than there is.
+  const stock = useFreezerStock();
 
   if (loadError || error) return <p className="note bad">Couldn&apos;t load this week: {loadError || error}</p>;
   if (!catalog || !customers || !data)
@@ -87,7 +92,7 @@ export default function WeekScreen() {
       const parent = cu?.parent_customer_id ? customers.byId.get(cu.parent_customer_id) : undefined;
       const name = cu ? labelCustomer(cu.name, parent?.name) : "";
       // What it goes out as ("Only if extra" lines: what they'll get), as Packing prints it.
-      return { customer: name, sortKey: name, ...willGetLines(o) };
+      return { customer: name, sortKey: name, ...willGetLines(o, catalog.productById) };
     }),
     catalog.productById,
     catalog.boxes,
@@ -102,11 +107,21 @@ export default function WeekScreen() {
     return notWholePacks(o.lines, o.units, catalog.productById).map((x) => ({ ...x, customer: c ? displayName(c, customers.byId) : "A customer" }));
   });
 
+  // From freezer (12/11/26): listed so it's clear they aren't missing from the count, and a warning when more is promised than is free.
+  const fzLines = cutSheetFreezerLines(
+    [...data.orders.values()].map((o) => {
+      const cu = customers.byId.get(o.customer_id);
+      return { customer: cu ? displayName(cu, customers.byId) : "A customer", lines: o.lines, units: o.units, freezer: o.freezer };
+    }),
+    catalog.productById,
+  ).map((t) => t.replace("From freezer (not cut): ", ""));
+  const fzOver = (stock.view?.rows ?? []).filter((r) => (r.heldOrders ?? 0) > 0 && r.free != null && r.free < 0);
+
   const ordering = orderingCustomers(customers.list);
   const answered = ordering.filter((cu) => isDone(data.orders.get(cu.id)?.status)).length;
   // A line is packed once it has a weight or is marked not filled.
   const { done: linesPacked, total: linesTotal } = packStats(
-    [...data.orders.values()].map((o) => ({ o, ...willGetLines(o) })).map(({ o, lines, units }) => ({
+    [...data.orders.values()].map((o) => ({ o, ...willGetLines(o, catalog.productById) })).map(({ o, lines, units }) => ({
       // Products packed in one box (Heart, Liver, Kidney) are one line, as on Packing (11/10/26).
       lines: packRows(
         Object.entries(lines)
@@ -263,6 +278,17 @@ export default function WeekScreen() {
             )}
           </div>
         </div>
+        {fzLines.length > 0 && (
+          <p className="small mt-2 mb-0">
+            <span className="tag freezer">From freezer</span> not counted or cut: {fzLines.join("; ")}.
+          </p>
+        )}
+        {fzOver.map((r) => (
+          <p key={r.key} className="note warn small mt-2 mb-0">
+            From freezer: {r.name}, {fmt(-r.free!)} {countWord(r.unit, -r.free!)} more than is free in the freezer
+            {r.heldFor?.length ? ` (${r.heldFor.join(", ")})` : ""}. Cut the rest fresh, or check the freezer.
+          </p>
+        ))}
 
         <BalanceDetails>
           <p className="small muted mt-1 mb-2">

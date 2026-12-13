@@ -33,8 +33,9 @@ import {
 } from "@/lib/calc/freezerView";
 import { fmt, num } from "@/lib/calc/num";
 import { countUnit } from "@/lib/calc/units";
-import { niceDate, todayISO } from "@/lib/dates";
-import { loadFreezerScreen, loadPackedFor, removeFreezerBox, setFreezerBoxCount, splitFreezerBox, takeFromFreezer, type FreezerScreenData } from "@/lib/db/freezer";
+import { currentWeek, niceDate, todayISO } from "@/lib/dates";
+import { holdsOf } from "@/components/freezer/useFreezerStock";
+import { loadFreezerOrderLines, loadFreezerScreen, loadPackedFor, removeFreezerBox, setFreezerBoxCount, splitFreezerBox, takeFromFreezer, type FreezerScreenData } from "@/lib/db/freezer";
 import { addFreezerEntry, loadHalfWhole, removeFreezerEntry, type FreezerRow as LogRow } from "@/lib/db/halfwhole";
 import type { CatalogPart, CatalogProduct } from "@/lib/db/types";
 import { FreezerExtras, TakeOut } from "./FreezerExtras";
@@ -53,6 +54,10 @@ export default function FreezerScreen() {
   const { data, error, refresh } = useLive("freezer", load, ["freezer_log", "half_whole_orders"]);
   const loadBoxes = useCallback((d: SupabaseClient) => loadFreezerScreen(d, isAdmin), [isAdmin]);
   const boxes = useLive(`freezer-extras:${isAdmin}`, loadBoxes, ["freezer_boxes", "freezer_takes", "freezer_counts"]);
+  // Order lines From freezer (12/11/26) hold stock too.
+  const loadOrderLines = useCallback((d: SupabaseClient) => loadFreezerOrderLines(d, currentWeek()), []);
+  const fzOrders = useLive("freezer-order-lines", loadOrderLines, ["order_lines", "packing_weights", "freezer_takes"]);
+  const { customers } = useStaffData();
   const [adding, setAdding] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -82,9 +87,10 @@ export default function FreezerScreen() {
     if (!catalog || !data || !boxes.data) return null;
     const { onHand, need } = halfWholeNeeds(data.freezer, data.orders, catalog.parts, catalog.products);
     const inNow = boxes.data.boxes.filter((b) => b.qty_left > 0);
-    const rows = freezerRows({ products: catalog.products, boxes: inNow, need, onHand, showAll });
+    const orderHolds = fzOrders.data ? holdsOf(fzOrders.data, catalog.productById, customers?.byId) : [];
+    const rows = freezerRows({ products: catalog.products, boxes: inNow, need, onHand, showAll, orderHolds });
     return { rows, totals: freezerTotals(rows), onHand };
-  }, [catalog, data, boxes.data, showAll]);
+  }, [catalog, data, boxes.data, showAll, fzOrders.data, customers]);
 
   // The freezer buttons work with no signal (they open pages kept on the phone), so they show even if this can't load.
   const buttons = (
@@ -220,10 +226,19 @@ export default function FreezerScreen() {
                           {r.noWeight > 0 && <span className="small muted block">+{r.noWeight} not weighed</span>}
                         </td>
                         <td className="small">{countText(r)}</td>
-                        <td className="small fz-held">{heldText(r)}</td>
+                        <td className="small fz-held">
+                          {heldText(r)}
+                          {/* Order lines From freezer (12/11/26): whose. */}
+                          {r.heldFor?.length ? <span className="block muted">For {r.heldFor.join(", ")}</span> : null}
+                        </td>
                         <td className={`small ${r.free != null && r.free < 0 ? "negative" : ""}`}>
                           {/* On a phone, Held is shown here instead of its own column. */}
-                          {r.held ? <span className="fz-held-inline muted">Held {heldText(r)}</span> : null}
+                          {r.held ? (
+                            <span className="fz-held-inline muted">
+                              Held {heldText(r)}
+                              {r.heldFor?.length ? ` for ${r.heldFor.join(", ")}` : ""}
+                            </span>
+                          ) : null}
                           {r.boxes.length || r.held || r.notInBox ? freeText(r) : ""}
                         </td>
                       </tr>
@@ -270,8 +285,9 @@ export default function FreezerScreen() {
           <div className="empty">Nothing in the freezer. {showAll ? "" : "Tick Show all products to see every product."}</div>
         )}
         <p className="small muted mb-0">
-          Tap a product to see its boxes. Count is only what someone counted. Held means pending half and whole orders are counting on
-          it; when one is marked filled, what the freezer had comes out, oldest boxes first.
+          Tap a product to see its boxes. Count is only what someone counted. Held means pending half and whole orders, and order lines
+          marked From freezer, are counting on it; when one is marked filled, what the freezer had comes out, oldest boxes first. An
+          order line stops holding it once its freezer box is packed.
         </p>
       </section>
 

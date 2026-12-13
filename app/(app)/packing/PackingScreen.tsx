@@ -16,6 +16,7 @@ import { useToast } from "@/components/Toast";
 import ViewOnly from "@/components/ViewOnly";
 import { useWeek, WeekBar } from "@/components/Week";
 import { fmt, num } from "@/lib/calc/num";
+import { packingFreezerNote } from "@/lib/calc/fromFreezer";
 import {
   lineLook,
   lineWords,
@@ -436,6 +437,24 @@ function CustomerCard({
               <b>{r.name}</b>
               <br />
               <span className="small">{r.words}</span>
+              {(() => {
+                // From freezer (12/11/26): how much, and what's packed on it.
+                const mine = o.weights.filter((w) => w.product_id === r.pid);
+                const fromFz = mine.filter((w) => data.fromFreezer?.has(w.id)).length;
+                const note = packingFreezerNote(
+                  o.lines[r.pid] ?? 0,
+                  o.freezer?.[r.pid],
+                  o.units[r.pid] ?? data.products.get(r.pid)?.unit ?? "each",
+                  fromFz,
+                  mine.length - fromFz,
+                );
+                return note ? (
+                  <>
+                    <br />
+                    <span className="tag freezer small">{note}</span>
+                  </>
+                ) : null;
+              })()}
               {r.orderedEach && (
                 <>
                   <br />

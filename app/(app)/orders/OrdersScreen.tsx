@@ -23,7 +23,7 @@ import { fmt, num } from "@/lib/calc/num";
 import { todayName, weekName } from "@/lib/dates";
 import { gridPrintPages, gridPrintRows, type GridPrintColumn, type GridPrintPage, type GridPrintRow } from "@/lib/orderGridPrint";
 import PrintHeader from "@/components/PrintHeader";
-import { setOrder } from "@/lib/db/save";
+import { setOrder, setOrderFreezer } from "@/lib/db/save";
 import type { Customer, Order, OrderStatus, Qty, WeekData } from "@/lib/db/types";
 import { cleanLines, cleanQtyInput, cleanUnits, hasLines, snapshot, STATUSES, STATUS_LABEL, statusAfterLines } from "@/lib/orders";
 
@@ -161,9 +161,9 @@ function OrderCards({ list, data, onOpen }: { list: Customer[]; data: WeekData; 
         {list.map((c) => {
           const o = data.orders.get(c.id);
           const st: OrderStatus = o?.status ?? "todo";
-          const sum = o ? orderSummary(o.lines, catalog!.products, o.units, o.extra) : "";
+          const sum = o ? orderSummary(o.lines, catalog!.products, o.units, o.extra, o.freezer) : "";
           // Boxes for what goes out ("Only if extra" lines: what they'll get).
-          const out = o ? willGetLines(o) : null;
+          const out = o ? willGetLines(o, catalog!.productById) : null;
           const bx = out ? orderBoxesText(orderBoxes(out.lines, out.units, catalog!.productById, catalog!.boxes)) : "";
           // "Wants 54 packs Front Shanks, 7 available" (11/8/26).
           const wants = Object.entries(o?.extra ?? {})
@@ -298,6 +298,9 @@ function OrderGrid({
     if (!prev || !hasLines(prev.lines)) return;
     const cur = data.orders.get(cid);
     const before = snapshot(cur);
+    // From freezer amounts come along (Lucas, 12/11/26).
+    const freezer = { ...(prev.freezer ?? {}) };
+    const beforeFreezer = cur?.freezer ?? {};
     patchOrder(cid, {
       id: cur?.id ?? "",
       customer_id: cid,
@@ -305,13 +308,17 @@ function OrderGrid({
       status: "ordered",
       lines: { ...prev.lines },
       units: { ...prev.units },
+      ...(Object.keys(freezer).length ? { freezer } : {}),
     });
-    const err = await setOrder(db, { week, customerId: cid, status: "ordered", lines: prev.lines, units: prev.units });
+    const err =
+      (await setOrder(db, { week, customerId: cid, status: "ordered", lines: prev.lines, units: prev.units })) ??
+      (await setOrderFreezer(db, week, cid, freezer, true));
     refresh();
     if (err) return toast("Couldn't save. Check the internet connection.");
     toast("Copied last week's order", async () => {
       patchOrder(cid, { id: cur?.id ?? "", customer_id: cid, ...before });
       await setOrder(db, { week, customerId: cid, ...before });
+      await setOrderFreezer(db, week, cid, beforeFreezer, true);
       refresh();
     });
   }

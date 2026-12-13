@@ -529,3 +529,20 @@ export async function deleteLeTrimPlan(db: SupabaseClient, week: string): Promis
   const { error } = await db.from("le_trim_plans").delete().eq("week_id", week);
   return msg(error);
 }
+
+/**
+ * From freezer (12/11/26): set the freezer part of a customer's lines for the
+ * week, {product: amount in the line's unit}; 0 or null puts a line back to
+ * all fresh. With `replace`, every line not named goes back to all fresh
+ * ("Same as last week"). The database keeps it within the line.
+ */
+export async function setOrderFreezer(
+  db: SupabaseClient,
+  week: string,
+  customerId: string,
+  freezer: Record<string, number | null>,
+  replace = false,
+): Promise<string | null> {
+  const { error } = await db.rpc("set_order_freezer", { p_week: week, p_customer: customerId, p_freezer: freezer, p_replace: replace });
+  return msg(error);
+}

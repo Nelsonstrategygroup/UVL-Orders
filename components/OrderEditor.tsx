@@ -14,7 +14,10 @@ import { orderBoxes, orderBoxesText } from "@/lib/calc/boxes";
 import type { CatalogProduct, Customer, Order, OrderStatus, OrderUnit, Qty, Units } from "@/lib/db/types";
 import type { LastOrder } from "@/lib/calc/lastOrder";
 import type { OrderRequest } from "@/lib/db/types";
-import { moveLineToNextWeek, requestLine, setLineOnlyIfExtra, undoMoveLine } from "@/lib/db/save";
+import { moveLineToNextWeek, requestLine, setLineOnlyIfExtra, setOrderFreezer, undoMoveLine } from "@/lib/db/save";
+import { useFreezerStock } from "./freezer/useFreezerStock";
+import FreezerPanel from "./freezer/FreezerPanel";
+import { fromFreezerText } from "./ReadBack";
 import { amountText } from "@/lib/calc/extras";
 import { toProductUnit } from "@/lib/calc/units";
 import RequestedLines, { requestText } from "./RequestedLines";
@@ -78,6 +81,10 @@ export default function OrderEditor(props: OrderEditorProps) {
   const [saveError, setSaveError] = useState<string | null>(null);
   // Which product's info note is open.
   const [info, setInfo] = useState<string | null>(null);
+  // Which line's From freezer panel is open (12/11/26).
+  const [fzOpen, setFzOpen] = useState<string | null>(null);
+  // What's in the freezer and free: the From freezer link shows only for products with stock.
+  const stock = useFreezerStock();
   // The "Add a product" search box, and products added from it this time.
   const [search, setSearch] = useState("");
   const [added, setAdded] = useState<string[]>([]);
@@ -114,8 +121,9 @@ export default function OrderEditor(props: OrderEditorProps) {
       status: statusAfterLines(cur?.status ?? "todo", toSave.lines),
       lines: toSave.lines,
       units: toSave.units,
-      // Keeps the "Only if extra" lines marked while the save lands.
+      // Keeps the "Only if extra" lines and the From freezer parts marked while the save lands.
       ...(cur?.extra ? { extra: cur.extra } : {}),
+      ...(cur?.freezer ? { freezer: cur.freezer } : {}),
     };
     patchOrder(customer.id, next);
     const err = await setOrder(db, { week, customerId: customer.id, lines: toSave.lines, units: toSave.units });
@@ -192,6 +200,36 @@ export default function OrderEditor(props: OrderEditorProps) {
     toast(err ? `Couldn't change it: ${err}` : on ? `${p.name}: only if extra` : `${p.name}: a firm order again`);
   }
 
+  /**
+   * From freezer (12/11/26): how much of a saved line comes out of the
+   * freezer (in the line's unit); 0 or null puts it back to all fresh.
+   */
+  async function saveFreezer(p: CatalogProduct, amount: number | null) {
+    await flush();
+    const cur = orderRef.current;
+    if (!cur?.id || !(cur.lines[p.id] > 0)) {
+      toast("Save the line first, then try again.");
+      refresh();
+      return;
+    }
+    const keep = amount && amount > 0 ? Math.min(amount, cur.lines[p.id]) : null;
+    const freezer = { ...(cur.freezer ?? {}) };
+    if (keep) freezer[p.id] = keep;
+    else delete freezer[p.id];
+    patchOrder(customer.id, { ...cur, freezer });
+    setFzOpen(null);
+    const err = await setOrderFreezer(db, week, customer.id, { [p.id]: keep });
+    refresh();
+    const unit = lineUnit(p.id, p, cur.units);
+    toast(
+      err
+        ? `Couldn't change it: ${err}`
+        : keep
+          ? `${p.name}: ${fromFreezerText(cur.lines[p.id], keep, unit)}`
+          : `${p.name}: all fresh`,
+    );
+  }
+
   /** Pieces or pounds for one line. The quantity stays; Kathy types the new amount. */
   function setUnit(p: CatalogProduct, unit: OrderUnit) {
     const base = pending.current ?? { lines, units };
@@ -201,9 +239,15 @@ export default function OrderEditor(props: OrderEditorProps) {
     queue({ lines: base.lines, units: nextUnits });
   }
 
-  async function save(change: { status?: OrderStatus; notes?: string; lines?: Qty; units?: Units }, message?: string) {
+  async function save(
+    change: { status?: OrderStatus; notes?: string; lines?: Qty; units?: Units },
+    message?: string,
+    /** "Same as last week" carries last week's From freezer amounts (12/11/26). */
+    freezer?: Qty,
+  ) {
     await flush();
     const before = snapshot(orderRef.current);
+    const beforeFreezer = orderRef.current?.freezer ?? {};
     const next: Order = {
       id: orderRef.current?.id ?? "",
       customer_id: customer.id,
@@ -212,9 +256,12 @@ export default function OrderEditor(props: OrderEditorProps) {
       lines: change.lines ?? before.lines,
       units: change.units ?? (change.lines ? {} : before.units),
       ...(orderRef.current?.extra ? { extra: orderRef.current.extra } : {}),
+      ...(freezer ? (Object.keys(freezer).length ? { freezer } : {}) : orderRef.current?.freezer ? { freezer: orderRef.current.freezer } : {}),
     };
     patchOrder(customer.id, next);
-    const err = await setOrder(db, { week, customerId: customer.id, ...change });
+    const err =
+      (await setOrder(db, { week, customerId: customer.id, ...change })) ??
+      (freezer ? await setOrderFreezer(db, week, customer.id, freezer, true) : null);
     if (err) {
       setSaveError("Couldn't save. Check the internet connection.");
       refresh();
@@ -224,8 +271,9 @@ export default function OrderEditor(props: OrderEditorProps) {
     refresh();
     if (message)
       toast(message, async () => {
-        patchOrder(customer.id, { ...next, ...before });
+        patchOrder(customer.id, { ...next, ...before, freezer: beforeFreezer });
         await setOrder(db, { week, customerId: customer.id, ...before });
+        if (freezer) await setOrderFreezer(db, week, customer.id, beforeFreezer, true);
         refresh();
       });
   }
@@ -259,6 +307,12 @@ export default function OrderEditor(props: OrderEditorProps) {
   const lastWeekHasLines = hasLines(lastWeek?.lines);
 
   const extraOf = (id: string) => order?.extra?.[id];
+  const freezerOf = (id: string) => num(order?.freezer?.[id] ?? 0);
+  // Only products with something in the freezer get the link, so most lines look as before (Lucas, 12/11/26).
+  const inFreezer = (id: string) => {
+    const r = stock.view?.byProduct.get(id);
+    return !!r && (r.boxes.length > 0 || r.notInBox > 0);
+  };
   const row = (p: CatalogProduct) => {
     const shown = typing[p.id] ?? (lines[p.id] ? fmt(lines[p.id]) : "");
     const unit = lineUnit(p.id, p, units);
@@ -269,6 +323,17 @@ export default function OrderEditor(props: OrderEditorProps) {
           <div className="min-w-0">
             {p.name}{" "}
             {extraOf(p.id) && <span className="tag extra">only if extra</span>}{" "}
+            {freezerOf(p.id) > 0 && (lines[p.id] ?? 0) > 0 && (
+              <button
+                type="button"
+                className="tag freezer"
+                disabled={!canChange}
+                aria-expanded={fzOpen === p.id}
+                onClick={() => setFzOpen((v) => (v === p.id ? null : p.id))}
+              >
+                {fromFreezerText(lines[p.id], freezerOf(p.id), unit)}
+              </button>
+            )}{" "}
             {p.alt_unit ? (
               <span className="unitswitch" role="group" aria-label={`${p.name}: pieces or pounds`}>
                 {[p.unit, p.alt_unit].map((u) => (
@@ -356,7 +421,25 @@ export default function OrderEditor(props: OrderEditorProps) {
               {extraOf(p.id) ? "☑" : "☐"} Only if extra
             </button>
             )}
+            {!freezerOf(p.id) && inFreezer(p.id) && (
+              <button type="button" className="copy movenext" aria-expanded={fzOpen === p.id} onClick={() => setFzOpen((v) => (v === p.id ? null : p.id))}>
+                From freezer
+              </button>
+            )}
           </div>
+        )}
+        {canChange && fzOpen === p.id && (lines[p.id] ?? 0) > 0 && (
+          <FreezerPanel
+            product={p}
+            qty={lines[p.id]}
+            unit={unit}
+            current={freezerOf(p.id)}
+            row={stock.view?.byProduct.get(p.id)}
+            ownHold={(stock.view?.holds ?? []).filter((h) => h.orderId === order?.id && h.productId === p.id).reduce((s, h) => s + h.qty, 0)}
+            onlyIfExtra={!!extraOf(p.id)}
+            onSave={(n) => void saveFreezer(p, n)}
+            onClose={() => setFzOpen(null)}
+          />
         )}
         {/* Not in the product's steps (Le Trim, 10 lb): a gentle note once typing stops, never a change to what was typed. */}
         {typing[p.id] === undefined && stepNote(p.name, lines[p.id] ?? 0, step, unit) && (
@@ -474,7 +557,11 @@ export default function OrderEditor(props: OrderEditorProps) {
             type="button"
             className="btn ghost mb-2"
             onClick={() =>
-              void save({ status: "ordered", lines: { ...lastWeek!.lines }, units: { ...lastWeek!.units } }, "Copied last week's order")
+              void save(
+                { status: "ordered", lines: { ...lastWeek!.lines }, units: { ...lastWeek!.units } },
+                "Copied last week's order",
+                { ...(lastWeek!.freezer ?? {}) },
+              )
             }
           >
             Same as last week
@@ -530,7 +617,7 @@ export default function OrderEditor(props: OrderEditorProps) {
       {canChange && <RequestLater week={week} customerId={customer.id} products={products} onDone={refresh} />}
 
       <p className="small muted mt-4 mb-0">Read back to the customer</p>
-      <ReadBack lines={lines} units={units} products={products} extra={order?.extra} />
+      <ReadBack lines={lines} units={units} products={products} extra={order?.extra} freezer={order?.freezer} />
       {(movedOut?.length ?? 0) > 0 && (
         <p className="small muted mt-1 mb-0">Moved to next week: {movedOut!.map((r) => requestText(r, productById)).join(", ")}.</p>
       )}

@@ -25,6 +25,7 @@ export function sheetText(data: CutSheetData, catalog: Catalog, specs: Map<strin
       standing: catalog.settings?.standing_instructions ?? "",
       sets: data.sets,
       sizes: catalog.sizes,
+      fromFreezer: data.fromFreezer,
     },
     specs,
     { updated },

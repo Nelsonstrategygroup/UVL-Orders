@@ -162,16 +162,20 @@ type LineRow = {
   fill_qty?: number | string | null;
   fill_chosen?: number | string | null;
   fill_locked?: boolean;
+  /** From freezer (12/11/26); missing before its migration runs. */
+  freezer_qty?: number | string | null;
 };
 
-/** Lines, the units of lines taken in another unit, and the "Only if extra" lines. */
-function linesOf(rows: LineRow[] | null | undefined): { lines: Qty; units: Units; extra?: Record<string, LineExtra> } {
+/** Lines, the units of lines taken in another unit, the "Only if extra" lines, and the From freezer parts. */
+function linesOf(rows: LineRow[] | null | undefined): { lines: Qty; units: Units; extra?: Record<string, LineExtra>; freezer?: Qty } {
   const lines: Qty = {};
   const units: Units = {};
   let extra: Record<string, LineExtra> | undefined;
+  let freezer: Qty | undefined;
   for (const l of rows ?? []) {
     lines[l.product_id] = num(l.qty);
     if (l.unit) units[l.product_id] = l.unit;
+    if (num(l.freezer_qty ?? 0) > 0) (freezer ??= {})[l.product_id] = num(l.freezer_qty);
     if (l.only_if_extra) {
       extra ??= {};
       extra[l.product_id] = {
@@ -181,7 +185,7 @@ function linesOf(rows: LineRow[] | null | undefined): { lines: Qty; units: Units
       };
     }
   }
-  return extra ? { lines, units, extra } : { lines, units };
+  return { lines, units, ...(extra ? { extra } : {}), ...(freezer ? { freezer } : {}) };
 }
 
 function toOrders(rows: OrderRow[]): Map<string, Order> {
@@ -192,9 +196,14 @@ function toOrders(rows: OrderRow[]): Map<string, Order> {
   return m;
 }
 
-const ORDER_SELECT = "id, customer_id, status, notes, order_lines(product_id, qty, unit, only_if_extra, fill_qty, fill_chosen, fill_locked)";
+// Every line column, so freezer_qty (12/11/26) can't break the order screens before its migration runs.
+const ORDER_SELECT = "id, customer_id, status, notes, order_lines(*)";
 
-type RequestRow = Omit<OrderRequest, "requested_by_name" | "qty"> & { qty: number | string; profiles: { display_name: string } | null };
+type RequestRow = Omit<OrderRequest, "requested_by_name" | "qty" | "freezer_qty"> & {
+  qty: number | string;
+  freezer_qty?: number | string | null;
+  profiles: { display_name: string } | null;
+};
 
 /**
  * Requested lines for a week (by week_id), or moved out of it (by
@@ -204,7 +213,8 @@ type RequestRow = Omit<OrderRequest, "requested_by_name" | "qty"> & { qty: numbe
 async function loadRequests(db: SupabaseClient, by: "week_id" | "moved_from_week", week: string): Promise<Map<string, OrderRequest[]>> {
   const { data, error } = await db
     .from("order_requests")
-    .select("id, week_id, customer_id, product_id, qty, unit, requested_at, moved_from_week, profiles(display_name)")
+    // Every column, so freezer_qty (12/11/26) can't break this before its migration runs.
+    .select("*, profiles(display_name)")
     .eq(by, week)
     .order("requested_at");
   const out = new Map<string, OrderRequest[]>();
@@ -212,7 +222,7 @@ async function loadRequests(db: SupabaseClient, by: "week_id" | "moved_from_week
   for (const r of (data ?? []) as unknown as RequestRow[]) {
     const list = out.get(r.customer_id) ?? [];
     const { profiles, ...rest } = r;
-    list.push({ ...rest, qty: num(r.qty), requested_by_name: profiles?.display_name ?? "" });
+    list.push({ ...rest, qty: num(r.qty), freezer_qty: r.freezer_qty == null ? null : num(r.freezer_qty), requested_by_name: profiles?.display_name ?? "" });
     out.set(r.customer_id, list);
   }
   return out;
