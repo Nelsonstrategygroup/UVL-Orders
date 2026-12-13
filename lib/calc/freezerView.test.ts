@@ -81,7 +81,27 @@ describe("freezerRows", () => {
     })[0];
     expect(countText(r)).toBe("24 pcs + 2 boxes not counted");
     expect(r.free).toBeNull();
-    expect(freeText(r)).toBe("4 boxes");
+    expect(freeText(r)).toBe("at least 24 pcs (2 boxes not counted)");
+    // Held for orders (12/13/26): taken off what the counted boxes hold.
+    const held = freezerRows({
+      products: P,
+      boxes: [box({ product_id: "legs", count_in_box: 12, qty: 12, qty_left: 12 }), box({ product_id: "legs", count_in_box: 12, qty: 12, qty_left: 12 }), box({ product_id: "legs" })],
+      need: {},
+      onHand: { legs: 25 },
+      showAll: false,
+      orderHolds: [{ productId: "legs", customer: "Store", qty: 8 }],
+    })[0];
+    expect(freeText(held)).toBe("at least 16 pcs (1 box not counted)");
+    // Holds use up the counted boxes: no "at least 0".
+    const over = freezerRows({
+      products: P,
+      boxes: [box({ product_id: "legs", count_in_box: 4, qty: 4, qty_left: 4 }), box({ product_id: "legs" })],
+      need: {},
+      onHand: { legs: 5 },
+      showAll: false,
+      orderHolds: [{ productId: "legs", customer: "Store", qty: 6 }],
+    })[0];
+    expect(freeText(over)).toBe("Count unknown (1 box not counted)");
   });
 
   test("held and free in the count's unit; by boxes when the count isn't known", () => {
@@ -90,7 +110,7 @@ describe("freezerRows", () => {
     expect(freeText(counted)).toBe("34 packs");
     const notCounted = freezerRows({ products: P, boxes: [box({ product_id: "racks" }), box({ product_id: "racks" })], need: { racks: 2 }, onHand: { racks: 2 }, showAll: false })[0];
     expect(heldText(notCounted)).toBe("2 pcs");
-    expect(freeText(notCounted)).toBe("Count unknown (2 boxes)");
+    expect(freeText(notCounted)).toBe("Count unknown (2 boxes not counted)");
     const lb = freezerRows({ products: P, boxes: [box({ product_id: "tender", qty: 5, qty_left: 5, weight_lb: 5 })], need: { tender: 2 }, onHand: { tender: 5 }, showAll: false })[0];
     expect(freeText(lb)).toBe("3 lb");
   });

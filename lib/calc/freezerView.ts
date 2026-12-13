@@ -214,8 +214,12 @@ export function heldText(r: FreezerRow): string {
 }
 export function freeText(r: FreezerRow): string {
   if (r.free != null) return `${fmt(r.free)} ${countWord(r.unit, r.free)}`;
-  // Some boxes not counted: free by boxes, saying so.
-  return r.held ? `Count unknown (${boxes(r.boxes.length)})` : boxes(r.boxes.length);
+  // Some boxes counted, some not (12/13/26): what the counted ones leave free is the least there is.
+  const uncounted = r.count?.uncounted ?? r.boxes.length;
+  const atLeast = r.count ? r3(r.count.known + r.notInBox - r.held) : 0;
+  if (atLeast > 0) return `at least ${fmt(atLeast)} ${countWord(r.unit, atLeast)} (${boxes(uncounted)} not counted)`;
+  // None counted (or holds use up the counted ones): free by boxes, saying so.
+  return r.held ? `Count unknown (${boxes(uncounted)} not counted)` : boxes(r.boxes.length);
 }
 
 /** How a box got into the freezer, in words. */
