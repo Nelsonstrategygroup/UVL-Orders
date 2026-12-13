@@ -13,7 +13,7 @@ import { invLabel } from "@/lib/weekInv";
 import { BLACK, GREY, IN, LIGHT, PdfWriter } from "@/lib/pdf/layout";
 
 export type PickLine = { customer: string; box: PullBox | null; covers: number; short?: string };
-export type PickGroup = { productId: string; product: string; unit: string; lines: PickLine[] };
+export type PickGroup = { productId: string; product: string; unit: string; lbPerUnit?: number | null; lines: PickLine[] };
 
 /**
  * The pick list's groups, from the week's pulls (lib/db/packing.ts freezerPulls):
@@ -22,13 +22,13 @@ export type PickGroup = { productId: string; product: string; unit: string; line
 export function pickGroups(
   pulls: Map<string, LinePull>,
   customerOf: (orderId: string) => string,
-  products: Map<string, { name: string; unit: string; sort: number }>,
+  products: Map<string, { name: string; unit: string; sort: number; lb_per_unit?: number | null }>,
 ): PickGroup[] {
   const by = new Map<string, PickGroup>();
   for (const [key, lp] of pulls) {
     const [orderId, productId] = key.split("|");
     const p = products.get(productId);
-    const g = by.get(productId) ?? { productId, product: p?.name ?? productId, unit: p?.unit ?? "each", lines: [] };
+    const g = by.get(productId) ?? { productId, product: p?.name ?? productId, unit: p?.unit ?? "each", lbPerUnit: p?.lb_per_unit ?? null, lines: [] };
     by.set(productId, g);
     const customer = customerOf(orderId);
     for (const pl of lp.pulls) g.lines.push({ customer, box: pl.box, covers: pl.covers });
@@ -41,10 +41,10 @@ export function pickGroups(
     .sort((a, b) => (products.get(a.productId)?.sort ?? 0) - (products.get(b.productId)?.sort ?? 0) || a.product.localeCompare(b.product));
 }
 
-/** The pounds to show: the box's weight; for a record of several boxes with no barcode, what this line takes (pound products only). */
-function pounds(l: PickLine, unit: string): string {
+/** The pounds to show: the box's weight; for a record of several boxes with no barcode, what this line takes (when its pounds are known). */
+function pounds(l: PickLine, unit: string, lbPerUnit?: number | null): string {
   if (!l.box) return "";
-  if (!l.box.serial) return unit === "lb" ? fmt(l.covers) : "";
+  if (!l.box.serial) return unit === "lb" ? fmt(l.covers) : lbPerUnit ? fmt(l.covers * lbPerUnit) : "";
   return l.box.weight_lb == null ? "" : fmt(l.box.weight_lb);
 }
 
@@ -54,8 +54,8 @@ const COLS = [
   { label: "Serial", w: 1.15 },
   { label: "Lb", w: 0.6 },
   { label: "Lot", w: 0.9 },
-  { label: "Packed", w: 0.8 },
-  { label: "Days in freezer", w: 1.83 },
+  { label: "Packed", w: 1.0 },
+  { label: "Days in freezer", w: 1.63 },
 ];
 
 export async function freezerPickListPdf(o: { week: string; inv: string | null; today: string; groups: PickGroup[] }): Promise<{ bytes: Uint8Array; pages: string[][] }> {
@@ -96,7 +96,7 @@ export async function freezerPickListPdf(o: { week: string; inv: string | null; 
       pdf.text(l.customer, xs[1] + 3, top, { size: 10, bold: true, width: COLS[1].w * IN - 6 });
       if (l.short) pdf.text(l.short, xs[2] + 3, top, { size: 10, bold: true });
       else if (l.box) {
-        const cells = [l.box.serial ?? "", pounds(l, g.unit), l.box.lot ?? "", shortDate(l.box.pack_date) || "not recorded", String(daysIn(l.box.added_on, o.today))];
+        const cells = [l.box.serial ?? "", pounds(l, g.unit, g.lbPerUnit), l.box.lot ?? "", shortDate(l.box.pack_date) || "not recorded", String(daysIn(l.box.added_on, o.today))];
         cells.forEach((t, i) => pdf.text(t, xs[i + 2] + 3, top, { size: 10, color: t === "not recorded" ? GREY : BLACK }));
       }
       pdf.y += rowH;

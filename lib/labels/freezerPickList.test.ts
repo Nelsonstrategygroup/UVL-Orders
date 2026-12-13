@@ -9,7 +9,7 @@ const box = (id: string, o: Partial<PullBox>): PullBox => ({
 });
 const products = new Map([
   ["racks", { name: "Racks", unit: "each", sort: 2 }],
-  ["ground", { name: "Ground Lamb 5 lb", unit: "lb", sort: 1 }],
+  ["ground", { name: "Ground Lamb 5 lb", unit: "lb", sort: 1, lb_per_unit: null }],
 ]);
 
 describe("freezer pick list", () => {
@@ -49,5 +49,15 @@ describe("Previously Frozen labels", () => {
   it("fills from a start position and goes on to the next sheet", async () => {
     const doc = await PDFDocument.load(await previouslyFrozenPdf(12, 4));
     expect(doc.getPageCount()).toBe(2);
+  });
+});
+
+describe("freezer pick list, pack products", () => {
+  it("a record with no barcode shows the pounds this order takes, from the pounds per pack", async () => {
+    const stock = [box("bulk", { product_id: "g5", serial: null, lot: "111326", qty: 40, qty_left: 40, count_in_box: null, weight_lb: 200 })];
+    const pulls = assignPulls([{ orderId: "o1", productId: "g5", customer: "Emerson", need: 8 }], stock, [], () => "pack");
+    const groups = pickGroups(pulls, () => "Emerson", new Map([["g5", { name: "Ground Lamb 5 lb", unit: "pack", sort: 1, lb_per_unit: 5 }]]));
+    const { pages } = await freezerPickListPdf({ week: "2026-12-14", inv: null, today: "2026-12-13", groups });
+    expect(pages[0]).toEqual(expect.arrayContaining(["40", "111326", "not recorded"]));
   });
 });
