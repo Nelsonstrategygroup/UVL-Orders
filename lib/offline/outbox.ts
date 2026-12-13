@@ -110,6 +110,12 @@ type ActionBody =
     }
   /** Take back a box added by mistake (remove_freezer_box), by the phone's client_id. */
   | { type: "freezer-remove"; client_id: string }
+  /**
+   * Scan boxes, oldest first (12/13/26): Chris used this freezer box though the labels named an older
+   * one. Sent just after the box (record_freezer_skip, by the box's client_id): kept on its packing
+   * record, and the named box goes back to free stock.
+   */
+  | { type: "freezer-skip"; client_id: string; box_id: string }
   /** Start a freezer count (made on the phone, so it can start with no signal). */
   | { type: "count-start"; count: { id: string; kind: "stock_in" | "reconcile"; product_ids: string[] | null; count_date: string } }
   /** A box scanned, or an amount counted by hand, in a count. Nothing changes in inventory until the count is applied. */
@@ -221,6 +227,8 @@ export function sourceOf(a: Action): string {
       return "taken back, added by mistake (Add to freezer)";
     case "freezer-label":
       return "label matched to a freezer box (Scan boxes)";
+    case "freezer-skip":
+      return "a newer freezer box used (Scan boxes)";
     case "box-to-freezer":
       return "leftover put in the freezer (Packing)";
     case "count-start":
