@@ -61,3 +61,15 @@ describe("freezer pick list, pack products", () => {
     expect(pages[0]).toEqual(expect.arrayContaining(["40", "111326", "not recorded"]));
   });
 });
+
+describe("Previously Frozen frame", () => {
+  it("the snowflake and words fit inside the frame with room to spare", async () => {
+    const { PDFDocument: D, StandardFonts } = await import("pdf-lib");
+    const { PF_FRAME, PF_ROOM } = await import("./avery5963");
+    const bold = await (await D.create()).embedFont(StandardFonts.HelveticaBold);
+    const inside = 288 - 2 * (PF_FRAME.inset + PF_FRAME.width / 2);
+    const group = 2 * 24 + 12 + bold.widthOfTextAtSize("Previously", 32);
+    expect(group).toBeLessThanOrEqual(PF_ROOM);
+    expect((inside - group) / 2).toBeGreaterThanOrEqual(10);
+  });
+});

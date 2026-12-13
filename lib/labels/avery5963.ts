@@ -605,8 +605,10 @@ export async function alignmentPdf(offset: Offset = { x: 0, y: 0 }): Promise<Uin
  * and centered, to stick on freezer boxes or packs. `count` labels from
  * position `start` (1 to 10) on the first sheet, so a part-used sheet can be finished.
  */
-/** Width a Previously Frozen label's snowflake and words may take: the label less the band and padding. */
-export const PF_ROOM = 288 - 11 - 14;
+/** The Previously Frozen frame: centered 1/8" in from the label's edge, 5 pt wide, rounded. */
+export const PF_FRAME = { inset: 9, width: 5, radius: 10 } as const;
+/** Width a Previously Frozen label's snowflake and words may take: inside the frame, with padding. */
+export const PF_ROOM = 288 - 2 * (9 + 5 / 2 + 10);
 
 export async function previouslyFrozenPdf(count: number, start = 1, offset: Offset = { x: 0, y: 0 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
@@ -614,21 +616,27 @@ export async function previouslyFrozenPdf(count: number, start = 1, offset: Offs
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const pages: PDFPage[] = [];
   const lines = ["Previously", "Frozen"];
-  // Like the freezer box labels (Lucas, 12/13/26): the light blue band down the left edge and the
-  // snowflake, beside the words in black (clear on a black and white printer). Centered as a group.
+  // Like the freezer box labels (Lucas, 12/13/26): the snowflake beside the words in black (clear on a
+  // black and white printer), centered as a group, in a light blue rounded frame. The frame sits 1/8"
+  // in from the die cut, so a sheet that feeds a little off doesn't show it lopsided or clipped.
   const r = 24;
   const gap = 12;
-  const left = 7 + 4; // clear of the band
   const room = PF_ROOM - 2 * r - gap;
-  const size = Math.min(34, ...lines.map((t) => (34 * room) / bold.widthOfTextAtSize(t, 34)));
+  const size = Math.min(32, ...lines.map((t) => (32 * room) / bold.widthOfTextAtSize(t, 32)));
   const lead = size * 1.1;
   const textW = Math.max(...lines.map((t) => bold.widthOfTextAtSize(t, size)));
   for (const { page, slot } of placeLabels(Math.max(0, Math.floor(count)), start)) {
     while (pages.length <= page) pages.push(doc.addPage([PAGE.w, PAGE.h]));
     const pg = pages[page];
     const b = slotBox(slot, offset);
-    pg.drawRectangle({ x: b.x + 2.5, y: b.y + 4, width: 4.5, height: b.h - 8, color: ICE });
-    const x0 = b.x + left + (b.w - left - 2 * r - gap - textW) / 2;
+    const fx = b.x + PF_FRAME.inset, fy = b.y + PF_FRAME.inset, fw = b.w - 2 * PF_FRAME.inset, fh = b.h - 2 * PF_FRAME.inset, k = PF_FRAME.radius;
+    pg.drawSvgPath(`M ${k} 0 H ${fw - k} Q ${fw} 0 ${fw} ${k} V ${fh - k} Q ${fw} ${fh} ${fw - k} ${fh} H ${k} Q 0 ${fh} 0 ${fh - k} V ${k} Q 0 0 ${k} 0 Z`, {
+      x: fx,
+      y: fy + fh,
+      borderColor: ICE,
+      borderWidth: PF_FRAME.width,
+    });
+    const x0 = b.x + (b.w - 2 * r - gap - textW) / 2;
     const cy = b.y + b.h / 2;
     drawSnowflake(pg, x0 + r, cy, r);
     // Two lines: the block's middle at the label's middle.
