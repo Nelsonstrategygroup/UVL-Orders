@@ -5,6 +5,7 @@
 
 import { cmyk, PDFDocument, rgb, StandardFonts, type Color, type PDFFont, type PDFPage } from "pdf-lib";
 import { invLabel } from "@/lib/weekInv";
+import { FROM_FREEZER } from "@/lib/calc/fromFreezer";
 
 const IN = 72; // points per inch
 export const PAGE = { w: 8.5 * IN, h: 11 * IN };
@@ -49,8 +50,11 @@ export function placeLabels(count: number, start = 1): { page: number; slot: num
   });
 }
 
-/** A run of labels that starts on a sheet of its own: a category ("Legs") and how many labels it has. */
-export type SheetSection = { name: string; count: number };
+/**
+ * A run of labels that starts on a sheet of its own: a category ("Legs") and how many labels it has.
+ * `start`: the position its first label goes in (a partly used sheet; default 1). No name: no heading.
+ */
+export type SheetSection = { name: string; count: number; start?: number };
 
 /** The small line in the top margin of a sheet: "Legs · page 1 of 3". */
 export type SheetHeading = { page: number; name: string; pageNo: number; pageCount: number };
@@ -68,10 +72,11 @@ export function placeSections(sections: SheetSection[]): { places: { page: numbe
   let blanks = 0;
   for (const s of sections) {
     if (s.count <= 0) continue;
-    const pageCount = Math.ceil(s.count / PER_SHEET);
-    for (let i = 0; i < s.count; i++) places.push({ page: page + Math.floor(i / PER_SHEET), slot: (i % PER_SHEET) + 1 });
-    for (let n = 0; n < pageCount; n++) headings.push({ page: page + n, name: s.name, pageNo: n + 1, pageCount });
-    blanks += pageCount * PER_SHEET - s.count;
+    const first = Math.min(Math.max(1, Math.floor(s.start ?? 1)), PER_SHEET) - 1;
+    const pageCount = Math.ceil((first + s.count) / PER_SHEET);
+    for (let i = 0; i < s.count; i++) places.push({ page: page + Math.floor((first + i) / PER_SHEET), slot: ((first + i) % PER_SHEET) + 1 });
+    if (s.name) for (let n = 0; n < pageCount; n++) headings.push({ page: page + n, name: s.name, pageNo: n + 1, pageCount });
+    blanks += pageCount * PER_SHEET - s.count - first;
     page += pageCount;
   }
   return { places, headings, blanks };
@@ -119,8 +124,15 @@ export type PrintLabel = {
   inv?: string | null;
   /** The store's planned pallet (Pallets > Plan pallets), top left: "P3"; blank prints "P___" to write in. */
   pallet?: string | null;
-  /** Filled from the freezer (12/11/26): a blue band and "FROM FREEZER" on the bottom line, so it goes to the freezer. */
+  /**
+   * Filled from the freezer (12/11/26): a blue product band. Since 12/13/26 also a light blue edge down
+   * the left, a snowflake and PREVIOUSLY FROZEN on the bottom line, and which box to pull in the top middle.
+   */
   fromFreezer?: boolean;
+  /** "Pull 2629210156 · packed 10/19/26 · lot 111326": only what's known (12/13/26). */
+  pull?: string;
+  /** Not enough in the freezer: "Short: 4 racks not in freezer", in place of the pull line; the bottom line says NOT IN FREEZER. */
+  short?: string;
 };
 
 // The standard PDF fonts only have Western characters: swap the common
@@ -165,8 +177,14 @@ export type LabelLayout = {
   boxTag: Rect | null;
   boxText: TextLine;
   boxMore: TextLine[];
-  /** "label 14", small and gray, in the middle. */
-  labelNo: TextLine & { w: number };
+  /** "label 14", small and gray, in the middle; on a freezer label after the snowflake mark, or left off when there's no room. */
+  labelNo: (TextLine & { w: number }) | null;
+  /** Freezer label (12/13/26): the snowflake (a circle, center and radius) and PREVIOUSLY FROZEN beside it, on the bottom line. */
+  freezerMark?: { cx: number; cy: number; r: number; text: TextLine };
+  /** Freezer label: which box to pull (or Short), small, in the top middle between the pallet and INV#. */
+  pullLine?: TextLine & { bold: boolean };
+  /** Freezer label: the light blue edge down the left. */
+  edge?: Rect;
   /** "INV# 3001" (or "INV# ______" to write in), bold, on its own in the top right corner (Lucas, 10/31/26). */
   inv: TextLine & { w: number };
   /** The store's planned pallet ("P3", or "P___" to write in), bold, top left, the same size (Lucas, 11/6/26). */
@@ -273,10 +291,10 @@ export function layoutLabel(l: PrintLabel, m: Measure): LabelLayout {
     dest = d.lines.map((text, i) => ({ text, x: PAD, y: lastBase - (d.lines.length - 1 - i) * d.size * 1.05, size: d.size }));
   }
 
-  // From freezer (12/11/26): said in bold on the bottom line, with the label number.
-  const no = l.fromFreezer ? `FROM FREEZER · label ${l.number}` : `label ${l.number}`;
-  const noSize = l.fromFreezer ? 8.5 : 6.5;
-  const noW = l.fromFreezer ? m.bold(no, noSize) : m.regular(no, noSize);
+  // The label number, small in the middle of the bottom line (a freezer label places it after its snowflake mark, below).
+  const no = `label ${l.number}`;
+  const noSize = 6.5;
+  const noW = m.regular(no, noSize);
   const labelNo = { text: no, x: (W - noW) / 2, y: midTag(noSize), size: noSize, w: noW };
 
   if (l.writeIn?.length) return { dest, ruleY, labelNo, inv, pallet, ...writeInLayout(l.writeIn, itemTop, midTag, inner, m) };
@@ -329,8 +347,41 @@ export function layoutLabel(l: PrintLabel, m: Measure): LabelLayout {
   const typeTag = known ? { x: W - PAD - typeW, y: tagTop, w: typeW, h: LAYOUT.tagH } : null;
   const typeText = typeTag ? { text: type, x: typeTag.x + 6, y: midTag(9), size: 9 } : null;
 
-  // Middle: the label number, for the office only (worked out above).
-  return { dest, ruleY, qtyBox, qtyLines, band, productLines, writeBoxes: [], writeText: [], orderedText, blanks: [], boxTag, boxText, boxMore: [], labelNo, inv, pallet, typeTag, typeText };
+  const base = { dest, ruleY, qtyBox, qtyLines, band, productLines, writeBoxes: [], writeText: [], orderedText, blanks: [], boxTag, boxText, boxMore: [], inv, pallet, typeTag, typeText };
+  if (!l.fromFreezer) return { ...base, labelNo };
+
+  // Freezer label (12/13/26, Option A): nothing above moves or shrinks.
+  // Bottom line, between the box count and the box type: the snowflake and PREVIOUSLY FROZEN, then the label number if it fits.
+  const left = (boxTag ? boxTag.x + boxTag.w : boxText.x + m.regular(boxText.text, boxText.size)) + 6;
+  const right = (typeTag ? typeTag.x : W - PAD) - 4;
+  const word = l.short ? "NOT IN FREEZER" : "PREVIOUSLY FROZEN";
+  const r = 7;
+  const noText = `label ${l.number}`;
+  const markNoW = m.regular(noText, 6.5);
+  let size = 10;
+  let withNo = true;
+  const groupW = (s: number) => 2 * r + 4 + m.bold(word, s);
+  while (size > 7.5 && groupW(size) + 6 + markNoW > right - left) size -= 0.5;
+  if (groupW(size) + 6 + markNoW > right - left) withNo = false;
+  const total = groupW(size) + (withNo ? 6 + markNoW : 0);
+  const gx = left + Math.max(0, (right - left - total) / 2);
+  const cy = tagTop + LAYOUT.tagH / 2;
+  const freezerMark = { cx: gx + r, cy, r, text: { text: word, x: gx + 2 * r + 4, y: midTag(size), size } };
+  const freezerNo = withNo ? { text: noText, x: gx + groupW(size) + 6, y: midTag(6.5), size: 6.5, w: markNoW } : null;
+
+  // Top middle, between the pallet and INV#: which box to pull, or Short. Only what's known.
+  const pullRaw = plain(l.short ?? l.pull ?? "");
+  let pullLine: (TextLine & { bold: boolean }) | undefined;
+  if (pullRaw) {
+    const bold = !!l.short;
+    const width = (t: string, s: number) => (bold ? m.bold(t, s) : m.regular(t, s));
+    const from = pallet.x + pallet.w + 8;
+    const to = inv.x - 8;
+    let s = 7.5;
+    while (s > 5.5 && width(pullRaw, s) > to - from) s -= 0.25;
+    pullLine = { text: pullRaw, x: from + Math.max(0, (to - from - width(pullRaw, s)) / 2), y: inv.y, size: s, bold };
+  }
+  return { ...base, labelNo: freezerNo, freezerMark, ...(pullLine ? { pullLine } : {}), edge: { x: 2.5, y: 4, w: 4.5, h: H - 8 } };
 }
 
 /**
@@ -429,6 +480,33 @@ const PALE = cmyk(0.04, 0, 0.08, 0.07);
 const BARN = rgb(0x7a / 255, 0x33 / 255, 0x27 / 255);
 /** From freezer boxes (12/11/26): a dark blue, so they stand apart from the green fresh labels. */
 const FREEZER_BLUE = rgb(0x1d / 255, 0x4a / 255, 0x72 / 255);
+/** The light, icy blue down a freezer label's left edge (12/13/26). */
+const ICE = rgb(0x4a / 255, 0x90 / 255, 0xc8 / 255);
+
+/**
+ * The snowflake (12/13/26): a dark blue circle with a black rim and six white arms with a V near each tip.
+ * Drawn, not a character, so it looks the same on every printer; in black and white it's a dark disc with a white flake.
+ * (cx, cy): the center in page points (y up).
+ */
+export function drawSnowflake(page: PDFPage, cx: number, cy: number, r: number) {
+  page.drawCircle({ x: cx, y: cy, size: r, color: FREEZER_BLUE, borderColor: rgb(0, 0, 0), borderWidth: Math.max(0.5, r * 0.08) });
+  const white = rgb(1, 1, 1);
+  const t = Math.max(0.6, r * 0.13);
+  const arm = r * 0.78;
+  for (let i = 0; i < 6; i++) {
+    const a = (Math.PI / 3) * i + Math.PI / 2;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    page.drawLine({ start: { x: cx, y: cy }, end: { x: cx + dx * arm, y: cy + dy * arm }, thickness: t, color: white });
+    // The V: two short strokes out from a point most of the way along, opening toward the tip.
+    const bx = cx + dx * arm * 0.55;
+    const by = cy + dy * arm * 0.55;
+    for (const s of [-1, 1]) {
+      const b = a + s * 0.75;
+      page.drawLine({ start: { x: bx, y: by }, end: { x: bx + Math.cos(b) * r * 0.32, y: by + Math.sin(b) * r * 0.32 }, thickness: t * 0.85, color: white });
+    }
+  }
+}
 
 function drawLabel(page: PDFPage, box: ReturnType<typeof slotBox>, l: PrintLabel, f: { regular: PDFFont; bold: PDFFont }) {
   const m: Measure = { bold: (t, s) => f.bold.widthOfTextAtSize(t, s), regular: (t, s) => f.regular.widthOfTextAtSize(t, s) };
@@ -460,8 +538,13 @@ function drawLabel(page: PDFPage, box: ReturnType<typeof slotBox>, l: PrintLabel
     rounded(L.boxTag, LAYOUT.tagRadius, { color: BARN });
     text(L.boxText, f.bold, white);
   } else text(L.boxText, f.regular);
-  if (l.fromFreezer) text(L.labelNo, f.bold, FREEZER_BLUE);
-  else text(L.labelNo, f.regular, rgb(0.45, 0.45, 0.45));
+  if (L.labelNo) text(L.labelNo, f.regular, rgb(0.45, 0.45, 0.45));
+  if (L.edge) page.drawRectangle({ x: X(L.edge.x), y: Y(L.edge.y + L.edge.h), width: L.edge.w, height: L.edge.h, color: ICE });
+  if (L.freezerMark) {
+    drawSnowflake(page, X(L.freezerMark.cx), Y(L.freezerMark.cy), L.freezerMark.r);
+    text(L.freezerMark.text, f.bold);
+  }
+  if (L.pullLine) text(L.pullLine, L.pullLine.bold ? f.bold : f.regular);
   text(L.inv, f.bold);
   text(L.pallet, f.bold);
   if (L.typeTag && L.typeText) {
@@ -491,7 +574,10 @@ export async function labelsPdf(labels: PrintLabel[], opts: { start?: number; of
   places.forEach(({ page, slot }, i) => drawLabel(pageAt(page), slotBox(slot, opts.offset), labels[i], fonts));
   for (const h of bySection?.headings ?? []) {
     const t = headingLine(h, opts.offset);
-    pageAt(h.page).drawText(plain(t.text), { x: t.x, y: t.y, size: t.size, font: fonts.bold, color: rgb(0.3, 0.3, 0.3) });
+    // Freezer pull sheets (12/13/26): the snowflake before the heading.
+    const frozen = h.name.startsWith(FROM_FREEZER);
+    if (frozen) drawSnowflake(pageAt(h.page), t.x + 5, t.y + 3.4, 5.5);
+    pageAt(h.page).drawText(plain(t.text), { x: t.x + (frozen ? 14 : 0), y: t.y, size: t.size, font: fonts.bold, color: rgb(0.3, 0.3, 0.3) });
   }
   if (!pages.length) doc.addPage([PAGE.w, PAGE.h]);
   return doc.save();
