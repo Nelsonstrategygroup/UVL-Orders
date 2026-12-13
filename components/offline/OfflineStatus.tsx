@@ -49,6 +49,8 @@ function describe(q: Queued): string {
       return "Taking a box back out of the freezer";
     case "freezer-label":
       return `Matching a freezer box to serial ${a.serial}`;
+    case "freezer-skip":
+      return "A newer freezer box used, the older one let go";
     case "box-to-freezer":
       return `A leftover box for the freezer${a.box.weight_lb ? `, ${a.box.weight_lb} lb` : ""}`;
     case "count-start":

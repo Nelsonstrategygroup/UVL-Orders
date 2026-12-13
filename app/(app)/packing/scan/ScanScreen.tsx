@@ -32,7 +32,9 @@ import { useToast } from "@/components/Toast";
 import { useWeek, WeekBar } from "@/components/Week";
 import { fmt, num } from "@/lib/calc/num";
 import { unitWord } from "@/lib/calc/units";
+import { byPullOrder, lineKey, shortDate, type PullBox } from "@/lib/calc/freezerPull";
 import {
+  freezerPulls,
   sheetLabels,
   type PackOrder,
   type PackProduct,
@@ -152,6 +154,8 @@ type Pending = {
   palletPick: string | null;
   /** A freezer box going to an order without the product: Chris said yes. */
   freezerYes?: boolean;
+  /** Oldest first (12/13/26): the labels named an older freezer box, and Chris said use this one anyway. */
+  fifoYes?: boolean;
 };
 
 export default function ScanScreen() {
@@ -189,6 +193,8 @@ export default function ScanScreen() {
   // A freezer box (11/30/26): "Is this the 39.85 lb Racks box from the freezer?" and "Add it to X's order?"
   const [maybe, setMaybe] = useState<{ base: Base; boxes: ScanFreezerBox[] } | null>(null);
   const [freezerAsk, setFreezerAsk] = useState<{ p: Pending; customer: string } | null>(null);
+  // Oldest first (12/13/26): "An older box is in the freezer: ... Use this one anyway?"
+  const [fifoAsk, setFifoAsk] = useState<{ p: Pending; box: PullBox } | null>(null);
   // A box scanned again: shown as recorded, with That's right / Wrong store / Wrong pallet / Remove scan.
   const [dup, setDup] = useState<FoundBox | null>(null);
   // Move a box: to another store and its pallet, or another pallet (opened with that choice first).
@@ -209,6 +215,8 @@ export default function ScanScreen() {
     () => (data ? sheetLabels(data.packing, data.boxes) : []),
     [data],
   );
+  // Which freezer box the labels name for each From freezer line (12/13/26).
+  const pulls = useMemo(() => (data ? freezerPulls(data.packing) : null), [data]);
   // Keep the scan area in view: when scanning starts, when a box is read, and after it's saved.
   const areaRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -221,7 +229,7 @@ export default function ScanScreen() {
     return () => clearTimeout(t);
   }, [scanning, pending, shown]);
   // Bluetooth scanner: the box it types into keeps the focus whenever nothing else is open, so the next label goes in.
-  const scannerReady = mode === "bluetooth" && !pending && !dup && !moving && !question && !manual && !maybe && !freezerAsk;
+  const scannerReady = mode === "bluetooth" && !pending && !dup && !moving && !question && !manual && !maybe && !freezerAsk && !fifoAsk;
   useEffect(() => {
     if (!scannerReady) return;
     const t = setTimeout(() => scanInput.current?.focus({ preventScroll: true }), 60);
@@ -329,6 +337,25 @@ export default function ScanScreen() {
       badScan();
       return setFreezerAsk({ p, customer: order.labelCustomer });
     }
+    // Oldest first (12/13/26): the labels named another freezer box for this line. An older one: ask first.
+    // Either way the box they named goes back to free stock, so the labels' boxes and the freezer agree.
+    let skipBox: string | null = null;
+    if (base.freezer && pulls) {
+      const lp = pulls.get(lineKey(order.id, onOrderAs(base.productId, order.lines, data.packing.products) ?? base.productId));
+      const scannedId = base.freezer.box.id;
+      if (lp && !lp.pulls.some((x) => x.box.id === scannedId)) {
+        const named = lp.pulls.map((x) => x.box).filter((b) => b.qty_left > 0).sort(byPullOrder)[0];
+        if (named) {
+          const scanned = data.packing.freezerStock?.boxes.find((b) => b.id === scannedId);
+          if (!p.fifoYes && (!scanned || byPullOrder(named, scanned) < 0)) {
+            setPending(null);
+            badScan();
+            return setFifoAsk({ p, box: named });
+          }
+          skipBox = named.id;
+        }
+      }
+    }
     try {
       // A box typed into the freezer with no label: it gets this label first, so packing takes it out of the freezer.
       if (base.freezer?.label && base.upload.gtin && base.upload.serial)
@@ -399,6 +426,7 @@ export default function ScanScreen() {
           ? { type: "box", box: upload, photo: base.photo }
           : { type: "box", box: upload },
       );
+      if (skipBox) await enqueue({ type: "freezer-skip", client_id: upload.client_id, box_id: skipBox });
       if (base.serialKey)
         savedHere.current.set(base.serialKey, order.customerName);
       filledHere.current.add(`${order.id}|${countsAs}|${box.slot}`);
@@ -724,6 +752,38 @@ export default function ScanScreen() {
           />
         )}
 
+        {fifoAsk && (
+          <div className="route-card" role="alertdialog" aria-label="An older box is in the freezer">
+            <p className="text-lg font-bold m-0">
+              An older box is in the freezer: {fifoAsk.box.serial ?? `no barcode${fifoAsk.box.lot ? `, lot ${fifoAsk.box.lot}` : ""}`}
+              {fifoAsk.box.pack_date ? `, packed ${shortDate(fifoAsk.box.pack_date)}` : ", pack date not recorded"}. Use this one anyway?
+            </p>
+            <p className="small mt-1">The labels say to pull that box first. Yes packs this one and puts the older box back as free stock.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  const a = fifoAsk;
+                  setFifoAsk(null);
+                  void confirm({ ...a.p, fifoYes: true });
+                }}
+              >
+                Yes, use this one
+              </button>
+              <button
+                type="button"
+                className="btn ghost"
+                onClick={() => {
+                  setFifoAsk(null);
+                  show({ ok: true, title: "Not saved", detail: "Get the older box, then scan it." });
+                }}
+              >
+                No, I&apos;ll get the older box
+              </button>
+            </div>
+          </div>
+        )}
         {freezerAsk && (
           <div className="route-card" role="alertdialog" aria-label="A box from the freezer">
             <h3 className="mt-0 mb-1 text-[1.35rem]">
@@ -788,7 +848,7 @@ export default function ScanScreen() {
           />
         )}
 
-        {!pending && !maybe && !freezerAsk && !dup && !mode && (
+        {!pending && !maybe && !freezerAsk && !fifoAsk && !dup && !mode && (
           <div className="mt-3 grid gap-2">
             <p className="lbl m-0">How are you scanning?</p>
             <button
@@ -815,7 +875,7 @@ export default function ScanScreen() {
             </button>
           </div>
         )}
-        {!pending && !maybe && !freezerAsk && !dup && mode && (
+        {!pending && !maybe && !freezerAsk && !fifoAsk && !dup && mode && (
           <div className="scanmode mt-3">
             <span className="flex-1">
               <b>{mode === "bluetooth" ? "Bluetooth scanner" : "Phone camera"}</b>
@@ -831,7 +891,7 @@ export default function ScanScreen() {
             </button>
           </div>
         )}
-        {mode === "bluetooth" && !pending && !maybe && !freezerAsk && !dup && (
+        {mode === "bluetooth" && !pending && !maybe && !freezerAsk && !fifoAsk && !dup && (
           <ScannerBox
             inputRef={scanInput}
             label="Scanner reads into here"
@@ -839,7 +899,7 @@ export default function ScanScreen() {
             onRead={onRead}
           />
         )}
-        {shown && !pending && !maybe && !freezerAsk && !dup && (
+        {shown && !pending && !maybe && !freezerAsk && !fifoAsk && !dup && (
           <div
             className={`scanresult ${shown.ok ? "ok" : "bad"}`}
             role="status"
@@ -859,7 +919,7 @@ export default function ScanScreen() {
           </div>
         )}
         <CameraScanner
-          active={mode === "camera" && !pending && !maybe && !freezerAsk && !dup && !moving}
+          active={mode === "camera" && !pending && !maybe && !freezerAsk && !fifoAsk && !dup && !moving}
           onRead={onRead}
         />
       </div>

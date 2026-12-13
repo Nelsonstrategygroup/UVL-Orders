@@ -156,8 +156,8 @@ export function toLineUnit(n: number, lineUnit: string | undefined, p: UnitProdu
   return n;
 }
 
-/** The box label category freezer boxes print under, after every other (12/11/26). */
-export const FROM_FREEZER = "From freezer";
+/** The box label category freezer boxes print under, after every other (12/11/26; "Freezer pull" since 12/13/26). */
+export const FROM_FREEZER = "Freezer pull";
 
 /**
  * Packing's note on a line (12/11/26): how much is From freezer and how many

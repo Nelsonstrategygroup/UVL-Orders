@@ -13,6 +13,7 @@ import { sheetRows, type SheetLabel, type SheetRow } from "../calc/packSheet";
 import type { BoxSetup } from "../calc/boxes";
 import { num } from "../calc/num";
 import { FROM_FREEZER, freezerPart } from "../calc/fromFreezer";
+import { assignPulls, lineKey, type LinePull, type PullBox, type PullLine, type SavedPull } from "../calc/freezerPull";
 import { toProductUnit } from "../calc/units";
 import { boxCount, orderPacked, type BoxCount, type BoxCountRow, type PackLine, type Weight } from "../calc/packing";
 import type { Qty } from "../calc/types";
@@ -162,6 +163,12 @@ export type PackingData = {
   blanks: { unknown: number; spare: number };
   /** Box label categories (12/2/26), in any order; missing on a copy kept before then (labels print by product group). */
   labelCategories?: LabelCategory[];
+  /**
+   * Freezer pulls (12/13/26): the boxes in the freezer and the week's saved pulls, so the From freezer
+   * labels say which box to pull. Missing (a copy kept before then, or no access to the freezer): freezer
+   * parts are boxed like fresh, as before.
+   */
+  freezerStock?: { boxes: PullBox[]; saved: SavedPull[] };
 };
 
 /** A distributor as the paperwork needs it (Setup > Ships to; 11/2/26). */
@@ -300,6 +307,7 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     db.from("freezer_takes").select("packing_weight_id").eq("week_id", week).not("packing_weight_id", "is", null),
     db.from("weeks").select("paperwork_printed_at").eq("id", week).maybeSingle(),
   ]);
+  const freezerStock = await loadFreezerStock(db, week);
 
   const custList = must(customers) as {
     id: string;
@@ -538,7 +546,85 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     labelNumbers: new Map((must(labels) as { number: number; key: string }[]).map((l) => [l.key, l.number])),
     blanks: { unknown: set?.pack_unknown_blanks ?? 3, spare: set?.pack_spare_blanks ?? 1 },
     orders: list,
+    ...(freezerStock ? { freezerStock } : {}),
   };
+}
+
+const n0 = (v: unknown) => (v == null ? null : Number(v));
+const toPullBox = (r: Record<string, unknown>): PullBox => ({
+  id: String(r.id),
+  product_id: String(r.product_id),
+  gtin: (r.gtin as string | null) ?? null,
+  serial: (r.serial as string | null) ?? null,
+  lot: (r.lot as string | null) ?? null,
+  pack_date: (r.pack_date as string | null) ?? null,
+  added_on: String(r.added_on),
+  weight_lb: n0(r.weight_lb),
+  qty: Number(r.qty),
+  qty_left: Number(r.qty_left),
+  count_in_box: n0(r.count_in_box),
+});
+
+/** The boxes in the freezer and the week's saved pulls (12/13/26). Null if the freezer can't be read; no saved pulls before their migration. */
+export async function loadFreezerStock(db: SupabaseClient, week: string): Promise<PackingData["freezerStock"] | null> {
+  const [boxes, saved] = await Promise.all([
+    db
+      .from("freezer_boxes")
+      .select("id, product_id, gtin, serial, lot, pack_date, added_on, weight_lb, qty, qty_left, count_in_box")
+      .gt("qty_left", 0)
+      .order("id")
+      .range(0, 4999),
+    db.rpc("freezer_pulls_for_week", { p_week: week }),
+  ]);
+  if (boxes.error) return null;
+  return {
+    boxes: ((boxes.data ?? []) as Record<string, unknown>[]).map(toPullBox),
+    saved: saved.error
+      ? []
+      : ((saved.data ?? []) as Record<string, unknown>[]).map((r) => ({
+          order_id: String(r.order_id),
+          product_id: String(r.product_id),
+          box_id: String(r.box_id),
+          position: Number(r.position),
+          gone: !!r.gone,
+          box: toPullBox({ ...r, id: r.box_id, product_id: r.box_product_id }),
+        })),
+  };
+}
+
+/** Save the boxes these lines pull (when labels or the pick list print). */
+export async function saveFreezerPulls(
+  db: SupabaseClient,
+  week: string,
+  lines: { order_id: string; product_id: string; box_ids: string[] }[],
+): Promise<string | null> {
+  if (!lines.length) return null;
+  const { error } = await db.rpc("save_freezer_pulls", { p_week: week, p_lines: lines });
+  return error ? error.message : null;
+}
+
+/**
+ * Which freezer box each From freezer line pulls, oldest first (12/13/26), in the labels' order.
+ * Null without the freezer (a copy kept before then): freezer parts are boxed like fresh.
+ * Packed-together products (Organs) keep their one write-in label.
+ */
+export function freezerPulls(data: PackingData): Map<string, LinePull> | null {
+  if (!data.freezerStock) return null;
+  const lines: PullLine[] = [];
+  for (const o of [...data.orders].sort((a, b) => a.sortKey.localeCompare(b.sortKey))) {
+    for (const [pid, fz] of Object.entries(o.freezer ?? {})) {
+      const part = freezerPart(num(o.lines[pid]), fz);
+      const p = data.products.get(pid);
+      if (!(part > 0) || !p || packedWith(pid, data.products).length > 1) continue;
+      const need = toProductUnit(part, o.units[pid], {
+        unit: p.unit,
+        lb_per_unit: p.lb_per_unit == null ? null : num(p.lb_per_unit),
+        pieces_per_pack: p.pieces_per_pack == null ? null : num(p.pieces_per_pack),
+      });
+      if (need > 0) lines.push({ orderId: o.id, productId: pid, customer: o.labelCustomer, need });
+    }
+  }
+  return assignPulls(lines, data.freezerStock.boxes, data.freezerStock.saved, (pid) => data.products.get(pid)?.unit ?? "each");
 }
 
 /** Record one weight (one box or case, or the whole line). Returns its id. */
@@ -591,9 +677,22 @@ export async function savePallet(db: SupabaseClient, orderId: string, pallet: st
 }
 
 /** The box label list for a week's packing data (SPEC 12.5). With `palletOf` (customer -> planned pallet tag), each label carries its store's pallet. */
-export function packingLabels(data: PackingData, boxes: BoxSetup, palletOf?: Map<string, string>): LabelList {
+export function packingLabels(
+  data: PackingData,
+  boxes: BoxSetup,
+  palletOf?: Map<string, string>,
+  pulls: Map<string, LinePull> | null = freezerPulls(data),
+): LabelList {
+  const pullsOf = (o: PackOrder) => {
+    const mine = Object.keys(o.freezer ?? {}).flatMap((pid) => {
+      const lp = pulls?.get(lineKey(o.id, pid));
+      return lp ? [[pid, lp] as [string, LinePull]] : [];
+    });
+    return mine.length ? { freezerPulls: Object.fromEntries(mine) } : {};
+  };
   const list = labelList(
     data.orders.map((o) => ({
+      ...pullsOf(o),
       ...(palletOf ? { pallet: palletOf.get(o.customerId) ?? null } : {}),
       customer: o.labelCustomer,
       customerId: o.customerId,
@@ -615,7 +714,7 @@ export function packingLabels(data: PackingData, boxes: BoxSetup, palletOf?: Map
     ...list,
     tables: [
       ...orderTablesByCategory(fresh, data.products, data.labelCategories),
-      ...orderTablesByCategory(frozen, data.products, data.labelCategories).map((t) => ({ ...t, category: FROM_FREEZER })),
+      ...orderTablesByCategory(frozen, data.products, data.labelCategories).map((t) => ({ ...t, category: FROM_FREEZER, subCategory: t.category })),
     ],
   };
 }

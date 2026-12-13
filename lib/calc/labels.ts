@@ -10,6 +10,7 @@ import { groupProducts } from "./products";
 import type { Qty } from "./types";
 import { toProductUnit, unitWord } from "./units";
 import { freezerPart, freshPart } from "./fromFreezer";
+import { pullText, shortText, type LinePull } from "./freezerPull";
 
 export type LabelProduct = {
   id: string;
@@ -37,6 +38,11 @@ export type LabelOrder = {
   units?: Record<string, string>;
   /** From freezer parts of the lines, in the same units (12/11/26): their boxes print on their own "From freezer" labels. */
   freezer?: Qty;
+  /**
+   * The freezer boxes each freezer part comes from, by product (12/13/26; lib/calc/freezerPull.ts):
+   * one label per box, oldest first, saying which box to pull. Missing: the freezer part is boxed like fresh.
+   */
+  freezerPulls?: Record<string, LinePull>;
   /** The store's planned pallet ("P3"; Pallets > Plan pallets), printed on its labels; null: none planned. Left out where the labels aren't printed (This week's check). */
   pallet?: string | null;
 };
@@ -79,6 +85,12 @@ export type LabelRow = {
   writeIn?: WriteIn[];
   /** A box filled from the freezer (12/11/26): marked FROM FREEZER, printed on its own sheet at the end. */
   fromFreezer?: boolean;
+  /** Which freezer box to pull: "Pull 2629210156 · packed 10/19/26 · lot 111326" (12/13/26). */
+  pull?: string;
+  /** The freezer box (freezer_boxes.id) the label says to pull. */
+  boxId?: string;
+  /** Not enough in the freezer: "Short: 4 racks not in freezer". */
+  short?: string;
 };
 
 /** One line on a packed-together label: "Heart  ordered 4 pk  Sent: ____". */
@@ -98,6 +110,8 @@ export type LabelTable = {
   category?: string;
   /** Boxes filled from the freezer (12/11/26): these tables come after every other. */
   fromFreezer?: boolean;
+  /** A freezer table's own category ("Legs"), while `category` is "Freezer pull": its sheets start by it (12/13/26). */
+  subCategory?: string;
 };
 
 export type LabelList = {
@@ -210,6 +224,7 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
         boxCount: number,
         noBox?: boolean,
         boxTypeId: string | null = null,
+        extra: Pick<LabelRow, "pull" | "boxId" | "short"> = {},
       ): LabelRow => {
         const name = o.name ?? o.customer;
         const location = o.location ?? "";
@@ -234,9 +249,10 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
           key: `${o.customerId ?? o.customer}|${keyId}|${boxNo}`,
           name,
           location,
-          print: hash([name, location, line2, boxType, boxNo, boxCount, o.pallet ?? "", ...(fromFreezer ? ["FROM FREEZER"] : [])].join("|")),
+          print: hash([name, location, line2, boxType, boxNo, boxCount, o.pallet ?? "", ...(fromFreezer ? ["FROM FREEZER", extra.pull ?? "", extra.short ?? ""] : [])].join("|")),
           pallet: o.pallet ?? null,
           ...(fromFreezer ? { fromFreezer: true } : {}),
+          ...extra,
         };
       };
       // A line no box can be worked out for still gets one label, with box "?" (Lucas, 10/21/26).
@@ -247,6 +263,21 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
       for (const o of sorted) {
         const q = qOf(o);
         if (!(q > 0)) continue;
+        // From freezer with its boxes worked out (12/13/26): a label per freezer box, oldest first.
+        const lp = fromFreezer ? o.freezerPulls?.[p.id] : undefined;
+        if (lp) {
+          const labels: { n: number; type: string; typeId: string | null; extra: Pick<LabelRow, "pull" | "boxId" | "short"> }[] = [];
+          for (const pl of lp.pulls) {
+            const extra = { pull: pullText(pl.box), boxId: pl.box.id };
+            // A box with its own barcode goes as it is; a record with none (several boxes typed in as one) is boxed like fresh.
+            const plan = pl.box.serial ? null : planBoxes(pl.covers, p, boxes.limits.get(p.id) ?? [], boxes.types, boxes.capLb);
+            if (!plan || plan.notBoxed || plan.problem || !plan.boxes.length) labels.push({ n: pl.covers, type: "", typeId: null, extra });
+            else for (const b of plan.boxes) labels.push({ n: b.amount, type: b.typeName, typeId: b.typeId, extra });
+          }
+          if (lp.short > 0) labels.push({ n: lp.short, type: "", typeId: null, extra: { short: shortText(lp.short, p.unit === "each" ? "" : unitWord(p.unit, lp.short)) } });
+          labels.forEach((l, i) => table.rows.push(row(o, l.n, p.unit, l.type, i + 1, labels.length, false, l.typeId, l.extra)));
+          continue;
+        }
         const taken = o.units?.[p.id];
         const amount = toProductUnit(q, taken, { unit: p.unit, lb_per_unit: p.lb_per_unit ?? null });
         if (!(amount > 0)) {
@@ -272,8 +303,15 @@ export function labelList(orders: LabelOrder[], products: Map<string, LabelProdu
   tables.sort((a, b) => Number(!!a.fromFreezer) - Number(!!b.fromFreezer) || Number(!!a.together) - Number(!!b.together));
   const total = tables.reduce((n, t) => n + t.rows.length, 0);
   // Order-independent: the same labels give the same fingerprint on every screen.
-  const canon = tables
-    .flatMap((t) => t.rows.map((r) => `${t.product.id}${t.fromFreezer ? "~freezer" : ""}|${r.customer}|${r.line2}|${r.boxType}|${r.ofN}`))
+  // Freezer parts by what was ordered, not by their boxes, so every screen agrees whether or not it knows the freezer (12/13/26).
+  const canon = [
+    ...tables.filter((t) => !t.fromFreezer).flatMap((t) => t.rows.map((r) => `${t.product.id}|${r.customer}|${r.line2}|${r.boxType}|${r.ofN}`)),
+    ...sorted.flatMap((o) =>
+      Object.keys(o.freezer ?? {})
+        .filter((pid) => products.has(pid) && freezerPart(num(o.lines[pid]), o.freezer?.[pid]) > 0)
+        .map((pid) => `${pid}~freezer|${o.customer}|${fmt(freezerPart(num(o.lines[pid]), o.freezer?.[pid]))}`),
+    ),
+  ]
     .sort()
     .join("\n");
   return {
@@ -295,6 +333,8 @@ export function labelState(row: Pick<LabelRow, "print">, stored: StoredLabel | u
 }
 
 /** Every box row of the report, in report order (grouped by product), as the labels to print. */
-export function reportLabels(list: LabelList): (LabelRow & { productId: string; category: string })[] {
-  return list.tables.flatMap((t) => t.rows.map((r) => ({ ...r, productId: t.product.id, category: t.category ?? "" })));
+export function reportLabels(list: LabelList): (LabelRow & { productId: string; category: string; subCategory?: string })[] {
+  return list.tables.flatMap((t) =>
+    t.rows.map((r) => ({ ...r, productId: t.product.id, category: t.category ?? "", ...(t.subCategory != null ? { subCategory: t.subCategory } : {}) })),
+  );
 }
