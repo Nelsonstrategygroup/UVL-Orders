@@ -599,3 +599,29 @@ export async function alignmentPdf(offset: Offset = { x: 0, y: 0 }): Promise<Uin
   page.drawText(note, { x: 0.3 * IN, y: 0.2 * IN, size: 8, font, color: rgb(0.3, 0.3, 0.3) });
   return doc.save();
 }
+
+/**
+ * "Previously Frozen" labels (Chris, 12/13/26): only those words, large, bold
+ * and centered, to stick on freezer boxes or packs. `count` labels from
+ * position `start` (1 to 10) on the first sheet, so a part-used sheet can be finished.
+ */
+export async function previouslyFrozenPdf(count: number, start = 1, offset: Offset = { x: 0, y: 0 }): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle("Previously Frozen labels (Avery 5963)");
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const pages: PDFPage[] = [];
+  const size = 34;
+  const lines = ["Previously", "Frozen"];
+  const lead = size * 1.1;
+  for (const { page, slot } of placeLabels(Math.max(0, Math.floor(count)), start)) {
+    while (pages.length <= page) pages.push(doc.addPage([PAGE.w, PAGE.h]));
+    const b = slotBox(slot, offset);
+    // Two lines centered in the label: the block's middle at the label's middle.
+    const blockTop = b.y + b.h / 2 + (lead + size * ASCENT) / 2;
+    lines.forEach((t, i) =>
+      pages[page].drawText(t, { x: b.x + (b.w - bold.widthOfTextAtSize(t, size)) / 2, y: blockTop - size * ASCENT - i * lead, size, font: bold, color: rgb(0, 0, 0) }),
+    );
+  }
+  if (!pages.length) doc.addPage([PAGE.w, PAGE.h]);
+  return doc.save();
+}

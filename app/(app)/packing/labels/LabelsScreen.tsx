@@ -18,7 +18,9 @@ import { useWeek, WeekBar } from "@/components/Week";
 import { weekName } from "@/lib/dates";
 import { boxCellsToCheck } from "@/lib/calc/boxes";
 import { formatWhen } from "@/lib/format";
-import { packingLabels } from "@/lib/db/packing";
+import { freezerPulls, packingLabels, saveFreezerPulls } from "@/lib/db/packing";
+import { pullsToSave } from "@/lib/calc/freezerPull";
+import FreezerPrints from "./FreezerPrints";
 import { saveWeek } from "@/lib/db/save";
 import LabelsChanged from "./LabelsChanged";
 import PrintLabels, { type PrintRow } from "./PrintLabels";
@@ -38,11 +40,13 @@ export default function LabelsScreen() {
 
   const data = bundle.data?.packing ?? null;
   // Each store's planned pallet (Pallets > Plan pallets), printed top left on its labels.
+  // Which freezer box each From freezer label pulls, oldest first (12/13/26).
+  const pulls = useMemo(() => (bundle.data ? freezerPulls(bundle.data.packing) : null), [bundle.data]);
   const list = useMemo(() => {
     if (!bundle.data) return null;
     const palletOf = new Map(bundle.data.pallets.flatMap((p) => p.customers.map((c) => [c, p.tag] as [string, string])));
-    return packingLabels(bundle.data.packing, bundle.data.boxes, palletOf);
-  }, [bundle.data]);
+    return packingLabels(bundle.data.packing, bundle.data.boxes, palletOf, pulls);
+  }, [bundle.data, pulls]);
   const labels = useMemo(() => (list ? reportLabels(list) : []), [list]);
   const keys = labels.map((l) => l.key);
   const sig = `${week}|${reload}|${keys.join(",")}`;
@@ -81,6 +85,7 @@ export default function LabelsScreen() {
           productId: l.productId,
           customer: l.customer,
           category: l.category,
+          ...(l.subCategory != null ? { subCategory: l.subCategory } : {}),
           number: nums.get(l.key)!.number,
           name: l.name,
           location: l.location,
@@ -95,6 +100,8 @@ export default function LabelsScreen() {
           inv: data.invNumber,
           pallet: l.pallet,
           ...(l.fromFreezer ? { fromFreezer: true } : {}),
+          ...(l.pull ? { pull: l.pull } : {}),
+          ...(l.short ? { short: l.short } : {}),
         }))
     : [];
   const changedKeys = labels.filter((l) => labelState(l, nums?.get(l.key)).changed).map((l) => l.key);
@@ -102,6 +109,11 @@ export default function LabelsScreen() {
   async function printed(done: PrintRow[], all: boolean) {
     const err = await recordLabelPrint(getDb(), week, done.map((r) => ({ number: r.number, print: r.print })));
     if (err) toast("Printed, but couldn't note it. Check the signal.");
+    // Freezer labels printed: keep the boxes they name, so reprints and the pick list match (12/13/26).
+    if (pulls && done.some((r) => r.fromFreezer)) {
+      const e = await saveFreezerPulls(getDb(), week, pullsToSave(pulls));
+      toast(e ? "Printed, but couldn't save which boxes to pull. Check the signal." : "Freezer labels printed. Now print the Freezer pick list on plain paper.");
+    }
     // Printing them all also stamps the week, for This week's "Box labels" step.
     if (all) await saveWeek(getDb(), week, { labels_hash: list!.hash, labels_printed_at: new Date().toISOString(), labels_printed_by: me.id });
     setSelected(new Set());
@@ -157,6 +169,15 @@ export default function LabelsScreen() {
             changedKeys={changedKeys}
             ready={fresh}
             onPrinted={printed}
+          />
+        )}
+        {list.total > 0 && (
+          <FreezerPrints
+            week={week}
+            data={data}
+            pulls={pulls ?? new Map()}
+            freezerLabels={labels.filter((l) => l.fromFreezer && !l.short).length}
+            onSaved={() => bundle.refresh()}
           />
         )}
       </div>
@@ -216,7 +237,7 @@ export default function LabelsScreen() {
                 {/* The box label category, over its first product (Kathy, 11/29/26). */}
                 {t.category && t.category !== list.tables[ti - 1]?.category && <span className="ls-cat">{t.category}</span>}
                 {t.product.name}
-                {t.fromFreezer && <b> · FROM FREEZER</b>}
+                {t.fromFreezer && <b> · from the freezer, oldest box first</b>}
                 <span>
                   {" "}
                   · {t.rows.length} label{t.rows.length === 1 ? "" : "s"}
@@ -290,6 +311,12 @@ export default function LabelsScreen() {
                         </>
                       ) : (
                         r.line2
+                      )}
+                      {(r.short || r.pull) && (
+                        <>
+                          <br />
+                          <span className={`small${r.short ? " text-barn" : ""}`}>{r.short ?? r.pull}</span>
+                        </>
                       )}
                       {changed ? (
                         <span className="ls-changed">Changed since printed</span>
