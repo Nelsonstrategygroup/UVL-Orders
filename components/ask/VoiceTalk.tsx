@@ -11,6 +11,9 @@ import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import { useEffect, useRef, useState } from "react";
 import { micProblem, TALK_SILENCE_MS } from "@/lib/voice/talk";
 
+/** How long Android needs after the microphone opens (the voice library's own default). */
+const ANDROID_SOUND_MS = 3000;
+
 type Line = { id: string; who: "you" | "agent"; text: string; fromRecords: boolean };
 
 export default function VoiceTalk() {
@@ -79,6 +82,23 @@ function Talk() {
   });
   useEffect(() => () => endRef.current(), []);
 
+  // Wake the server up while Ask is open, so the tap doesn't wait for it.
+  useEffect(() => {
+    fetch("/api/voice/start", { method: "GET" }).catch(() => {});
+  }, []);
+
+  // Android only: the microphone opened at the tap (see start), kept open
+  // until the call connects or fails, then let go.
+  const earlyMic = useRef<MediaStream | null>(null);
+  const releaseEarlyMic = () => {
+    earlyMic.current?.getTracks().forEach((t) => t.stop());
+    earlyMic.current = null;
+  };
+  useEffect(() => {
+    if (status === "connected" || status === "disconnected") releaseEarlyMic();
+  }, [status]);
+  useEffect(() => releaseEarlyMic, []);
+
   async function start() {
     if (starting || live) return;
     setProblem("");
@@ -94,18 +114,44 @@ function Talk() {
         return;
       }
 
+      // Android phones need about 3 seconds after the microphone opens to
+      // switch their sound over, and the voice library waits that long. Here
+      // the microphone opens at the tap, at the same time as the server step,
+      // and stays open (closing it early is what silenced iPhones), so that
+      // wait overlaps the server instead of coming after it.
+      const android = /android/i.test(navigator.userAgent);
+      const micOpened = android
+        ? navigator.mediaDevices.getUserMedia({ audio: true }).then(
+            (stream) => {
+              earlyMic.current = stream;
+              return { at: Date.now() };
+            },
+            (e: unknown) => ({ error: e }),
+          )
+        : null;
+
       let data: { ok?: boolean; message?: string; signed_url?: string; session_token?: string; first_name?: string } = {};
       try {
         const res = await fetch("/api/voice/start", { method: "POST" });
         data = await res.json().catch(() => ({}));
       } catch {
+        releaseEarlyMic();
         setProblem("No connection. Try again when you have signal.");
         return;
       }
       if (!data.ok || !data.signed_url || !data.session_token) {
+        await micOpened;
+        releaseEarlyMic();
         setProblem(data.message || "Talk couldn't start. Try again.");
         return;
       }
+      const mic = micOpened ? await micOpened : null;
+      if (mic && "error" in mic) {
+        setProblem(micProblem(mic.error));
+        return;
+      }
+      // If the library thinks this is Android but the check above didn't, it keeps its full wait.
+      const androidWait = mic ? Math.max(0, ANDROID_SOUND_MS - (Date.now() - mic.at)) : ANDROID_SOUND_MS;
 
       setLines([]);
       setEnded(false);
@@ -114,6 +160,7 @@ function Talk() {
       const name = data.first_name ?? "";
       convo.startSession({
         signedUrl: data.signed_url,
+        connectionDelay: { default: 0, android: androidWait },
         dynamicVariables: {
           channel: "app",
           staff_name: name,

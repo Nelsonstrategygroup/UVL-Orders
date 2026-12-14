@@ -9,11 +9,20 @@
 // Unlike the tool routes, this one is called by the app, not ElevenLabs: it
 // checks the Supabase login instead of the tool secret. ELEVENLABS_API_KEY
 // stays on the server.
+//
+// GET /api/voice/start does nothing and returns 204. The Talk card calls it
+// when Ask opens, so the server is awake before the tap (12/14: a cold start
+// added about 2 seconds to the first Talk).
 
+import { after } from "next/server";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logVoiceCall, newSessionToken, SESSION_MINUTES, tokenHash, voiceReply, voiceToolsEnabled } from "@/lib/voice/guard";
 import { canTalk, firstName } from "@/lib/voice/talk";
+
+export function GET() {
+  return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+}
 
 export async function POST() {
   const user = await getCurrentUser();
@@ -27,34 +36,41 @@ export async function POST() {
     console.error("voice/start: ELEVENLABS_API_KEY or ELEVENLABS_STAFF_AGENT_ID is not set.");
     return voiceReply({ ok: false, message: "Talk isn't set up yet." }, 503);
   }
+  // The log row is written after the reply is sent, so it doesn't slow the start.
+  const log = (ok: boolean, detail?: string) =>
+    after(() => logVoiceCall({ tool: "start", ok, profileId: user.id, channel: "app", detail: detail ?? null }));
 
   try {
-    const res = await fetch(
-      `https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`,
-      { headers: { "xi-api-key": apiKey }, cache: "no-store" },
-    );
-    const data = (await res.json().catch(() => ({}))) as { signed_url?: unknown };
-    if (!res.ok || typeof data.signed_url !== "string") {
-      console.error("voice/start: ElevenLabs signed URL failed:", res.status);
-      await logVoiceCall({ tool: "start", ok: false, profileId: user.id, channel: "app", detail: `Signed URL failed (${res.status}).` });
+    const token = newSessionToken();
+    // The signed URL and the session are fetched at the same time.
+    const [signed, opened] = await Promise.all([
+      fetch(`https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(agentId)}`, {
+        headers: { "xi-api-key": apiKey },
+        cache: "no-store",
+      }).then(async (res) => ({ status: res.status, ok: res.ok, data: (await res.json().catch(() => ({}))) as { signed_url?: unknown } })),
+      createAdminClient().rpc("voice_open_session", {
+        p_user: user.id,
+        p_channel: "app",
+        p_token_hash: tokenHash(token),
+        p_conversation_id: null,
+        p_minutes: SESSION_MINUTES,
+      }),
+    ]);
+    if (opened.error) throw new Error(opened.error.message);
+
+    if (!signed.ok || typeof signed.data.signed_url !== "string") {
+      console.error("voice/start: ElevenLabs signed URL failed:", signed.status);
+      // The session opened at the same time is never used: its token isn't
+      // sent anywhere, and it runs out in 30 minutes.
+      log(false, `Signed URL failed (${signed.status}).`);
       return voiceReply({ ok: false, message: "Couldn't reach the voice service. Try again in a minute." }, 502);
     }
 
-    const token = newSessionToken();
-    const { error } = await createAdminClient().rpc("voice_open_session", {
-      p_user: user.id,
-      p_channel: "app",
-      p_token_hash: tokenHash(token),
-      p_conversation_id: null,
-      p_minutes: SESSION_MINUTES,
-    });
-    if (error) throw new Error(error.message);
-
-    await logVoiceCall({ tool: "start", ok: true, profileId: user.id, channel: "app" });
-    return voiceReply({ ok: true, signed_url: data.signed_url, session_token: token, first_name: firstName(user.displayName) });
+    log(true);
+    return voiceReply({ ok: true, signed_url: signed.data.signed_url, session_token: token, first_name: firstName(user.displayName) });
   } catch (e) {
     console.error("voice/start failed:", e instanceof Error ? e.message : e);
-    await logVoiceCall({ tool: "start", ok: false, profileId: user.id, channel: "app", detail: "Server error." });
+    log(false, "Server error.");
     return voiceReply({ ok: false, message: "Something went wrong. Try again." }, 500);
   }
 }
