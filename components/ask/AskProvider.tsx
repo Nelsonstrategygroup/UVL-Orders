@@ -21,12 +21,14 @@ type Ask = {
   send: (text: string, opts?: { spoken?: boolean }) => Promise<boolean>;
   clear: () => void;
   showSql: boolean;
+  /** Show Talk (the staff voice agent) on Ask. */
+  talk: boolean;
 };
 
 const AskContext = createContext<Ask | null>(null);
 const READ_KEY = "uvl:askReadAloud";
 
-export function AskProvider({ showSql, children }: { showSql: boolean; children: React.ReactNode }) {
+export function AskProvider({ showSql, talk = false, children }: { showSql: boolean; talk?: boolean; children: React.ReactNode }) {
   const [turns, setTurns] = useState<AskTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,7 +106,7 @@ export function AskProvider({ showSql, children }: { showSql: boolean; children:
   }, []);
 
   return (
-    <AskContext.Provider value={{ turns, busy, error, readAloud, setReadAloud, send, clear, showSql }}>
+    <AskContext.Provider value={{ turns, busy, error, readAloud, setReadAloud, send, clear, showSql, talk }}>
       {children}
     </AskContext.Provider>
   );

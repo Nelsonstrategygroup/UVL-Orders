@@ -3,10 +3,14 @@
 // Ask, big and simple: type or say a question, read or hear the answer. Used
 // on the Ask screen and in the side panel; both share one conversation.
 
+import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { answerLine, splitAnswer } from "@/lib/ai/answerText";
 import { useAsk } from "./AskProvider";
 import { canSpeak, speak, stopSpeaking, useListen, useSpeaking } from "./speech";
+
+// The voice agent library loads only for people who have Talk, and only in the browser.
+const VoiceTalk = dynamic(() => import("./VoiceTalk"), { ssr: false });
 
 const EXAMPLES = [
   "How many BNLS Legs were ordered this week?",
@@ -15,7 +19,7 @@ const EXAMPLES = [
 ];
 
 export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) {
-  const { turns, busy, error, readAloud, setReadAloud, send, clear, showSql } = useAsk();
+  const { turns, busy, error, readAloud, setReadAloud, send, clear, showSql, talk } = useAsk();
   const [question, setQuestion] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const speaking = useSpeaking();
@@ -34,6 +38,7 @@ export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) 
 
   return (
     <div className="grid gap-3">
+      {talk && <VoiceTalk />}
       <div className="card">
         <h2>Ask a question</h2>
         <p className="muted mb-2">
@@ -75,7 +80,7 @@ export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) 
                 aria-pressed={listen.listening}
                 aria-label={listen.listening ? "Stop listening" : "Say your question"}
               >
-                <span aria-hidden="true">🎤</span> {listen.listening ? "Listening… tap when done" : "Talk"}
+                <span aria-hidden="true">🎤</span> {listen.listening ? "Listening… tap when done" : "Say it"}
               </button>
             )}
           </div>
@@ -97,7 +102,7 @@ export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) 
           </label>
         )}
         {listen.supported && (
-          <p className="small muted mt-1">Tap Talk and say your question. When you stop talking, it&apos;s sent and the answer is read out loud.</p>
+          <p className="small muted mt-1">Tap Say it and say your question. When you stop talking, it&apos;s sent and the answer is read out loud.</p>
         )}
         {turns.length === 0 && !busy && (
           <div className="mt-3">

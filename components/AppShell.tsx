@@ -9,6 +9,7 @@ import { logout } from "@/app/login/actions";
 import Sheet from "./Sheet";
 import { getLabelOffset, setLabelOffset } from "./labelOffset";
 import { canAsk } from "@/lib/ai/readers";
+import { canTalk } from "@/lib/voice/talk";
 import { StaffDataProvider } from "./data/StaffData";
 import { CurrentUserProvider } from "./CurrentUser";
 import { ToastProvider } from "./Toast";
@@ -26,6 +27,7 @@ export default function AppShell({
   displayName,
   trends = false,
   trendsPreview = false,
+  voiceTalk = false,
   children,
 }: {
   userId: string;
@@ -36,6 +38,8 @@ export default function AppShell({
   trends?: boolean;
   /** An owner previewing P&L Trends as a non-owner admin. */
   trendsPreview?: boolean;
+  /** Talk is set up on the server (voice tools on, ElevenLabs keys set). */
+  voiceTalk?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -56,7 +60,7 @@ export default function AppShell({
   const ask = canAsk(role);
 
   return ask ? (
-    <AskProvider showSql={role === "admin"}>
+    <AskProvider showSql={role === "admin"} talk={voiceTalk && canTalk(role)}>
       {shell()}
       {/* The floating Ask button, on wide screens only, and not on the simple Packing screen. */}
       {!simple && <AskLauncher />}
