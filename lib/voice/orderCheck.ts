@@ -156,6 +156,8 @@ export function misheardPair(n: number): number | null {
   return null;
 }
 
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], aliases: Alias[], ctx: CheckContext): CheckResult {
   const problems: string[] = [];
   const questions: string[] = [];
@@ -209,7 +211,7 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
       const hi = lo + step;
       const plural = UNIT_SAY[unit]?.[1] ?? "";
       problems.push(
-        `${name} comes in ${numberWords(step)}-${UNIT_SAY[unit]?.[0] ?? unit} steps. ${lo > 0 ? `${numberWords(lo)} or ` : ""}${numberWords(hi)} ${plural}?`.trim(),
+        `${name} comes in ${numberWords(step)}-${UNIT_SAY[unit]?.[0] ?? unit} steps. ${cap(`${lo > 0 ? `${numberWords(lo)} or ` : ""}${numberWords(hi)} ${plural}`.trim())}?`,
       );
       continue;
     }
