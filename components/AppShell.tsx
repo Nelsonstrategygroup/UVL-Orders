@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useState } from "react";
-import { navFor, onlyPacking, tabFor, type NavItem, type Perms, type Role } from "@/lib/auth/roles";
+import { currentSection, navFor, onlyPacking, tabFor, withTrends, type NavItem, type Perms, type Role } from "@/lib/auth/roles";
+import { setTrendsPreview } from "@/app/(app)/pnl/trends/actions";
 import { logout } from "@/app/login/actions";
 import Sheet from "./Sheet";
 import { getLabelOffset, setLabelOffset } from "./labelOffset";
@@ -17,27 +18,30 @@ import RegisterServiceWorker from "./offline/RegisterServiceWorker";
 import { AskProvider } from "./ask/AskProvider";
 import AskLauncher from "./ask/AskLauncher";
 
-function isCurrent(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(href + "/");
-}
 
 export default function AppShell({
   userId,
   role,
   perms,
   displayName,
+  trends = false,
+  trendsPreview = false,
   children,
 }: {
   userId: string;
   role: Role;
   perms: Perms;
   displayName: string;
+  /** P&L Trends is open to this person (can_view_pl_trends(), not previewing). */
+  trends?: boolean;
+  /** An owner previewing P&L Trends as a non-owner admin. */
+  trendsPreview?: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
   // Someone who can only pack gets the big, simple Packing screen with no menus.
   const simple = onlyPacking(perms, role);
-  const nav = simple ? [] : navFor(perms, role);
+  const nav = simple ? [] : withTrends(navFor(perms, role), trends);
   const bottom = nav.filter((n) => n.bottom);
   const more = nav.filter((n) => !n.bottom);
   const tab = tabFor(pathname);
@@ -90,14 +94,22 @@ export default function AppShell({
         </header>
 
         <main className="mx-auto max-w-[1280px] px-4 pt-4 pb-24">
+          {trendsPreview && (
+            <p className="note noprint mb-3 flex flex-wrap items-center gap-3" role="status">
+              <b>Previewing as a non-owner admin.</b> P&amp;L Trends is hidden, as it would be for them under Owners only.
+              <button type="button" className="btn ghost" onClick={() => void setTrendsPreview(false)}>
+                Stop
+              </button>
+            </p>
+          )}
           {current && current.sections.length > 1 && (
             <nav className="noprint mb-3 flex flex-wrap gap-2" aria-label={`${current.label} sections`}>
               {current.sections.map((s) => (
                 <Link
                   key={s.href}
                   href={s.href}
-                  className={isCurrent(pathname, s.href) || (s.href === "/carcass-weights" && isCurrent(pathname, "/weigh-sheets")) ? "seclink on" : "seclink"}
-                  aria-current={isCurrent(pathname, s.href) ? "page" : undefined}
+                  className={currentSection(current.sections, pathname) === s.href ? "seclink on" : "seclink"}
+                  aria-current={currentSection(current.sections, pathname) === s.href ? "page" : undefined}
                 >
                   {s.label}
                 </Link>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_ACCESS, can, canOpen, effectivePerms, homeFor, navFor, NO_ACCESS, onlyPacking, permsFrom, shippingDocsAccess, tabFor, type Perms } from "./roles";
+import { ALL_ACCESS, can, canOpen, currentSection, withTrends, effectivePerms, homeFor, navFor, NO_ACCESS, onlyPacking, permsFrom, shippingDocsAccess, tabFor, type Perms } from "./roles";
 
 const packing: Perms = { ...NO_ACCESS, packing: 2 };
 // The role defaults as of 11/17/26 (migration 20261122000100).
@@ -137,5 +137,20 @@ describe("shipping documents (12/8/26)", () => {
     expect(shippingDocsAccess(packing)).toEqual({ view: false, invoices: false, change: false });
     expect(canOpen(lead, "office", "/shipping-docs")).toBe(true);
     expect(canOpen(packing, "packing", "/shipping-docs")).toBe(false);
+  });
+});
+
+describe("P&L Trends in the menu", () => {
+  it("shows after Weekly P&L only when it's open to the person", () => {
+    const office = (on: boolean) => withTrends(navFor(ALL_ACCESS, "admin"), on).find((t) => t.key === "office")!.sections.map((s) => s.label);
+    expect(office(false)).not.toContain("P&L Trends");
+    const on = office(true);
+    expect(on[on.indexOf("Weekly P&L") + 1]).toBe("P&L Trends");
+  });
+  it("highlights P&L Trends, not Weekly P&L, on its page", () => {
+    const sections = withTrends(navFor(ALL_ACCESS, "admin"), true).find((t) => t.key === "office")!.sections;
+    expect(currentSection(sections, "/pnl/trends")).toBe("/pnl/trends");
+    expect(currentSection(sections, "/pnl/detail")).toBe("/pnl");
+    expect(currentSection(sections, "/weigh-sheets/x")).toBe("/carcass-weights");
   });
 });

@@ -29,6 +29,7 @@ import {
 import { niceDate, packingMonday, todayISO, weekName } from "@/lib/dates";
 import { deleteRate, loadClosedWeeks, loadPnlSetup, saveCategory, saveRate, type PnlSetup } from "@/lib/db/pnl";
 import OwnersSetup from "./OwnersSetup";
+import TrendsSetup from "./TrendsSetup";
 import FreezerValueSetup from "./FreezerValueSetup";
 import TruckDrivers from "./TruckDrivers";
 
@@ -84,6 +85,7 @@ export default function PnlSetupCards() {
       <FreezerValueSetup />
       <TruckDrivers />
       <OwnersSetup />
+      <TrendsSetup />
     </>
   );
 }

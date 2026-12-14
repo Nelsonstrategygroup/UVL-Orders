@@ -296,3 +296,24 @@ export function effectivePerms(role: Role, defaults: RoleDefaults, overrides: Pa
   }
   return out;
 }
+
+/**
+ * P&L Trends (12/13/26): not an area. Who sees it is decided by the database
+ * (can_view_pl_trends()), so its menu entry is added after Weekly P&L only for
+ * those it's open to.
+ */
+export const TRENDS: Section = { href: "/pnl/trends", label: "P&L Trends" };
+
+export function withTrends(nav: NavItem[], on: boolean): NavItem[] {
+  if (!on) return nav;
+  return nav.map((t) => {
+    const i = t.sections.findIndex((s) => s.href === "/pnl");
+    return i < 0 ? t : { ...t, sections: [...t.sections.slice(0, i + 1), TRENDS, ...t.sections.slice(i + 1)] };
+  });
+}
+
+/** The section a page is in: the longest matching link (P&L Trends, not Weekly P&L, for /pnl/trends). */
+export function currentSection(sections: Section[], pathname: string): string | null {
+  const hits = sections.filter((s) => under(pathname, s.href) || (s.href === "/carcass-weights" && under(pathname, "/weigh-sheets")));
+  return hits.sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+}
