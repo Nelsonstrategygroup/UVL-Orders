@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { canTalk, firstName, micProblem } from "./talk";
 
 vi.mock("server-only", () => ({}));
+// after(): run the callback at once, so the log row can be checked.
+vi.mock("next/server", () => ({ after: (fn: () => unknown) => void fn() }));
 const currentUser = vi.fn();
 vi.mock("@/lib/auth/current-user", () => ({ getCurrentUser: () => currentUser() }));
 const rpc = vi.fn();
@@ -15,7 +17,7 @@ vi.mock("@/lib/voice/guard", async () => {
   const real = await vi.importActual<typeof import("./guard")>("./guard");
   return { ...real, logVoiceCall: async (e: { tool: string; ok: boolean }) => void logs.push(e) };
 });
-const { POST } = await import("@/app/api/voice/start/route");
+const { GET, POST } = await import("@/app/api/voice/start/route");
 const { tokenHash } = await import("./guard");
 
 const kathy = { id: "u1", email: "k@x.test", displayName: "Kathy Smith", role: "admin", perms: {} };
@@ -110,13 +112,24 @@ describe("POST /api/voice/start", () => {
     expect(logs).toEqual([expect.objectContaining({ tool: "start", ok: true })]);
   });
 
-  it("opens no session when ElevenLabs won't give a signed URL", async () => {
+  it("gives no token when ElevenLabs won't give a signed URL", async () => {
     setUp();
     currentUser.mockResolvedValue(kathy);
     fetchMock.mockResolvedValue(new Response("{}", { status: 401 }));
     const r = await POST();
+    const body = await r.json();
     expect(r.status).toBe(502);
-    expect(rpc).not.toHaveBeenCalled();
+    // The session opened alongside is never handed out, and runs out in 30 minutes.
+    expect(body.session_token).toBeUndefined();
     expect(logs).toEqual([expect.objectContaining({ tool: "start", ok: false })]);
+  });
+
+  it("GET only wakes the server: no login check, no session, no ElevenLabs call", async () => {
+    setUp();
+    const r = GET();
+    expect(r.status).toBe(204);
+    expect(currentUser).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
