@@ -969,3 +969,35 @@ Some customers (Christmas specials) want part of an order from boxes already in 
 - **Each person's choices** are remembered (`pl_trends_prefs`). Print, and Download spreadsheet (one row per period, every line a column).
 - **Owner preview.** "Preview as a non-owner admin" (in this browser only): Trends hides, as it would for an admin who isn't an owner under Owners only, with a banner and Stop. Ask answers the same way.
 - **Ask.** Views `pnl_week_trends` and `pnl_trend_notes`. Owners ask through `ai_reader_owner` (Lucas sets its password and `AI_DB_URL_OWNER`; until then owners ask as admins). Admins have the views only while Trends is open to all admins. Without them Ask says "Profit trends aren't available for your account." and gives no figures.
+
+## 24. Staff voice tools: phone PINs, verify_pin and ask (Lucas, 12/5 and 12/13/26; migration 20261215000100; revert in `supabase/rollback`)
+
+The "UVL Staff" ElevenLabs agent calls the app through server tools, by phone and (later) from the Ask page. Built from the 12/5 "Voice Agent Calculations and Ask Access" prompt, section 3, as changed by the 12/13 "Staff Phone PINs" prompt (where they differ, 12/13 wins). Order tools, draft review, the Talk button (`POST /api/voice/start`), the calculations guide and the ElevenLabs tool setup are separate pieces of work, not built yet.
+
+**Every voice route** (`lib/voice/guard.ts`), in order:
+1. `VOICE_TOOLS_ENABLED` must be `true` (Vercel Production), else every route answers "Voice tools are turned off." (503).
+2. Header `X-Voice-Tool-Secret` must match `VOICE_TOOL_SECRET`, else refused (401). It's set on each ElevenLabs tool from a workspace secret, never typed into a tool or prompt.
+3. Every route except verify_pin needs to know who is calling: an app session token in `X-Voice-Session` (`{{secret__session_token}}`), or, on the phone, `X-Conversation-ID` (`{{system__conversation_id}}`) that verify_pin verified in the last 30 minutes. Anything else is refused (401). A header ElevenLabs leaves as an unfilled `{{...}}` counts as missing. The person must still be active; turning a login off or changing its role ends its voice sessions.
+
+**Routes**
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/voice/verify_pin` | `pin`, `caller_number` (`{{system__caller_id}}`; or header `X-Caller-Number`) | `{ ok: true, first_name }`, or `{ ok: false, message, end_call, tries_left? }` |
+| `POST /api/voice/ask` | `question` | `{ ok: true, answer }`: the short spoken part only, formatting taken out |
+
+**Staff phone PINs**
+- One per person, 4 to 6 digits, stored only as a salted scrypt hash in `voice_private.staff_pins` (a schema the API never exposes; the server reaches it through service-role-only functions). The PIN is never stored, logged or shown; the audit log says only "set" or "none".
+- Admins set, reset or remove a PIN on the person's page in Users, which shows only "PIN set" with the date, or "No PIN". (The prompts say owners; admins manage users, so admins set PINs. Owners in the P&L sense are a separate list.)
+- PINs differ between active people, because verify_pin finds the person by PIN alone. Refused: fewer than 4 or more than 6 digits, the same run repeated (0000, 1212, 123123), counting up or down (1234, 4321). Packing logins can't have a PIN; moving someone to Packing removes theirs.
+- Optional mobile number (10 digits) on the person's page. With one on file, their PIN works only when the call comes from that number.
+- Not built yet: a person changing their own PIN.
+
+**verify_pin** (`lib/voice/verifyPin.ts`). A wrong PIN doesn't say who was meant, so tries are counted by call and by caller number: 3 wrong tries in one call ends the call (`end_call: true`; the agent hangs up); 5 wrong tries from one number within 15 minutes locks that number for 15 minutes from the fifth. While locked, or once the call has used its tries, a PIN isn't checked at all. An admin can unlock a number (Users > Staff phone PIN tries), which wipes its earlier tries. With no caller number, only the call's own tries count. On a match the call's conversation ID is verified for that person for 30 minutes and only their first name goes back: never a token, role or ID.
+
+**ask** runs the Ask assistant as the caller's role (same reader, limits and data guide as typed questions; roles in `ASK_ROLES`), as a spoken question: one to three short sentences, no lists, tables, SQL or links. P&L Trends follow the same rule as typed questions (an owner who can see them asks through the owner reader), with no preview.
+
+**Logs** (admins read them; only the server writes them; in Export all data): `voice_pin_attempts` (time, caller number, conversation ID, ok / wrong / locked, the person when it passed), `voice_unlocks`, and `voice_calls` (every tool call: tool, phone or app, conversation ID, person, worked or not, and a short detail: the question for ask, or why it was refused). Never a PIN, token or secret.
+
+**Open**
+- The 12/5 prompt's usage logging, daily and monthly caps, "How I got this" records and owner usage panel (with a "Phone" label) don't exist in the app; voice questions are logged in `voice_calls` instead. To decide: build those for typed and voice questions together.
+- Whether the conversation ID stays the same after the public agent transfers a caller to UVL Staff is untested until the ElevenLabs tools exist. If it changes, the PIN must be checked after the transfer (it is: the staff agent asks for it).

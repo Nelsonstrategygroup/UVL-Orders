@@ -18,6 +18,7 @@ import {
 } from "@/lib/auth/roles";
 import { blockedReason, byName } from "@/lib/auth/userRules";
 import { formatDateTime } from "@/lib/format";
+import { showPhone } from "@/lib/voice/pin";
 import {
   addUser,
   deleteUser,
@@ -29,6 +30,10 @@ import {
   setUserEmail,
   setUserPassword,
   setUserRole,
+  removeUserPin,
+  setUserMobile,
+  setUserPin,
+  unlockCallerNumber,
   type ActionResult,
 } from "./actions";
 
@@ -41,7 +46,14 @@ export type UserRow = {
   lastLoginAt: string | null;
   /** Their own access settings, where they differ from their role. */
   overrides: Partial<Record<Area, Level>>;
+  /** When their staff phone PIN was set, or null for no PIN. Never the PIN. */
+  pinSetAt: string | null;
+  /** Their mobile number (10 digits), or null. */
+  mobile: string | null;
 };
+
+/** One staff phone PIN try, for the list under the people. */
+export type PinTry = { id: number; at: string; callerNumber: string | null; result: "ok" | "wrong" | "locked"; who: string };
 
 // Sections that open and close. Role sections start open; "Turned off"
 // starts closed. What someone opens or closes is remembered on this device.
@@ -73,7 +85,19 @@ function useSections() {
   return [open, set] as const;
 }
 
-export default function UsersScreen({ users, myId, defaults }: { users: UserRow[]; myId: string; defaults: RoleDefaults }) {
+export default function UsersScreen({
+  users,
+  myId,
+  defaults,
+  pinTries,
+  locked,
+}: {
+  users: UserRow[];
+  myId: string;
+  defaults: RoleDefaults;
+  pinTries: PinTry[];
+  locked: { number: string; until: string }[];
+}) {
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [open, setOpen] = useSections();
@@ -119,6 +143,7 @@ export default function UsersScreen({ users, myId, defaults }: { users: UserRow[
         ))}
 
       <RoleDefaultsEditor defaults={defaults} />
+      <PinTries tries={pinTries} locked={locked} />
 
       {adding && (
         <Sheet title="Add a person" onClose={closeAdd}>
@@ -407,6 +432,8 @@ function EditUser({
         </button>
       </section>
 
+      <PhonePin user={user} pending={pending} run={run} />
+
       {!isMe && (
         <section className="border-t border-line py-3">
           {!user.active ? (
@@ -569,6 +596,132 @@ function AccessGrid({
 }
 
 /** What each role can do by default. Changing one changes it for everyone with that role. */
+/** Staff phone line: PIN set or not (never shown), set or reset it, and an optional mobile number. */
+function PhonePin({
+  user,
+  pending,
+  run,
+}: {
+  user: UserRow;
+  pending: boolean;
+  run: (fn: () => Promise<ActionResult>, after?: () => void) => void;
+}) {
+  const [pin, setPin] = useState("");
+  const [mobile, setMobile] = useState(showPhone(user.mobile));
+  if (user.role === "packing") {
+    return (
+      <section className="border-t border-line py-3">
+        <p className="lbl big mt-0!">Staff phone PIN</p>
+        <p className="muted my-0">Packing logins can&apos;t use the staff phone line.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="border-t border-line py-3">
+      <p className="lbl big mt-0!">Staff phone PIN</p>
+      <p className="muted mt-0">
+        {user.pinSetAt ? `PIN set ${formatDateTime(user.pinSetAt)}.` : "No PIN. They can't use the staff phone line yet."}
+      </p>
+      <label className="lbl" htmlFor="edit-pin">
+        {user.pinSetAt ? "New PIN (4 to 6 digits)" : "PIN (4 to 6 digits)"}
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="edit-pin"
+          className="field big"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+        />
+        <button
+          type="button"
+          className="btn shrink-0"
+          disabled={pending || pin.length < 4}
+          onClick={() => run(() => setUserPin(user.id, pin), () => setPin(""))}
+        >
+          Save PIN
+        </button>
+      </div>
+      <p className="small muted mt-1">No two people can share a PIN. Easy ones like 1234 or 0000 aren&apos;t allowed.</p>
+      {user.pinSetAt && (
+        <button type="button" className="btn ghost mt-1" disabled={pending} onClick={() => run(() => removeUserPin(user.id))}>
+          Remove PIN
+        </button>
+      )}
+      <label className="lbl" htmlFor="edit-mobile">
+        Mobile number (optional)
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="edit-mobile"
+          type="tel"
+          className="field big"
+          autoComplete="off"
+          value={mobile}
+          onChange={(e) => setMobile(e.target.value)}
+        />
+        <button
+          type="button"
+          className="btn shrink-0"
+          disabled={pending || mobile.replace(/\D/g, "") === (user.mobile ?? "")}
+          onClick={() => run(() => setUserMobile(user.id, mobile))}
+        >
+          Save
+        </button>
+      </div>
+      <p className="small muted mt-1 mb-0">With a number here, their PIN only works when they call from that phone.</p>
+    </section>
+  );
+}
+
+const TRY_LABEL: Record<PinTry["result"], string> = { ok: "Passed", wrong: "Wrong PIN", locked: "Refused (locked)" };
+
+/** The staff phone line's PIN tries (last 7 days) and locked numbers, with Unlock. */
+function PinTries({ tries, locked }: { tries: PinTry[]; locked: { number: string; until: string }[] }) {
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<ActionResult | null>(null);
+  return (
+    <details className="mt-3">
+      <summary className="flex min-h-[44px] cursor-pointer items-center text-[1.1rem] font-semibold">
+        Staff phone PIN tries{locked.length > 0 ? ` (${locked.length} locked)` : ""}
+      </summary>
+      <p className="small muted mt-0">
+        Three wrong tries ends the call. Five wrong tries from one phone in 15 minutes locks that phone for 15 minutes.
+      </p>
+      {locked.map((l) => (
+        <div key={l.number} className="panel mb-2 flex items-center gap-2">
+          <span className="flex-1">
+            <strong>{showPhone(l.number)}</strong> is locked until {formatDateTime(l.until)}.
+          </span>
+          <button
+            type="button"
+            className="btn shrink-0"
+            disabled={pending}
+            onClick={() => start(async () => setResult(await unlockCallerNumber(l.number)))}
+          >
+            Unlock
+          </button>
+        </div>
+      ))}
+      <Result result={result} />
+      {tries.length === 0 ? (
+        <p className="small muted">No tries in the last 7 days.</p>
+      ) : (
+        <ul className="m-0 grid list-none gap-1 p-0">
+          {tries.map((t) => (
+            <li key={t.id} className="small">
+              {formatDateTime(t.at)} · {t.callerNumber ? showPhone(t.callerNumber) : "No caller number"} · {TRY_LABEL[t.result]}
+              {t.who ? ` · ${t.who}` : ""}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
+  );
+}
+
 function RoleDefaultsEditor({ defaults }: { defaults: RoleDefaults }) {
   const [pending, start] = useTransition();
   const [result, setResult] = useState<ActionResult | null>(null);
