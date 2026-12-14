@@ -11,6 +11,7 @@ import { AREAS, isRole, maxLevel, type Area, type Level } from "@/lib/auth/roles
 import { blockedReason, type UserAction, type UserLite } from "@/lib/auth/userRules";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { cleanPhone, cleanPin, hashPin, pinMatches, pinProblem } from "@/lib/voice/pin";
 
 export type ActionResult = { ok: boolean; message: string };
 
@@ -226,4 +227,67 @@ export async function setRoleDefault(role: string, area: string, level: number):
   if (error) return fail(`Could not save: ${error.message}`);
   revalidatePath("/users");
   return { ok: true, message: "Saved." };
+}
+
+// ---------------------------------------------------------------------------
+// Staff phone PINs (voice line). The PIN is checked and hashed here and only
+// its hash is stored (voice_set_pin, service role); it is never logged or sent
+// back. PINs must differ between active people, because the phone line finds
+// the person by PIN alone.
+// ---------------------------------------------------------------------------
+
+export async function setUserPin(userId: string, rawPin: string): Promise<ActionResult> {
+  const me = await requireAdmin();
+  const pin = cleanPin(rawPin);
+  const problem = pinProblem(pin);
+  if (problem) return fail(problem);
+
+  const admin = createAdminClient();
+  const { data: target } = await admin.from("profiles").select("role").eq("id", userId).maybeSingle();
+  if (!target) return fail("That person isn't in the list any more.");
+  if (target.role === "packing") return fail("Packing logins can't have a phone PIN.");
+
+  const { data: others, error } = await admin.rpc("voice_pin_hashes");
+  if (error) return fail(`Could not check the PIN: ${error.message}`);
+  for (const o of (others ?? []) as { profile_id: string; pin_hash: string }[]) {
+    if (o.profile_id !== userId && (await pinMatches(pin, o.pin_hash))) {
+      return fail("Someone else already has that PIN. Choose another.");
+    }
+  }
+  const { error: saveErr } = await admin.rpc("voice_set_pin", { p_user: userId, p_hash: await hashPin(pin), p_by: me.id });
+  if (saveErr) return fail(`Could not save: ${saveErr.message}`);
+  revalidatePath("/users");
+  return { ok: true, message: "Phone PIN saved. Tell them the PIN yourself; it isn't shown again." };
+}
+
+export async function removeUserPin(userId: string): Promise<ActionResult> {
+  const me = await requireAdmin();
+  const { error } = await createAdminClient().rpc("voice_set_pin", { p_user: userId, p_hash: null, p_by: me.id });
+  if (error) return fail(`Could not save: ${error.message}`);
+  revalidatePath("/users");
+  return { ok: true, message: "Phone PIN removed. They can't use the staff phone line until a new one is set." };
+}
+
+export async function setUserMobile(userId: string, raw: string): Promise<ActionResult> {
+  const me = await requireAdmin();
+  const mobile = raw.trim() ? cleanPhone(raw) : "";
+  if (raw.trim() && !mobile) return fail("Please enter a 10-digit phone number.");
+  const { error } = await createAdminClient().rpc("voice_set_mobile", { p_user: userId, p_mobile: mobile || null, p_by: me.id });
+  if (error) return fail(`Could not save: ${error.message}`);
+  revalidatePath("/users");
+  return {
+    ok: true,
+    message: mobile ? "Mobile number saved. Their PIN now works only from that phone." : "Mobile number removed.",
+  };
+}
+
+export async function unlockCallerNumber(raw: string): Promise<ActionResult> {
+  await requireAdmin();
+  const number = cleanPhone(raw);
+  if (!number) return fail("That isn't a 10-digit phone number.");
+  const supabase = await createClient();
+  const { error } = await supabase.from("voice_unlocks").insert({ caller_number: number });
+  if (error) return fail(`Could not unlock: ${error.message}`);
+  revalidatePath("/users");
+  return { ok: true, message: "Unlocked. That phone can try a PIN again." };
 }

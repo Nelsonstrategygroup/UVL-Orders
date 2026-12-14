@@ -14,6 +14,11 @@ import { ALL_ACCESS, canOpen, homeFor, isRole, permsFrom } from "@/lib/auth/role
 import { supabasePublishableKey, supabaseUrl } from "@/lib/supabase/env";
 
 export async function proxy(request: NextRequest) {
+  // Voice tools are called by ElevenLabs, which has no app login. Each route
+  // checks the off switch, the shared secret and the caller itself
+  // (lib/voice/guard.ts), so they skip the login checks here.
+  if (request.nextUrl.pathname.startsWith("/api/voice/")) return NextResponse.next();
+
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(supabaseUrl(), supabasePublishableKey(), {

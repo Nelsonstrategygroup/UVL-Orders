@@ -28,6 +28,7 @@ import { useFreezerStock } from "@/components/freezer/useFreezerStock";
 import { cutSheetFreezerLines } from "@/lib/calc/fromFreezer";
 import { countWord } from "@/lib/calc/freezerView";
 import ExtrasPanel from "./ExtrasPanel";
+import VoiceOrdersBanner from "@/components/VoiceOrdersBanner";
 import { qtyWords } from "@/lib/calc/carcassReport";
 import Working from "./Working";
 import { leTrimCutLines, leTrimShortText } from "@/lib/calc/leTrim";
@@ -182,6 +183,7 @@ export default function WeekScreen() {
   return (
     <>
       <WeekBar processDate={w?.process_date} schedule />
+      <VoiceOrdersBanner />
       {!canChange && <ViewOnly what="this week's settings" />}
       {off && (
         <section className="panel mt-2">

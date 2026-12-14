@@ -14,7 +14,8 @@
     "seed": "node --env-file-if-exists=.env.local --import tsx scripts/seed.ts",
     "create-admin": "node --env-file-if-exists=.env.local --import tsx scripts/create-admin.ts",
     "ai:guide": "node --import tsx scripts/ai-data-guide.ts",
-    "ai:check": "node --env-file-if-exists=.env.local --import tsx scripts/ai-check.ts"
+    "ai:check": "node --env-file-if-exists=.env.local --import tsx scripts/ai-check.ts",
+    "voice:sim": "node --env-file-if-exists=.env.local --import tsx scripts/voice-sim.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

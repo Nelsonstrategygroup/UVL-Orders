@@ -31,7 +31,7 @@ type View = "list" | "grid";
 const VIEW_KEY = "uvl:orderview";
 
 export default function OrdersScreen() {
-  const { week } = useWeek();
+  const { week, setWeek } = useWeek();
   const { catalog, customers, error: loadError } = useStaffData();
   const { data, error, patchOrder, refresh } = useWeekData(week);
   const ordersCan = useCan("orders");
@@ -44,8 +44,20 @@ export default function OrdersScreen() {
       return "list";
     }
   });
-  const [editingId, setEditingId] = useState<string | null>(null);
+  // Opened from Voice orders ("Edit then approve"): /orders?w=<week>&c=<customer> opens that order.
+  const [editingId, setEditingId] = useState<string | null>(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("c"),
+  );
   const closeEditor = useCallback(() => setEditingId(null), []);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const w = q.get("w");
+    if (!q.get("c")) return;
+    if (w && /^\d{4}-\d{2}-\d{2}$/.test(w)) setWeek(w);
+    window.history.replaceState(null, "", "/orders");
+    // Once, on opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const list = useMemo(
     () => (customers ? sortByDisplayName(orderingCustomers(customers.list), customers.byId) : []),
@@ -98,6 +110,9 @@ export default function OrdersScreen() {
       </div>
       <div className={`mb-3 flex flex-wrap items-center gap-3 ${view === "grid" ? "screen-only" : ""}`}>
         <h2 className="mr-auto">Orders</h2>
+        <Link href="/orders/voice" className="btn ghost">
+          Voice orders
+        </Link>
         {view === "grid" && (
           <button type="button" className="btn ghost desk-only" onClick={() => window.print()}>
             Print the grid

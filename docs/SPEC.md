@@ -969,3 +969,71 @@ Some customers (Christmas specials) want part of an order from boxes already in 
 - **Each person's choices** are remembered (`pl_trends_prefs`). Print, and Download spreadsheet (one row per period, every line a column).
 - **Owner preview.** "Preview as a non-owner admin" (in this browser only): Trends hides, as it would for an admin who isn't an owner under Owners only, with a banner and Stop. Ask answers the same way.
 - **Ask.** Views `pnl_week_trends` and `pnl_trend_notes`. Owners ask through `ai_reader_owner` (Lucas sets its password and `AI_DB_URL_OWNER`; until then owners ask as admins). Admins have the views only while Trends is open to all admins. Without them Ask says "Profit trends aren't available for your account." and gives no figures.
+
+## 24. Staff voice tools: phone PINs, verify_pin and ask (Lucas, 12/5 and 12/13/26; migration 20261215000100; revert in `supabase/rollback`)
+
+The "UVL Staff" ElevenLabs agent calls the app through server tools, by phone and (later) from the Ask page. Built from the 12/5 "Voice Agent Calculations and Ask Access" prompt, section 3, as changed by the 12/13 "Staff Phone PINs" prompt (where they differ, 12/13 wins). Order tools, draft review, the Talk button (`POST /api/voice/start`), the calculations guide and the ElevenLabs tool setup are separate pieces of work, not built yet.
+
+**Every voice route** (`lib/voice/guard.ts`), in order:
+1. `VOICE_TOOLS_ENABLED` must be `true` (Vercel Production), else every route answers "Voice tools are turned off." (503).
+2. Header `X-Voice-Tool-Secret` must match `VOICE_TOOL_SECRET`, else refused (401). It's set on each ElevenLabs tool from a workspace secret, never typed into a tool or prompt.
+3. Every route except verify_pin needs to know who is calling: an app session token in `X-Voice-Session` (`{{secret__session_token}}`), or, on the phone, `X-Conversation-ID` (`{{system__conversation_id}}`) that verify_pin verified in the last 30 minutes. Anything else is refused (401). A header ElevenLabs leaves as an unfilled `{{...}}` counts as missing. The person must still be active; turning a login off or changing its role ends its voice sessions.
+
+**Routes**
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/voice/verify_pin` | `pin`, `caller_number` (`{{system__caller_id}}`; or header `X-Caller-Number`) | `{ ok: true, first_name }`, or `{ ok: false, message, end_call, tries_left? }` |
+| `POST /api/voice/ask` | `question` | `{ ok: true, answer }`: the short spoken part only, formatting taken out |
+
+**Staff phone PINs**
+- One per person, 4 to 6 digits, stored only as a salted scrypt hash in `voice_private.staff_pins` (a schema the API never exposes; the server reaches it through service-role-only functions). The PIN is never stored, logged or shown; the audit log says only "set" or "none".
+- Admins set, reset or remove a PIN on the person's page in Users, which shows only "PIN set" with the date, or "No PIN". (The prompts say owners; admins manage users, so admins set PINs. Owners in the P&L sense are a separate list.)
+- PINs differ between active people, because verify_pin finds the person by PIN alone. Refused: fewer than 4 or more than 6 digits, the same run repeated (0000, 1212, 123123), counting up or down (1234, 4321). Packing logins can't have a PIN; moving someone to Packing removes theirs.
+- Optional mobile number (10 digits) on the person's page. With one on file, their PIN works only when the call comes from that number.
+- Not built yet: a person changing their own PIN.
+
+**verify_pin** (`lib/voice/verifyPin.ts`). A wrong PIN doesn't say who was meant, so tries are counted by call and by caller number: 3 wrong tries in one call ends the call (`end_call: true`; the agent hangs up); 5 wrong tries from one number within 15 minutes locks that number for 15 minutes from the fifth. While locked, or once the call has used its tries, a PIN isn't checked at all. An admin can unlock a number (Users > Staff phone PIN tries), which wipes its earlier tries. With no caller number, only the call's own tries count. On a match the call's conversation ID is verified for that person for 30 minutes and only their first name goes back: never a token, role or ID.
+
+**ask** runs the Ask assistant as the caller's role (same reader, limits and data guide as typed questions; roles in `ASK_ROLES`), as a spoken question: one to three short sentences, no lists, tables, SQL or links. P&L Trends follow the same rule as typed questions (an owner who can see them asks through the owner reader), with no preview.
+
+**Logs** (admins read them; only the server writes them; in Export all data): `voice_pin_attempts` (time, caller number, conversation ID, ok / wrong / locked, the person when it passed), `voice_unlocks`, and `voice_calls` (every tool call: tool, phone or app, conversation ID, person, worked or not, and a short detail: the question for ask, or why it was refused). Never a PIN, token or secret.
+
+**Open**
+- The 12/5 prompt's usage logging, daily and monthly caps, "How I got this" records and owner usage panel (with a "Phone" label) don't exist in the app; voice questions are logged in `voice_calls` instead. To decide: build those for typed and voice questions together.
+- Whether the conversation ID stays the same after the public agent transfers a caller to UVL Staff is untested until the ElevenLabs tools exist. If it changes, the PIN must be checked after the transfer (it is: the staff agent asks for it).
+
+## 25. Voice orders: order tools and draft review (12/5/26)
+
+The staff voice agent can look up a store, read back its order, check a new one and save it as a **draft**. A draft never counts toward anything (lamb count, carcass balance, cut sheet, labels, packing, invoices, Ask) until an admin approves it: drafts live in their own table (`voice_drafts`), which nothing else reads. Approving writes the order through `set_order`, exactly as the order screen does. Migration `20261216000100_voice_order_drafts.sql` (undo: `supabase/rollback/20261216000100_revert.sql`).
+
+**Routes.** Each checks as section 24 does (off switch, secret, verified caller) and logs the call in `voice_calls`. Packing can't use them. Looking needs View on Orders or Calls; saving a draft or a note needs Change on one of them. Weeks: `current` (or `this`), `next`, `last`, an INV number, or a packing Monday.
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/voice/find_customer` | `query` | up to 5 `{ location_id, name, chain }`: active locations that order, matched loosely ("P C C Kirkland", "store twenty three", "PCC 23", part of a name). No guesses: a chain's name alone ("PCC") matches nothing. |
+| `POST /api/voice/get_order` | `location_id`, `week` | the saved lines in spoken words, the order's status, any draft waiting for review, and one `summary` sentence |
+| `POST /api/voice/check_order` | `location_id`, `week`, `lines: [{ product, quantity, unit? }]` | `can_save`, the cleaned lines, a `readback` sentence, `problems` (stop saving) and `questions` (ask first). Saves nothing. |
+| `POST /api/voice/save_draft_order` | the same, plus `confirmed: true` | refused unless confirmed and check_order finds no problems. The draft is the whole intended order and replaces any waiting draft for that store and week. |
+| `POST /api/voice/flag_for_kathy` | `week`, `note`, `location_id?` | a note shown on Orders > Voice orders |
+
+**Products as they're said** (`lib/voice/orderCheck.ts`). A product matches by its name, short name, or another name in Setup > a product > "Other names people say" (`product_aliases`; one product per name; admins change them). Bone-in / BI, boneless / BLS / BNLS, cap-on and plurals are understood. The migration adds the prompt's names: bone-in legs, BLS / boneless legs, bone-in loin (Short Loin), cap-on racks, BLS / boneless shoulder, BLS / boneless loins, lean trim. "HLK" on its own is asked about (Heart, Liver or Kidney). When several products fit ("shanks", "trim", "ground lamb") the agent asks which.
+
+**Problems** (can't save): a product that can't be matched, a unit the product isn't sold in, an amount that isn't a positive number, part packs or pieces, an amount off the product's step (Le Trim: 10 lb steps, so 25 lb asks "twenty or thirty pounds?"), the same product twice in different units.
+**Questions** (ask, then save): the other of a teen / tens pair (15 or 50) when that one is nearer what they usually order; more than 3 times or under a third of what they usually order (the median of the store's last 8 orders in the past 26 weeks); single pieces of a pack product; a store with no orders before; a customer whose voice orders Kathy checks herself.
+
+**Customer setting: "voice orders: check with Kathy"** (`customers.voice_check`; on for Emerson). The agent tells the caller Kathy will check it and leaves her a note.
+
+**Orders > Voice orders** (`/orders/voice`; a button on Orders, and a banner on This week: "3 voice orders to review · 1 note for Kathy"). Each waiting draft shows the store, week, who said it, phone or app, when, the read-back, and, when the store already has an order that week, both side by side with changes highlighted. Buttons: **Approve**, **Edit then approve** (approves, then opens that store's order for the week to change), **Reject** (with an optional reason). Notes for Kathy below, with **Done**. Decided drafts from the last 60 days show what was approved against what was there before. Only admins approve or reject (the database checks; Lucas, 12/13/26: admins only for now). "Edit then approve" approving first and then opening the order screen is as Lucas wants (12/13/26); anyone who can change orders or calls marks notes done. The audit log keeps every order line change.
+
+**voice-sim** (`npm run voice:sim -- --base <url> --pin <pin> --caller <number> [--store "TEST ..."] [--week next] [--save]`): verify_pin, find_customer, check_order, then (with `--save`) save_draft_order refused without confirmation, saved with it, and get_order showing the draft. It stops unless the store found is a customer whose name starts with TEST.
+
+**Open**
+- Le Trim: the prompt said 20 lb "becomes 2 units". In the app Le Trim is ordered in pounds in 10 lb steps, so 20 lb stays 20 lb.
+- voice-sim was run end to end on 12/13/26 against a temporary "TEST Voice Store" (week of 6/7/2027), then the store and its records were removed. To run it again, add a TEST customer first.
+
+### 25.1 ElevenLabs connection (12/13/26)
+
+- **Workspace secrets** (values sent from `.env.local` by a local script, never shown): `uvl_voice_tool_secret` (VOICE_TOOL_SECRET) and `uvl_vercel_bypass` (Vercel's automation bypass, needed because Previews are behind Vercel sign-in).
+- **Seven webhook tools** (POST, JSON): verify_pin, find_customer, get_order, check_order, save_draft_order, flag_for_kathy, ask. They point at the voice-order-tools branch Preview, `https://uvl-orders-git-voice-order-tools-nelson-strategy-group.vercel.app/api/voice/<tool>`, which follows the branch's latest deployment. Headers: `x-voice-tool-secret` and `x-vercel-protection-bypass` (workspace secrets), `x-conversation-id` = `{{system__conversation_id}}`, and on every tool but verify_pin `x-voice-session` = `{{secret__session_token}}`. verify_pin sends `caller_number` = `{{system__caller_id}}`. Timeouts: 15 s verify_pin, 20 s order tools, 120 s ask.
+- **UVL Staff** (agent_8101m96q59z8fmt9ybm7a74ghym3): the tools are on a new branch, `voice-tools-preview`, with 0% of traffic; Main is unchanged. The branch prompt has four small changes: end the call when verify_pin returns end_call; problems vs questions from check_order; week given as current / next / last / INV number; on-screen detail by typing the question into Ask (there's no "How I got this" page). The public "Umpqua Valley Lamb" agent is untouched.
+- **Before Production:** point the tools at the production address, drop the bypass header, and make Production's VOICE_TOOL_SECRET match the workspace secret (Preview uses the one in `.env.local`, which differs from Production's today).
+- **12/13 simulated call (passed):** an ElevenLabs simulation test ran a typed phone call on `voice-tools-preview` against the Preview, using a temporary PIN on Lucas's login and a TEST store. In order: verify_pin, find_customer, check_order (which asked about the store having no history), a word-for-word read-back with "Is that right?", save_draft_order only after yes, flag_for_kathy, end_call. All six checks passed. ElevenLabs sent the secrets, call ID and session header as set. The PIN was never spoken back. The draft and note arrived for week of INV 3008, with no real order touched. Then the test, TEST store, draft, note, session and PIN were removed. Not covered: ask (needs ANTHROPIC_API_KEY on Preview), a real phone line (caller number), wrong-PIN lockout through ElevenLabs.

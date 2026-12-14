@@ -5,6 +5,8 @@
 
 import { useState } from "react";
 import { getDb, useStaffData } from "@/components/data/StaffData";
+import { useMe } from "@/components/CurrentUser";
+import ProductAliases from "./ProductAliases";
 import Sheet from "@/components/Sheet";
 import { fmt, num } from "@/lib/calc/num";
 import { drivesLambCount, partAmountQty, partAmountRow, type Placement, type UseMode } from "@/lib/calc/products";
@@ -63,6 +65,7 @@ export default function EditProduct({
   onSaved: (err: string | null) => Promise<void>;
 }) {
   const { catalog } = useStaffData();
+  const me = useMe();
   const start = product ?? blank;
   const [f, setF] = useState(() => ({
     ...start,
@@ -589,6 +592,7 @@ export default function EditProduct({
         Products with the same name here (Organs: Heart, Liver, Kidney) go in one box. One box of any of them is the
         store&apos;s order for all; they have one price and one line on the invoice.
       </p>
+      {product && !copy && <ProductAliases productId={product.id} canChange={me.role === "admin"} />}
       <label className="flex min-h-[44px] items-center gap-3">
         <input type="checkbox" className="h-6 w-6 accent-forest" checked={f.fresh_only} onChange={(e) => set("fresh_only", e.target.checked)} />
         Fresh only (never filled from the freezer)
