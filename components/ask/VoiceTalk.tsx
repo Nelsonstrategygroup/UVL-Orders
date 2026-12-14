@@ -50,8 +50,11 @@ function Talk() {
       setEnded(true);
       if (d.reason === "error") setProblem("The voice connection dropped. Tap Talk to start again.");
     },
-    onError: (message) => {
+    onError: (message, context) => {
       console.error("Talk:", message);
+      const name = context && typeof context === "object" && "name" in context ? String(context.name) : "";
+      if (/^(NotAllowed|Security|NotFound|Overconstrained|NotReadable)Error$/.test(name)) setProblem(micProblem(context));
+      else setProblem((p) => p || "Talk couldn't connect. Tap Talk to try again.");
     },
   });
   const { status, isSpeaking, endSession } = convo;
@@ -81,13 +84,13 @@ function Talk() {
     setProblem("");
     setStarting(true);
     try {
-      // Ask for the microphone only now, on the first tap, so a blocked
-      // microphone gets a plain message instead of a silent failure.
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach((t) => t.stop());
-      } catch (e) {
-        setProblem(navigator.mediaDevices ? micProblem(e) : "This browser can't use a microphone here.");
+      // The voice library asks for the microphone itself, inside startSession,
+      // and keeps it open while it sets up sound. Opening and closing it here
+      // first (as the 12/14 first version did) left iPhones silent: the agent
+      // answered, but nothing played. A blocked microphone comes back through
+      // onError with a plain message.
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setProblem("This browser can't use a microphone here. Try Safari or Chrome.");
         return;
       }
 
@@ -157,6 +160,9 @@ function Talk() {
         <p role="alert" className="note bad mt-2 text-[1.02rem]">
           {problem}
         </p>
+      )}
+      {status === "connected" && (
+        <p className="small muted mt-2">Can&apos;t hear it? Turn the volume up, and check the phone isn&apos;t on silent.</p>
       )}
       {ended && !problem && lines.length > 0 && <p className="small muted mt-2">Talk ended.</p>}
 
