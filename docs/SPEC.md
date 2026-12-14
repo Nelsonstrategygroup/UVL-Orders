@@ -1001,3 +1001,33 @@ The "UVL Staff" ElevenLabs agent calls the app through server tools, by phone an
 **Open**
 - The 12/5 prompt's usage logging, daily and monthly caps, "How I got this" records and owner usage panel (with a "Phone" label) don't exist in the app; voice questions are logged in `voice_calls` instead. To decide: build those for typed and voice questions together.
 - Whether the conversation ID stays the same after the public agent transfers a caller to UVL Staff is untested until the ElevenLabs tools exist. If it changes, the PIN must be checked after the transfer (it is: the staff agent asks for it).
+
+## 25. Voice orders: order tools and draft review (12/5/26)
+
+The staff voice agent can look up a store, read back its order, check a new one and save it as a **draft**. A draft never counts toward anything (lamb count, carcass balance, cut sheet, labels, packing, invoices, Ask) until an admin approves it: drafts live in their own table (`voice_drafts`), which nothing else reads. Approving writes the order through `set_order`, exactly as the order screen does. Migration `20261216000100_voice_order_drafts.sql` (undo: `supabase/rollback/20261216000100_revert.sql`).
+
+**Routes.** Each checks as section 24 does (off switch, secret, verified caller) and logs the call in `voice_calls`. Packing can't use them. Looking needs View on Orders or Calls; saving a draft or a note needs Change on one of them. Weeks: `current` (or `this`), `next`, `last`, an INV number, or a packing Monday.
+| Route | Body | Returns |
+|---|---|---|
+| `POST /api/voice/find_customer` | `query` | up to 5 `{ location_id, name, chain }`: active locations that order, matched loosely ("P C C Kirkland", "store twenty three", "PCC 23", part of a name). No guesses: a chain's name alone ("PCC") matches nothing. |
+| `POST /api/voice/get_order` | `location_id`, `week` | the saved lines in spoken words, the order's status, any draft waiting for review, and one `summary` sentence |
+| `POST /api/voice/check_order` | `location_id`, `week`, `lines: [{ product, quantity, unit? }]` | `can_save`, the cleaned lines, a `readback` sentence, `problems` (stop saving) and `questions` (ask first). Saves nothing. |
+| `POST /api/voice/save_draft_order` | the same, plus `confirmed: true` | refused unless confirmed and check_order finds no problems. The draft is the whole intended order and replaces any waiting draft for that store and week. |
+| `POST /api/voice/flag_for_kathy` | `week`, `note`, `location_id?` | a note shown on Orders > Voice orders |
+
+**Products as they're said** (`lib/voice/orderCheck.ts`). A product matches by its name, short name, or another name in Setup > a product > "Other names people say" (`product_aliases`; one product per name; admins change them). Bone-in / BI, boneless / BLS / BNLS, cap-on and plurals are understood. The migration adds the prompt's names: bone-in legs, BLS / boneless legs, bone-in loin (Short Loin), cap-on racks, BLS / boneless shoulder, BLS / boneless loins, lean trim. "HLK" on its own is asked about (Heart, Liver or Kidney). When several products fit ("shanks", "trim", "ground lamb") the agent asks which.
+
+**Problems** (can't save): a product that can't be matched, a unit the product isn't sold in, an amount that isn't a positive number, part packs or pieces, an amount off the product's step (Le Trim: 10 lb steps, so 25 lb asks "twenty or thirty pounds?"), the same product twice in different units.
+**Questions** (ask, then save): the other of a teen / tens pair (15 or 50) when that one is nearer what they usually order; more than 3 times or under a third of what they usually order (the median of the store's last 8 orders in the past 26 weeks); single pieces of a pack product; a store with no orders before; a customer whose voice orders Kathy checks herself.
+
+**Customer setting: "voice orders: check with Kathy"** (`customers.voice_check`; on for Emerson). The agent tells the caller Kathy will check it and leaves her a note.
+
+**Orders > Voice orders** (`/orders/voice`; a button on Orders, and a banner on This week: "3 voice orders to review · 1 note for Kathy"). Each waiting draft shows the store, week, who said it, phone or app, when, the read-back, and, when the store already has an order that week, both side by side with changes highlighted. Buttons: **Approve**, **Edit then approve** (approves, then opens that store's order for the week to change), **Reject** (with an optional reason). Notes for Kathy below, with **Done**. Decided drafts from the last 60 days show what was approved against what was there before. Only admins approve or reject (the database checks); anyone who can change orders or calls marks notes done. The audit log keeps every order line change.
+
+**voice-sim** (`npm run voice:sim -- --base <url> --pin <pin> --caller <number> [--store "TEST ..."] [--save]`): verify_pin, find_customer, check_order, then (with `--save`) save_draft_order refused without confirmation, saved with it, and get_order showing the draft. It stops unless the store found is a customer whose name starts with TEST.
+
+**Open**
+- Le Trim: the prompt said 20 lb "becomes 2 units". In the app Le Trim is ordered in pounds in 10 lb steps, so 20 lb stays 20 lb.
+- Who approves: admins for now. The prompt said owners, and Chris "to be confirmed".
+- "Edit then approve" approves first, then opens the normal order screen; the prompt had the form open filled with the draft before approving.
+- voice-sim needs a TEST customer, which doesn't exist yet.

@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { checkOrder, matchProduct, misheardPair, usualAmounts, type Alias, type CatalogProduct, type CheckContext } from "./orderCheck";
+
+const P = (id: string, name: string, unit: string, more: Partial<CatalogProduct> = {}): CatalogProduct => ({
+  id, name, short_name: null, unit, alt_unit: null, order_step: 1, pieces_per_pack: null, lb_per_unit: null, packed_with: null, active: true, ...more,
+});
+// As in the app on 12/13/26.
+const CATALOG: CatalogProduct[] = [
+  P("cp-short-loin", "Short Loin", "each"),
+  P("whole-loin", "Whole Loin", "each"),
+  P("cp-boneless-loins", "BNLS Loins", "each"),
+  P("cp-chops", "Chops 4 pk", "pack", { alt_unit: "lb", pieces_per_pack: 4 }),
+  P("cp-thick-chops", "Thick Chops", "lb"),
+  P("cp-cap-on-rack", "Racks", "each"),
+  P("cp-french-rack", "French Rack", "each"),
+  P("cp-hind-shanks", "Hind Shanks", "pack", { alt_unit: "each", pieces_per_pack: 2 }),
+  P("cp-front-shanks", "Front Shanks", "pack", { alt_unit: "each", pieces_per_pack: 2 }),
+  P("cp-bls-legs", "BNLS Legs", "each"),
+  P("cp-bi-legs", "BI Legs", "each"),
+  P("cp-bls-shoulder", "BNLS Shoulder", "each", { alt_unit: "lb", lb_per_unit: 4 }),
+  P("cp-le-trim", "Le Trim", "lb", { order_step: 10 }),
+  P("cp-ground-1", "Ground Lamb 1 lb", "pack"),
+  P("cp-ground-5", "Ground Lamb 5 lb", "pack", { alt_unit: "lb" }),
+  P("cp-heart", "Heart", "pack", { packed_with: "HLK", pieces_per_pack: 2 }),
+  P("cp-liver", "Liver", "pack", { packed_with: "HLK" }),
+  P("cp-kidney", "Kidney", "pack", { packed_with: "HLK", pieces_per_pack: 4 }),
+  P("old", "Old Thing", "each", { active: false }),
+];
+const ALIASES: Alias[] = [
+  { product_id: "cp-bi-legs", alias: "bone-in legs" },
+  { product_id: "cp-bls-legs", alias: "boneless legs" },
+  { product_id: "cp-short-loin", alias: "bone-in loin" },
+  { product_id: "cp-cap-on-rack", alias: "cap-on racks" },
+];
+const ctx = (over: Partial<CheckContext> = {}): CheckContext => ({
+  location: "PCC #23 Kirkland", weekLabel: "week of INV 3006", voiceCheck: false, hasHistory: true, usual: new Map(), ...over,
+});
+const id = (said: string) => {
+  const m = matchProduct(said, CATALOG, ALIASES);
+  return "product" in m ? m.product.id : "choices" in m ? m.choices.map((p) => p.id) : null;
+};
+
+describe("matching spoken products", () => {
+  it("knows Kathy's short names (12/5 test 2)", () => {
+    expect(id("BI legs")).toBe("cp-bi-legs");
+    expect(id("boneless legs")).toBe("cp-bls-legs");
+    expect(id("BLS legs")).toBe("cp-bls-legs");
+    expect(id("short loins")).toBe("cp-short-loin");
+    expect(id("bone-in loin")).toBe("cp-short-loin");
+    expect(id("cap-on racks")).toBe("cp-cap-on-rack");
+    expect(id("cap on rack")).toBe("cp-cap-on-rack");
+    expect(id("Le Trim")).toBe("cp-le-trim");
+    expect(id("front shanks")).toBe("cp-front-shanks");
+    expect(id("kidneys")).toBe("cp-kidney");
+  });
+
+  it("asks when several fit, and never guesses an unknown one", () => {
+    expect(id("shanks")).toEqual(["cp-hind-shanks", "cp-front-shanks"]);
+    expect(id("ground lamb")).toEqual(["cp-ground-1", "cp-ground-5"]);
+    expect(id("HLK")).toEqual(["cp-heart", "cp-liver", "cp-kidney"]);
+    expect(id("goat chops")).toBeNull();
+    expect(id("old thing")).toBeNull();
+  });
+});
+
+describe("check_order", () => {
+  it("cleans up an order and reads it back", () => {
+    const r = checkOrder(
+      [
+        { product: "cap-on racks", quantity: 6 },
+        { product: "front shanks", quantity: "12", unit: "packs" },
+        { product: "Le Trim", quantity: 20, unit: "pounds" },
+      ],
+      CATALOG, ALIASES, ctx(),
+    );
+    expect(r.ok).toBe(true);
+    expect(r.lines).toEqual([
+      { product_id: "cp-cap-on-rack", product: "Racks", qty: 6, unit: "each" },
+      { product_id: "cp-front-shanks", product: "Front Shanks", qty: 12, unit: "pack" },
+      { product_id: "cp-le-trim", product: "Le Trim", qty: 20, unit: "lb" },
+    ]);
+    expect(r.readback).toBe("For PCC #23 Kirkland, week of INV 3006: six Racks, twelve packs Front Shanks, twenty pounds Le Trim.");
+    expect(r.problems).toEqual([]);
+  });
+
+  it("Le Trim of 25 lb is flagged; 20 lb is fine (12/5 test 3)", () => {
+    const bad = checkOrder([{ product: "le trim", quantity: 25, unit: "lb" }], CATALOG, ALIASES, ctx());
+    expect(bad.ok).toBe(false);
+    expect(bad.problems[0]).toMatch(/ten-pound steps\. twenty or thirty pounds\?/);
+    expect(checkOrder([{ product: "le trim", quantity: 20, unit: "lb" }], CATALOG, ALIASES, ctx()).ok).toBe(true);
+  });
+
+  it("50 where they usually order about 15 comes back with a question (12/5 test 4)", () => {
+    const usual = new Map([["cp-front-shanks", 15]]);
+    const r = checkOrder([{ product: "front shanks", quantity: 50 }], CATALOG, ALIASES, ctx({ usual }));
+    expect(r.ok).toBe(true);
+    expect(r.questions).toContain("Front Shanks: did they say fifty or fifteen?");
+    // 15 when they usually order 15: nothing to ask.
+    expect(checkOrder([{ product: "front shanks", quantity: 15 }], CATALOG, ALIASES, ctx({ usual })).questions).toEqual([]);
+  });
+
+  it("asks about amounts far from usual", () => {
+    const usual = new Map([["cp-bi-legs", 4]]);
+    expect(checkOrder([{ product: "BI legs", quantity: 13 + 1 }], CATALOG, ALIASES, ctx({ usual })).questions[0]).toMatch(/a lot more/);
+    expect(checkOrder([{ product: "BI legs", quantity: 1 }], CATALOG, ALIASES, ctx({ usual })).questions[0]).toMatch(/a lot less/);
+  });
+
+  it("refuses units a product isn't sold in, part packs, and unknown products", () => {
+    const r = checkOrder(
+      [
+        { product: "BI legs", quantity: 10, unit: "pounds" },
+        { product: "front shanks", quantity: 2.5, unit: "packs" },
+        { product: "goat chops", quantity: 3 },
+        { product: "racks", quantity: 0 },
+        { product: "racks", quantity: 2, unit: "bushels" },
+      ],
+      CATALOG, ALIASES, ctx(),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.problems).toEqual([
+      "bone-in Legs comes in pieces, not pounds.",
+      "Front Shanks: whole packs only, not 2.5.",
+      `I don't know the product "goat chops". Ask what it is, or leave it out.`,
+      "How much Racks? The amount wasn't a number.",
+      `"bushels" isn't a unit Racks is sold in.`,
+    ]);
+  });
+
+  it("takes a product's other unit, and asks single pieces or packs", () => {
+    const r = checkOrder([{ product: "BNLS shoulder", quantity: 40, unit: "lb" }, { product: "hind shanks", quantity: 6, unit: "each" }], CATALOG, ALIASES, ctx());
+    expect(r.ok).toBe(true);
+    expect(r.lines.map((l) => l.unit)).toEqual(["lb", "each"]);
+    expect(r.questions).toContain("Is that six single Hind Shanks, or six packs?");
+  });
+
+  it("flags a new location and customers Kathy checks herself", () => {
+    const r = checkOrder([{ product: "racks", quantity: 2 }], CATALOG, ALIASES, ctx({ location: "Emerson", hasHistory: false, voiceCheck: true }));
+    expect(r.questions).toEqual([
+      "Emerson hasn't ordered before. Make sure it's the right store.",
+      "Kathy checks Emerson's orders herself. Tell the caller, and leave her a note with flag_for_kathy.",
+    ]);
+  });
+
+  it("adds up a product said twice", () => {
+    const r = checkOrder([{ product: "racks", quantity: 2 }, { product: "cap on racks", quantity: 3 }], CATALOG, ALIASES, ctx());
+    expect(r.lines).toEqual([{ product_id: "cp-cap-on-rack", product: "Racks", qty: 5, unit: "each" }]);
+    expect(r.questions[0]).toMatch(/said twice/);
+  });
+
+  it("refuses an empty order", () => {
+    expect(checkOrder([], CATALOG, ALIASES, ctx())).toMatchObject({ ok: false, problems: ["No products were given."] });
+  });
+});
+
+describe("helpers", () => {
+  it("pairs fifteen and fifty", () => {
+    expect(misheardPair(15)).toBe(50);
+    expect(misheardPair(50)).toBe(15);
+    expect(misheardPair(12)).toBeNull();
+    expect(misheardPair(55)).toBeNull();
+  });
+  it("works out the usual amount in the product's own unit", () => {
+    const u = usualAmounts(
+      [
+        { product_id: "cp-front-shanks", qty: 12, unit: null },
+        { product_id: "cp-front-shanks", qty: 16, unit: null },
+        { product_id: "cp-front-shanks", qty: 28, unit: "each" },
+        { product_id: "cp-bls-shoulder", qty: 20, unit: "lb" },
+      ],
+      CATALOG,
+    );
+    expect(u.get("cp-front-shanks")).toBe(14);
+    expect(u.get("cp-bls-shoulder")).toBe(5);
+  });
+});

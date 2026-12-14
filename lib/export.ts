@@ -118,6 +118,9 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "voice_pin_attempts", order: ["id"] },
   { table: "voice_unlocks", order: ["id"] },
   { table: "voice_calls", order: ["id"] },
+  { table: "product_aliases", order: ["id"] },
+  { table: "voice_drafts", order: ["id"] },
+  { table: "voice_flags", order: ["id"] },
   { table: "audit_log", order: ["id"] },
 ];
 
