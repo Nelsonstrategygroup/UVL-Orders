@@ -1,13 +1,14 @@
 "use client";
 
-// Ask, big and simple: type or say a question, read or hear the answer. Used
+// Ask, big and simple: type a question, read or hear the answer (Talk, above
+// it, is the spoken conversation). Used
 // on the Ask screen and in the side panel; both share one conversation.
 
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { answerLine, splitAnswer } from "@/lib/ai/answerText";
 import { useAsk } from "./AskProvider";
-import { canSpeak, speak, stopSpeaking, useListen, useSpeaking } from "./speech";
+import { canSpeak, speak, stopSpeaking, useSpeaking } from "./speech";
 
 // The voice agent library loads only for people who have Talk, and only in the browser.
 const VoiceTalk = dynamic(() => import("./VoiceTalk"), { ssr: false });
@@ -29,12 +30,10 @@ export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) 
     setVoiceOut(canSpeak());
   }, []);
 
-  async function submit(text: string, spoken = false) {
-    if (await send(text, { spoken })) setQuestion("");
+  async function submit(text: string) {
+    if (await send(text)) setQuestion("");
     box.current?.focus({ preventScroll: true });
   }
-
-  const listen = useListen(setQuestion, (text) => submit(text, true));
 
   return (
     <div className="grid gap-3">
@@ -56,7 +55,7 @@ export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) 
             className="field w-full text-[1.1rem]"
             rows={3}
             aria-label="Your question"
-            placeholder={listen.listening ? "Listening…" : "Type your question here"}
+            placeholder="Type your question here"
             value={question}
             maxLength={2000}
             onChange={(e) => setQuestion(e.target.value)}
@@ -68,26 +67,14 @@ export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) 
             }}
           />
           <div className="mt-2 flex gap-2">
-            <button type="submit" className="btn min-h-[56px] flex-1 text-[1.1rem]" disabled={busy || listen.listening || !question.trim()}>
+            <button type="submit" className="btn min-h-[56px] flex-1 text-[1.1rem]" disabled={busy || !question.trim()}>
               {busy ? "Looking it up…" : "Ask"}
             </button>
-            {listen.supported && (
-              <button
-                type="button"
-                className={`btn min-h-[56px] min-w-[56px] px-4 text-[1.05rem] ${listen.listening ? "" : "ghost"}`}
-                onClick={listen.listening ? listen.stop : listen.start}
-                disabled={busy}
-                aria-pressed={listen.listening}
-                aria-label={listen.listening ? "Stop listening" : "Say your question"}
-              >
-                <span aria-hidden="true">🎤</span> {listen.listening ? "Listening… tap when done" : "Say it"}
-              </button>
-            )}
           </div>
         </form>
-        {(listen.error || error) && (
+        {error && (
           <p role="alert" className="note bad mt-2 text-[1.02rem]">
-            {listen.error || error}
+            {error}
           </p>
         )}
         {voiceOut && (
@@ -100,9 +87,6 @@ export default function AskChat({ autoFocus = false }: { autoFocus?: boolean }) 
             />
             Read every answer out loud
           </label>
-        )}
-        {listen.supported && (
-          <p className="small muted mt-1">Tap Say it and say your question. When you stop talking, it&apos;s sent and the answer is read out loud.</p>
         )}
         {turns.length === 0 && !busy && (
           <div className="mt-3">
