@@ -326,9 +326,10 @@ export function rollup(weeks: TrendWeek[], kind: PeriodKind): TrendPeriod[] {
   return [...by.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([key, ws]) => {
-      const invs = ws.map((w) => w.inv).filter((n): n is number => n != null);
       const withNet = ws.filter((w) => w.net != null);
       const counted = withNet.length ? withNet : ws;
+      // INV#s of the weeks counted (a week not worked out yet, like next week, doesn't widen the range).
+      const invs = counted.map((w) => w.inv).filter((n): n is number => n != null);
       const notCounted = ws.filter((w) => w.net == null).map((w) => w.week);
       const sum = (f: (w: TrendWeek) => bigint) => counted.reduce((s, w) => s + f(w), ZERO);
       const lineMap = new Map<string, TrendLine>();
