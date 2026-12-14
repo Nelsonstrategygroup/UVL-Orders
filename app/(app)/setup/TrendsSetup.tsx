@@ -50,7 +50,7 @@ export default function TrendsSetup() {
         Who can see P&amp;L Trends (Office, next to Weekly P&amp;L), and Ask&apos;s answers about it. Only an owner can change this.
       </p>
       <fieldset className="m-0 border-0 p-0" disabled={!data.owner}>
-        <legend className="lbl">Who can see P&amp;L Trends</legend>
+        <legend className="lbl mt-2 block">Who can see P&amp;L Trends</legend>
         {(
           [
             ["admins", "All admins"],
