@@ -15,7 +15,7 @@ import { useRouter } from "next/navigation";
 import { useMe } from "@/components/CurrentUser";
 import { getDb } from "@/components/data/StaffData";
 import { useToast } from "@/components/Toast";
-import { drivers, lineChanges, money, pct, rollup, waterfall, type Measure, type PeriodKind, type TrendPeriod, type TrendWeek } from "@/lib/calc/pnlTrends";
+import { divRound, drivers, lineChanges, money, pct, rollup, waterfall, type Measure, type PeriodKind, type TrendPeriod, type TrendWeek } from "@/lib/calc/pnlTrends";
 import {
   comparison,
   hasLastYear,
@@ -89,17 +89,21 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
   }, []);
 
   // Each person's last choices, saved a moment after they change.
-  const first = useRef(true);
+  const saved = useRef(JSON.stringify(initialPrefs));
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    const now = JSON.stringify(prefs);
+    if (now === saved.current) return;
     const t = setTimeout(() => {
-      void getDb().from("pl_trends_prefs").upsert({ user_id: me.id, prefs }, { onConflict: "user_id" });
+      saved.current = now;
+      void getDb()
+        .from("pl_trends_prefs")
+        .upsert({ user_id: me.id, prefs }, { onConflict: "user_id" })
+        .then(({ error }) => {
+          if (error) toast(`Couldn't save your choices: ${error.message}`);
+        });
     }, 800);
     return () => clearTimeout(t);
-  }, [prefs, me.id]);
+  }, [prefs, me.id, toast]);
   const set = (p: Partial<TrendPrefs>) => setPrefs((x) => ({ ...x, ...p }));
 
   const periods = useMemo(() => (data ? rollup(data.weeks, prefs.kind) : []), [data, prefs.kind]);
@@ -190,7 +194,7 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
             ) : sentences.length === 0 ? (
               <p className="mt-1">Net profit was the same as {cmp.words}.</p>
             ) : (
-              <ul className="mt-1 mb-0 pl-5">
+              <ul className="mt-1 mb-0 list-disc pl-6">
                 {sentences.map((s) => (
                   <li key={s} className="py-0.5">
                     {s}
@@ -210,17 +214,18 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
                 {draftWeeks.length} of {shownWeeks.length} weeks
               </b>{" "}
               {draftWeeks.length === 1 ? "is" : "are"} still drafts, so {draftWeeks.length === 1 ? "its" : "their"} figures can still change.{" "}
-              <Link href="/pnl">Open the Weekly P&amp;L</Link>
-            </>
-          )}
-          {notCounted.length > 0 && (
-            <>
-              {" "}
-              {notCounted.length === 1 ? "One week has" : `${notCounted.length} weeks have`} no net profit yet and {notCounted.length === 1 ? "isn't" : "aren't"} counted:{" "}
-              {notCounted.map(niceWeek).join(", ")}.
+              <Link href="/pnl" className="underline">
+                Open the Weekly P&amp;L
+              </Link>
             </>
           )}
         </p>
+        {notCounted.length > 0 && (
+          <p className="small muted mt-1 mb-0">
+              {notCounted.length === 1 ? "One week has" : `${notCounted.length} weeks have`} no net profit yet and {notCounted.length === 1 ? "isn't" : "aren't"} counted:{" "}
+            {notCounted.map(niceWeek).join(", ")}.
+          </p>
+        )}
       </section>
 
       <button type="button" className="btn ghost mt-3" aria-expanded={prefs.detail} onClick={() => set({ detail: !prefs.detail })}>
@@ -363,7 +368,7 @@ function Drivers({ sel, periods, selIdx, prefs, set }: { sel: TrendPeriod; perio
           <button type="button" aria-pressed={prefs.compare === "prior"} onClick={() => set({ compare: "prior" })}>
             The {word.one} before
           </button>
-          <button type="button" aria-pressed={prefs.compare === "last_year"} disabled={!canLastYear} onClick={() => set({ compare: "last_year" })}>
+          <button type="button" aria-pressed={prefs.compare === "last_year"} disabled={!canLastYear} className="disabled:cursor-not-allowed disabled:opacity-40" title={canLastYear ? undefined : "Not in the records yet"} onClick={() => set({ compare: "last_year" })}>
             The same {word.one} last year
           </button>
         </div>
@@ -377,7 +382,7 @@ function Drivers({ sel, periods, selIdx, prefs, set }: { sel: TrendPeriod; perio
       ) : (
         <>
           <p className="small muted mt-2 mb-1">
-            Net profit, in dollars: {periodTitle(cmp.prior)} to {periodTitle(sel)}. Each bar is how much it raised (green) or lowered (red) profit. &quot;More or fewer lambs&quot; is the profit the
+            Net profit, in dollars: {periodTitle(cmp.prior)} to {periodTitle(sel)}. Each bar is how much it raised (green) or lowered (red) profit. &quot;Number of lambs&quot; is the profit the
             change in lambs alone would explain.
           </p>
           <div className="hidden md:block">
@@ -403,10 +408,12 @@ function Drivers({ sel, periods, selIdx, prefs, set }: { sel: TrendPeriod; perio
             </thead>
             <tbody>
               {lines.map((l) => {
-                const good = l.side === "income" ? l.change > BigInt(0) : l.change < BigInt(0);
                 const n = perLamb ? l.nowPerLamb : l.now;
                 const p = perLamb ? l.priorPerLamb : l.prior;
                 const c = n != null && p != null ? n - p : null;
+                const good = c != null && (l.side === "income" ? c > BigInt(0) : c < BigInt(0));
+                // The percent of the figures shown (per lamb, or totals).
+                const tenths = perLamb ? (c == null || p == null || p === BigInt(0) ? null : divRound(c * BigInt(1000), p < BigInt(0) ? -p : p)) : l.pctTenths;
                 return (
                   <tr key={l.key}>
                     <td>
@@ -418,7 +425,7 @@ function Drivers({ sel, periods, selIdx, prefs, set }: { sel: TrendPeriod; perio
                     <td className="num text-right" style={{ color: c == null || c === BigInt(0) ? undefined : good ? "var(--forest)" : "var(--barn)" }}>
                       {c == null ? "" : `${c > BigInt(0) ? "+" : ""}${money(c)}`}
                     </td>
-                    <td className="num text-right">{l.pctTenths == null ? "" : pct(l.pctTenths)}</td>
+                    <td className="num text-right">{tenths == null ? "" : pct(tenths)}</td>
                   </tr>
                 );
               })}

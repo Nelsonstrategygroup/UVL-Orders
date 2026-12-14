@@ -4,6 +4,7 @@
 // forest green, the normal range in wool grey, outliers in barn red. Hollow
 // dots are weeks still drafts. Tap a period to see why it changed.
 
+import { useEffect, useRef, useState } from "react";
 import { dollars, money, type Bar, type Measure, type Waterfall } from "@/lib/calc/pnlTrends";
 import { ticks, type Point } from "@/lib/calc/pnlTrendsView";
 
@@ -18,7 +19,20 @@ function axisText(v: number, measure: Measure, step: number): string {
   return money(c);
 }
 
-const W = 720;
+/** Drawn at the width it has on screen, so the words stay full size on a phone. */
+function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(720);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(300, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w];
+}
+
 const H = 270;
 const M = { l: 68, r: 14, t: 14, b: 40 };
 
@@ -36,8 +50,14 @@ export function TrendChart({
   selected: string | null;
   onSelect: (key: string) => void;
 }) {
+  const [box, W] = useWidth();
   const vals = points.flatMap((p) => [p.value, p.low, p.high]).filter((v): v is number => v != null);
-  if (!points.length || !vals.length) return <p className="note mt-2">No weeks with a net profit yet.</p>;
+  if (!points.length || !vals.length)
+    return (
+      <div ref={box}>
+        <p className="note mt-2">No weeks with a net profit yet.</p>
+      </div>
+    );
   const t = ticks(Math.min(0, ...vals), Math.max(0, ...vals));
   const lo = t[0];
   const hi = t[t.length - 1];
@@ -73,9 +93,10 @@ export function TrendChart({
     const bottom = idx.map((i, k) => `${xs[k].toFixed(1)},${y(points[i].low!).toFixed(1)}`).reverse();
     return [...top, ...bottom].join(" ");
   });
-  const every = Math.ceil(n / 8);
+  const every = Math.ceil(n / Math.max(2, Math.floor(iw / 64)));
 
   return (
+    <div ref={box}>
     <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full" role="img" aria-label="Net profit by period, with the normal range">
       {/* Lambs behind everything, on their own scale (the bottom third). */}
       {lambs &&
@@ -145,22 +166,35 @@ export function TrendChart({
         </rect>
       ))}
     </svg>
+    </div>
   );
 }
 
 /** "Into and out of freezer" → two lines under its bar. */
 function twoLines(s: string): [string, string] {
-  if (s.length <= 12) return [s, ""];
+  if (s.length <= 9) return [s, ""];
   const mid = s.length / 2;
   let best = -1;
   for (let i = 0; i < s.length; i++) if (s[i] === " " && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
   return best < 0 ? [s, ""] : [s.slice(0, best), s.slice(best + 1)];
 }
 
-const SHORT: Partial<Record<Bar["key"], string>> = { volume: "More or fewer lambs", freezer: "Freezer", other_income: "Other income", operating: "Operating" };
+/** Short names under the bars (each line about 9 letters, to fit). */
+const SHORT: Record<Bar["key"], string> = {
+  volume: "Number of lambs",
+  sales: "Sales",
+  freezer: "Freezer",
+  other_income: "Other income",
+  producer: "Producer pay",
+  processing: "Mohawk",
+  delivery: "Delivery",
+  operating: "Operating",
+  adjustments: "Adjust- ments",
+};
 
 /** Before, each bar's effect on profit, then now. Wide screens. */
 export function WaterfallChart({ w, beforeLabel, nowLabel }: { w: Waterfall; beforeLabel: string; nowLabel: string }) {
+  const [box, W] = useWidth();
   const bars = w.bars.filter((b) => b.cents !== BigInt(0));
   const steps: { name: string; from: number; to: number; kind: "total" | "up" | "down"; text: string }[] = [];
   const d = (c: bigint) => Number(c) / 100;
@@ -168,7 +202,7 @@ export function WaterfallChart({ w, beforeLabel, nowLabel }: { w: Waterfall; bef
   let run = d(w.priorNet);
   for (const b of bars) {
     const next = run + d(b.cents);
-    steps.push({ name: SHORT[b.key] ?? b.name, from: run, to: next, kind: b.cents > BigInt(0) ? "up" : "down", text: `${b.cents > BigInt(0) ? "+" : ""}${dollars(b.cents)}` });
+    steps.push({ name: SHORT[b.key], from: run, to: next, kind: b.cents > BigInt(0) ? "up" : "down", text: `${b.cents > BigInt(0) ? "+" : ""}${dollars(b.cents)}` });
     run = next;
   }
   steps.push({ name: nowLabel, from: 0, to: d(w.net), kind: "total", text: dollars(w.net) });
@@ -186,6 +220,7 @@ export function WaterfallChart({ w, beforeLabel, nowLabel }: { w: Waterfall; bef
   const fill = { total: "var(--wool-dark)", up: "var(--forest)", down: "var(--barn)" };
 
   return (
+    <div ref={box}>
     <svg viewBox={`0 0 ${W} ${H2}`} className="block h-auto w-full" role="img" aria-label="What moved net profit">
       {t.map((v) => (
         <g key={v}>
@@ -221,6 +256,7 @@ export function WaterfallChart({ w, beforeLabel, nowLabel }: { w: Waterfall; bef
         );
       })}
     </svg>
+    </div>
   );
 }
 
