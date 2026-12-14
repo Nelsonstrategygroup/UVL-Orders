@@ -1029,3 +1029,10 @@ The staff voice agent can look up a store, read back its order, check a new one 
 **Open**
 - Le Trim: the prompt said 20 lb "becomes 2 units". In the app Le Trim is ordered in pounds in 10 lb steps, so 20 lb stays 20 lb.
 - voice-sim was run end to end on 12/13/26 against a temporary "TEST Voice Store" (week of 6/7/2027), then the store and its records were removed. To run it again, add a TEST customer first.
+
+### 25.1 ElevenLabs connection (12/13/26)
+
+- **Workspace secrets** (values sent from `.env.local` by a local script, never shown): `uvl_voice_tool_secret` (VOICE_TOOL_SECRET) and `uvl_vercel_bypass` (Vercel's automation bypass, needed because Previews are behind Vercel sign-in).
+- **Seven webhook tools** (POST, JSON): verify_pin, find_customer, get_order, check_order, save_draft_order, flag_for_kathy, ask. They point at the voice-order-tools branch Preview, `https://uvl-orders-git-voice-order-tools-nelson-strategy-group.vercel.app/api/voice/<tool>`, which follows the branch's latest deployment. Headers: `x-voice-tool-secret` and `x-vercel-protection-bypass` (workspace secrets), `x-conversation-id` = `{{system__conversation_id}}`, and on every tool but verify_pin `x-voice-session` = `{{secret__session_token}}`. verify_pin sends `caller_number` = `{{system__caller_id}}`. Timeouts: 15 s verify_pin, 20 s order tools, 120 s ask.
+- **UVL Staff** (agent_8101m96q59z8fmt9ybm7a74ghym3): the tools are on a new branch, `voice-tools-preview`, with 0% of traffic; Main is unchanged. The branch prompt has four small changes: end the call when verify_pin returns end_call; problems vs questions from check_order; week given as current / next / last / INV number; on-screen detail by typing the question into Ask (there's no "How I got this" page). The public "Umpqua Valley Lamb" agent is untouched.
+- **Before Production:** point the tools at the production address, drop the bypass header, and make Production's VOICE_TOOL_SECRET match the workspace secret (Preview uses the one in `.env.local`, which differs from Production's today).
