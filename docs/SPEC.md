@@ -1024,10 +1024,10 @@ The staff voice agent can look up a store, read back its order, check a new one 
 
 **Orders > Voice orders** (`/orders/voice`; a button on Orders, and a banner on This week: "3 voice orders to review · 1 note for Kathy"). Each waiting draft shows the store, week, who said it, phone or app, when, the read-back, and, when the store already has an order that week, both side by side with changes highlighted. Buttons: **Approve**, **Edit then approve** (approves, then opens that store's order for the week to change), **Reject** (with an optional reason). Notes for Kathy below, with **Done**. Decided drafts from the last 60 days show what was approved against what was there before. Only admins approve or reject (the database checks); anyone who can change orders or calls marks notes done. The audit log keeps every order line change.
 
-**voice-sim** (`npm run voice:sim -- --base <url> --pin <pin> --caller <number> [--store "TEST ..."] [--save]`): verify_pin, find_customer, check_order, then (with `--save`) save_draft_order refused without confirmation, saved with it, and get_order showing the draft. It stops unless the store found is a customer whose name starts with TEST.
+**voice-sim** (`npm run voice:sim -- --base <url> --pin <pin> --caller <number> [--store "TEST ..."] [--week next] [--save]`): verify_pin, find_customer, check_order, then (with `--save`) save_draft_order refused without confirmation, saved with it, and get_order showing the draft. It stops unless the store found is a customer whose name starts with TEST.
 
 **Open**
 - Le Trim: the prompt said 20 lb "becomes 2 units". In the app Le Trim is ordered in pounds in 10 lb steps, so 20 lb stays 20 lb.
 - Who approves: admins for now. The prompt said owners, and Chris "to be confirmed".
 - "Edit then approve" approves first, then opens the normal order screen; the prompt had the form open filled with the draft before approving.
-- voice-sim needs a TEST customer, which doesn't exist yet.
+- voice-sim was run end to end on 12/13/26 against a temporary "TEST Voice Store" (week of 6/7/2027), then the store and its records were removed. To run it again, add a TEST customer first.

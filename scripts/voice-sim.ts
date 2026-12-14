@@ -2,7 +2,7 @@
 // verify_pin -> find_customer -> check_order -> save_draft_order -> get_order
 // (which shows the waiting draft). Talks to a running app over HTTP.
 //
-//   npm run voice:sim -- --base https://<preview-url> --pin <pin> --caller <10 digits> [--store "TEST Voice Store"] [--save]
+//   npm run voice:sim -- --base https://<preview-url> --pin <pin> --caller <10 digits> [--store "TEST Voice Store"] [--week next] [--save]
 //
 // Needs VOICE_TOOL_SECRET in the environment (read from .env.local when
 // present; never printed). Only touches a customer whose name starts with
@@ -20,6 +20,7 @@ const pin = opt("pin");
 const callerNumber = opt("caller");
 const store = opt("store", "TEST Voice Store")!;
 const save = args.includes("--save");
+const week = opt("week", "next")!;
 const secret = process.env.VOICE_TOOL_SECRET?.trim();
 
 function stop(msg: string): never {
@@ -60,18 +61,18 @@ async function main() {
     { product: "front shanks", quantity: 12, unit: "packs" },
     { product: "Le Trim", quantity: 20, unit: "pounds" },
   ];
-  const c = await call("check_order", { location_id: hit.location_id, week: "next", lines });
+  const c = await call("check_order", { location_id: hit.location_id, week, lines });
   if (c.can_save !== true) stop("check_order found problems. Stopping.");
 
   if (!save) {
     console.log("\nChecked only. Add --save to save it as a draft for review.");
     return;
   }
-  const refused = await call("save_draft_order", { location_id: hit.location_id, week: "next", lines, confirmed: false });
+  const refused = await call("save_draft_order", { location_id: hit.location_id, week, lines, confirmed: false });
   if (refused.ok !== false) stop("save_draft_order saved without confirmed: true. That's wrong.");
-  const s = await call("save_draft_order", { location_id: hit.location_id, week: "next", lines, confirmed: true });
+  const s = await call("save_draft_order", { location_id: hit.location_id, week, lines, confirmed: true });
   if (s.ok !== true) stop("Draft not saved.");
-  await call("get_order", { location_id: hit.location_id, week: "next" });
+  await call("get_order", { location_id: hit.location_id, week });
   console.log("\nDone. The draft is on Orders > Voice orders. Reject it there when you've looked.");
 }
 
