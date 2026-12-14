@@ -36,6 +36,6 @@ export function callUsedUp(failsInCall: number): boolean {
 
 /** "about 12 minutes", for the spoken message. */
 export function minutesLeft(until: Date, now: Date): string {
-  const m = Math.max(1, Math.ceil((until.getTime() - now.getTime()) / 60_000));
+  const m = Math.max(1, Math.round((until.getTime() - now.getTime()) / 60_000));
   return m === 1 ? "about a minute" : `about ${m} minutes`;
 }

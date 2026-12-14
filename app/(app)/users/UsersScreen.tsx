@@ -18,7 +18,7 @@ import {
 } from "@/lib/auth/roles";
 import { blockedReason, byName } from "@/lib/auth/userRules";
 import { formatDateTime } from "@/lib/format";
-import { showPhone } from "@/lib/voice/pin";
+import { showPhone } from "@/lib/voice/phone";
 import {
   addUser,
   deleteUser,
