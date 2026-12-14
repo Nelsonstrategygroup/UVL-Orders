@@ -2,7 +2,7 @@
 // spoken form, and any voice draft waiting for review for that location and
 // week. week: "current", "next", "last", or an INV number.
 
-import { lineWords } from "@/lib/voice/orderCheck";
+import { lineWords, sayProduct, spokenProduct } from "@/lib/voice/orderCheck";
 import { orderingLocation } from "@/lib/voice/checkRun";
 import { loadCatalog, loadCustomers, pendingDraft, savedOrder, voiceWeek } from "@/lib/voice/orderData";
 import { runVoiceTool } from "@/lib/voice/tool";
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     const byId = new Map(catalog.map((p) => [p.id, p]));
     const say = (l: { product_id: string; qty: number; unit: string | null }) => {
       const p = byId.get(l.product_id);
-      return lineWords(l.qty, l.unit ?? p?.unit ?? "each", p?.name ?? l.product_id);
+      return lineWords(l.qty, l.unit ?? p?.unit ?? "each", p ? sayProduct(p) : spokenProduct(l.product_id));
     };
     const lines = (order?.lines ?? []).map(say);
     const status = !order || order.status === "todo" ? "not called yet" : order.status === "none" ? "no order this week" : order.status === "callback" ? "call back later" : "ordered";
