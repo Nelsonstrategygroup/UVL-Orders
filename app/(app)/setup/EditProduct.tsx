@@ -31,6 +31,7 @@ const blank = {
   per_box: null as number | null,
   mohawk_item_no: "",
   label_name: "",
+  spoken_name: "",
   box_lb_min: null as number | null,
   box_lb_max: null as number | null,
   price_unit: "lb" as PriceUnit,
@@ -123,6 +124,7 @@ export default function EditProduct({
       per_box: num(f.perBox) > 0 ? num(f.perBox) : null,
       mohawk_item_no: f.mohawk_item_no.trim(),
       label_name: f.label_name.trim(),
+      spoken_name: f.spoken_name.trim(),
       box_lb_min: num(f.boxMin) > 0 ? num(f.boxMin) : null,
       box_lb_max: num(f.boxMax) > 0 ? num(f.boxMax) : null,
       price_unit: f.price_unit,
@@ -276,6 +278,20 @@ export default function EditProduct({
             onChange={(e) => set("label_name", e.target.value)}
           />
           <p className="small muted mt-1 mb-0">For example &quot;Single Pack Rack (Cap ON)&quot;. Blank prints the name. Box sizes are under Boxes.</p>
+        </div>
+        <div>
+          <label className="lbl" htmlFor="pr-spoken">
+            Name said out loud
+          </label>
+          <input
+            id="pr-spoken"
+            className="field"
+            maxLength={60}
+            value={f.spoken_name}
+            placeholder={f.name || "Same as the name"}
+            onChange={(e) => set("spoken_name", e.target.value)}
+          />
+          <p className="small muted mt-1 mb-0">How the voice assistant says it. For example &quot;Boneless Legs&quot; for BNLS Legs. Blank says the name.</p>
         </div>
       </div>
 

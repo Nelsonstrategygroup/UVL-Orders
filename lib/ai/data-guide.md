@@ -59,9 +59,9 @@ Columns: id (text), name (text), per_lamb (numeric), unit (text), balance_check 
 <!-- /columns -->
 
 ### products
-What customers order, in their words. See General for units, shanks in packs and the HLK box. `group_name` is the product group on the order form. `price_unit` is how it's billed: `lb` (by actual weight, most products), `case` or `each`. `lb_per_unit` is about how much one unit weighs. `active` false = no longer offered.
+What customers order, in their words. See General for units, shanks in packs and the HLK box. `group_name` is the product group on the order form. `price_unit` is how it's billed: `lb` (by actual weight, most products), `case` or `each`. `lb_per_unit` is about how much one unit weighs. `active` false = no longer offered. `spoken_name` is how the product is said out loud (blank: the name).
 <!-- columns -->
-Columns: id (text), name (text), short_name (text), label_name (text), unit (text), alt_unit (text), lb_per_unit (numeric), pieces_per_pack (numeric), order_step (numeric), group_name (text), packed_with (text), draws_from (text[]), fills_product_id (text), price_unit (text), per_box (numeric), fresh_only (boolean), counts_toward_lambs (boolean), not_lamb (boolean), carcass (boolean), fill_note (text), active (boolean), confirmed (boolean), mohawk_item_no (text), box_lb_min (numeric), box_lb_max (numeric), note (text), sort (integer)
+Columns: id (text), name (text), short_name (text), label_name (text), unit (text), alt_unit (text), lb_per_unit (numeric), pieces_per_pack (numeric), order_step (numeric), group_name (text), packed_with (text), draws_from (text[]), fills_product_id (text), price_unit (text), per_box (numeric), fresh_only (boolean), counts_toward_lambs (boolean), not_lamb (boolean), carcass (boolean), fill_note (text), active (boolean), confirmed (boolean), mohawk_item_no (text), box_lb_min (numeric), box_lb_max (numeric), note (text), sort (integer), spoken_name (text)
 <!-- /columns -->
 
 ### product_part_uses

@@ -18,6 +18,8 @@ export type CatalogProduct = {
   id: string;
   name: string;
   short_name: string | null;
+  /** How it's said out loud (Setup > Products); blank: the name. */
+  spoken_name?: string | null;
   unit: string;
   alt_unit: string | null;
   order_step: number | null;
@@ -90,7 +92,7 @@ export function matchProduct(said: string, catalog: CatalogProduct[], aliases: A
 
   const exact = new Map<string, CatalogProduct>();
   for (const p of active) {
-    for (const n of [p.name, p.short_name ?? ""]) if (n && key(n) === k) exact.set(p.id, p);
+    for (const n of [p.name, p.short_name ?? "", p.spoken_name ?? ""]) if (n && key(n) === k) exact.set(p.id, p);
   }
   for (const a of aliases) {
     const p = active.find((x) => x.id === a.product_id);
@@ -106,7 +108,7 @@ export function matchProduct(said: string, catalog: CatalogProduct[], aliases: A
 
   const fits: { p: CatalogProduct; extra: number }[] = [];
   for (const p of active) {
-    const names = [p.name, p.short_name ?? "", ...aliases.filter((a) => a.product_id === p.id).map((a) => a.alias)].filter(Boolean);
+    const names = [p.name, p.short_name ?? "", p.spoken_name ?? "", ...aliases.filter((a) => a.product_id === p.id).map((a) => a.alias)].filter(Boolean);
     let best: number | null = null;
     for (const n of names) {
       const t = normProduct(n);
@@ -126,17 +128,22 @@ export function spokenProduct(name: string): string {
     .replace(/\bBNLS\b/g, "boneless")
     .replace(/\bBLS\b/g, "boneless")
     .replace(/\bBI\b/g, "bone-in")
-    .replace(/\bAO\b/g, "A-O")
+    .replace(/\bAO\b/g, "H-out")
     .replace(/\b(\d+) pk\b/g, "$1-pack");
+}
+
+/** How a product is said: its spoken name, or else its name with the abbreviations in full. */
+export function sayProduct(p: Pick<CatalogProduct, "name" | "spoken_name">): string {
+  return (p.spoken_name ?? "").trim() || spokenProduct(p.name);
 }
 
 const UNIT_SAY: Record<string, [string, string]> = { pack: ["pack", "packs"], lb: ["pound", "pounds"], case: ["case", "cases"] };
 
-/** "twelve packs Front Shanks", "twenty pounds Le Trim", "six Racks". */
-export function lineWords(qty: number, unit: string, productName: string): string {
+/** "twelve packs Front Shanks", "twenty pounds Le Trim", "six Racks". `said` is the product as said (sayProduct). */
+export function lineWords(qty: number, unit: string, said: string): string {
   const u = UNIT_SAY[unit];
   const n = numberWords(qty);
-  return u ? `${n} ${qty === 1 ? u[0] : u[1]} ${spokenProduct(productName)}` : `${n} ${spokenProduct(productName)}`;
+  return u ? `${n} ${qty === 1 ? u[0] : u[1]} ${said}` : `${n} ${said}`;
 }
 
 /** An amount in the product's own unit, or null when it can't be worked out. */
@@ -162,6 +169,7 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
   const problems: string[] = [];
   const questions: string[] = [];
   const lines: CleanLine[] = [];
+  const sayById = new Map<string, string>(); // product id -> as said, for the read-back
 
   if (!Array.isArray(spoken) || spoken.length === 0) {
     return { ok: false, lines, problems: ["No products were given."], questions, readback: "" };
@@ -181,12 +189,12 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
       continue;
     }
     if ("choices" in m) {
-      const names = m.choices.slice(0, 5).map((p) => spokenProduct(p.name));
+      const names = m.choices.slice(0, 5).map(sayProduct);
       problems.push(`"${said}" could be ${names.slice(0, -1).join(", ")} or ${names.at(-1)}. Ask which.`);
       continue;
     }
     const p = m.product;
-    const name = spokenProduct(p.name);
+    const name = sayProduct(p);
     if (unitSaid === null) {
       problems.push(`"${String(s.unit)}" isn't a unit ${name} is sold in.`);
       continue;
@@ -220,13 +228,14 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
     if (dup) {
       if (dup.unit === unit) {
         dup.qty += qty;
-        questions.push(`${name} was said twice. I added them: ${lineWords(dup.qty, unit, p.name)}. Is that right?`);
+        questions.push(`${name} was said twice. I added them: ${lineWords(dup.qty, unit, name)}. Is that right?`);
       } else {
         problems.push(`${name} was said twice in different units. Ask for one amount.`);
       }
       continue;
     }
     lines.push({ product_id: p.id, product: p.name, qty, unit });
+    sayById.set(p.id, name);
 
     if (unit === "each" && p.unit === "pack") {
       questions.push(`Is that ${numberWords(qty)} single ${name}, or ${numberWords(qty)} packs?`);
@@ -254,7 +263,7 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
   }
 
   const readback = lines.length
-    ? `For ${ctx.location}, ${ctx.weekLabel}: ${lines.map((l) => lineWords(l.qty, l.unit, l.product)).join(", ")}.`
+    ? `For ${ctx.location}, ${ctx.weekLabel}: ${lines.map((l) => lineWords(l.qty, l.unit, sayById.get(l.product_id) ?? spokenProduct(l.product))).join(", ")}.`
     : "";
   return { ok: problems.length === 0 && lines.length > 0, lines, problems, questions, readback };
 }

@@ -83,6 +83,8 @@ export type CatalogProduct = Product & {
   mohawk_item_no: string;
   /** Printed on box labels; blank means the name. */
   label_name: string;
+  /** How the voice assistant says it; blank means the name. */
+  spoken_name: string;
   /** Normal box weight range in lb; a scanned box outside it is warned about. Null: no warning. */
   box_lb_min: number | null;
   box_lb_max: number | null;

@@ -80,7 +80,7 @@ function textOf(content: Anthropic.ContentBlock[]): string {
 /** How to answer a question that was spoken: the answer is read aloud. */
 const SPOKEN = `This question was spoken out loud and your answer will be read out loud.
 Only the part before the --- line is read out. Make it one to three short sentences that sound natural when heard, with no lists or symbols.
-Round numbers sensibly and say units in words (pounds, boxes). If the full answer is long, give the main point there and put the details after the --- line, where they can be seen on the screen.`;
+Round numbers sensibly and say units in words (pounds, boxes). Name a product by its products.spoken_name when that isn't blank (for example "Boneless Legs" for BNLS Legs). If the full answer is long, give the main point there and put the details after the --- line, where they can be seen on the screen.`;
 
 /** Answer one question for a person with this role. Never throws. */
 /**

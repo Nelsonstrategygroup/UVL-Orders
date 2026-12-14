@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkOrder, matchProduct, misheardPair, usualAmounts, type Alias, type CatalogProduct, type CheckContext } from "./orderCheck";
+import { checkOrder, matchProduct, misheardPair, sayProduct, usualAmounts, type Alias, type CatalogProduct, type CheckContext } from "./orderCheck";
 
 const P = (id: string, name: string, unit: string, more: Partial<CatalogProduct> = {}): CatalogProduct => ({
   id, name, short_name: null, unit, alt_unit: null, order_step: 1, pieces_per_pack: null, lb_per_unit: null, packed_with: null, active: true, ...more,
@@ -171,5 +171,31 @@ describe("helpers", () => {
     );
     expect(u.get("cp-front-shanks")).toBe(14);
     expect(u.get("cp-bls-shoulder")).toBe(5);
+  });
+});
+
+describe("spoken names (Setup > Products, 12/14/26)", () => {
+  const cat = CATALOG.map((p) => (p.id === "cp-bls-legs" ? { ...p, spoken_name: "Boneless Legs" } : p));
+  it("reads back the spoken name when it's set, and the name with abbreviations said in full when it isn't", () => {
+    const r = checkOrder(
+      [
+        { product: "BNLS Legs", quantity: 4 },
+        { product: "BI Legs", quantity: 2 },
+        { product: "Chops 4 pk", quantity: 3 },
+      ],
+      cat,
+      [],
+      ctx(),
+    );
+    expect(r.readback).toBe("For PCC #23 Kirkland, week of INV 3006: four Boneless Legs, two bone-in Legs, three packs Chops 4-pack.");
+    expect(r.lines.map((l) => l.product)).toEqual(["BNLS Legs", "BI Legs", "Chops 4 pk"]);
+  });
+  it("hears the spoken name too", () => {
+    const m = matchProduct("Boneless Legs", cat, []);
+    expect("product" in m && m.product.id).toBe("cp-bls-legs");
+  });
+  it("says AO as H-out, as Lucas gave it", () => {
+    expect(sayProduct({ name: "AO Legs", spoken_name: "" })).toBe("H-out Legs");
+    expect(sayProduct({ name: "AO Legs", spoken_name: "  Hind Legs " })).toBe("Hind Legs");
   });
 });

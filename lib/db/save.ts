@@ -190,6 +190,7 @@ export type ProductInput = {
   per_box: number | null;
   mohawk_item_no: string;
   label_name: string;
+  spoken_name: string;
   box_lb_min: number | null;
   box_lb_max: number | null;
   price_unit: PriceUnit;
@@ -258,6 +259,7 @@ export async function saveProduct(db: SupabaseClient, p: ProductInput): Promise<
     per_box: p.per_box,
     mohawk_item_no: p.mohawk_item_no,
     label_name: p.label_name,
+    spoken_name: p.spoken_name,
     box_lb_min: p.box_lb_min,
     box_lb_max: p.box_lb_max,
     price_unit: p.price_unit,
