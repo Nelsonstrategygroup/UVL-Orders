@@ -33,8 +33,12 @@ import { TrendChart, valueText, WaterfallChart, WaterfallList } from "./Charts";
 
 type Loaded = { weeks: TrendWeek[]; updated: number; failed: string[]; at: Date };
 
-async function fetchWeeks(force: boolean): Promise<Loaded> {
-  const res = await fetch("/api/pnl-trends/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) });
+/** null: the saved figures only (quick); otherwise bring open weeks up to date first. */
+async function fetchWeeks(force: boolean | null): Promise<Loaded> {
+  const res =
+    force == null
+      ? await fetch("/api/pnl-trends/refresh", { cache: "no-store" })
+      : await fetch("/api/pnl-trends/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) });
   const body = (await res.json().catch(() => ({}))) as { rows?: SummaryRow[]; updated?: number; failed?: string[]; error?: string };
   if (!res.ok || !body.rows) throw new Error(body.error ?? `The server said ${res.status}.`);
   return { weeks: body.rows.map(fromSummaryRow), updated: body.updated ?? 0, failed: body.failed ?? [], at: new Date() };
@@ -76,8 +80,11 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
-  // First load (busy starts true).
+  // First the saved figures (quick), then the open weeks brought up to date (busy starts true).
   useEffect(() => {
+    void fetchWeeks(null)
+      .then((d) => setData((x) => x ?? (d.weeks.length ? d : null)))
+      .catch(() => {});
     void run(false);
   }, []);
 

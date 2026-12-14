@@ -1,3 +1,4 @@
+// GET /api/pnl-trends/refresh: the saved figures, straight away.
 // POST /api/pnl-trends/refresh (P&L Trends, stage 3): work out again the weeks
 // whose saved figures may be out of date, save them in pnl_week_summaries, and
 // return every week's saved figures.
@@ -23,6 +24,16 @@ const MAX_AGE_MS = 2 * 60_000;
 const NO_SAVE = process.env.PNL_TRENDS_NO_SAVE === "1";
 /** Weeks worked out at once (each reads about 25 tables). */
 const AT_ONCE = 6;
+
+/** GET: the saved figures as they are, at once (the page then asks POST to bring open weeks up to date). */
+export async function GET() {
+  const access = await getTrendsAccess();
+  if (!access.show) return Response.json({ error: "Profit trends aren't available for your account." }, { status: 403 });
+  const db = await createClient();
+  const { data, error } = await db.from("pnl_week_summaries").select("*").lte("week_id", currentWeek()).order("week_id");
+  if (error) return Response.json({ error: `Couldn't read the figures: ${error.message}` }, { status: 500 });
+  return Response.json({ rows: data ?? [], updated: 0, failed: [] });
+}
 
 export async function POST(request: Request) {
   const access = await getTrendsAccess();
