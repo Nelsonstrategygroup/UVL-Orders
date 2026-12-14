@@ -6,6 +6,7 @@
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { ask } from "@/lib/ai/ask";
 import { canAsk } from "@/lib/ai/readers";
+import { getTrendsAccess } from "@/lib/pnl/trendsAccess";
 
 // Digging into a number can take many queries (lib/ai/ask.ts stops starting new ones at 95 s).
 export const maxDuration = 120;
@@ -24,8 +25,13 @@ export async function POST(request: Request) {
     return Response.json({ error: "Type a question first." }, { status: 400 });
   }
 
+  // P&L Trends: an owner asks through the owner reader; an owner previewing as a non-owner admin, without Trends.
+  const access = await getTrendsAccess();
+  const trends = access.preview ? "preview" : access.owner && access.canView ? "owner" : "role";
+
   const result = await ask(user.role, typeof body.question === "string" ? body.question : "", body.history, {
     spoken: body.spoken === true,
+    trends,
   });
   if (!result.ok) return Response.json({ error: result.error }, { status: 200 });
   return Response.json({ answer: result.answer, queries: result.queries });

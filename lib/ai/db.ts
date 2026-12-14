@@ -6,7 +6,7 @@ import "server-only";
 import postgres from "postgres";
 import type { Role } from "@/lib/auth/roles";
 import { checkSql, MAX_ROWS } from "./sqlGuard";
-import { READERS, STATEMENT_TIMEOUT } from "./readers";
+import { OWNER_READER, READERS, STATEMENT_TIMEOUT, TREND_VIEWS } from "./readers";
 
 export type QueryResult =
   | { ok: true; rows: Record<string, unknown>[]; rowCount: number; truncated: boolean }
@@ -18,6 +18,12 @@ const MAX_RESULT_CHARS = 60_000;
 /** The reader's connection string, or null when its env var isn't set. */
 export function readerUrl(role: Role): string | null {
   const v = process.env[READERS[role].envVar];
+  return v && v.trim() ? v.trim() : null;
+}
+
+/** The owner reader's connection string, or null when AI_DB_URL_OWNER isn't set. */
+export function ownerReaderUrl(): string | null {
+  const v = process.env[OWNER_READER.envVar];
   return v && v.trim() ? v.trim() : null;
 }
 
@@ -39,8 +45,13 @@ function connect(url: string): Sql {
   });
 }
 
-/** One open connection for one question; close it with `end`. */
-export function openReader(url: string) {
+/**
+ * One open connection for one question; close it with `end`. `trendsPreview`:
+ * an owner previewing as a non-owner admin, so the Trends views return
+ * nothing (uvl.trends_preview, set in each query's transaction) and aren't
+ * offered.
+ */
+export function openReader(url: string, opts: { trendsPreview?: boolean } = {}) {
   const sql = connect(url);
   return {
     /** Check and run one query from the model, read only, at most MAX_ROWS rows. Never throws. */
@@ -50,6 +61,7 @@ export function openReader(url: string) {
       try {
         const rows = (await sql.begin("read only", async (tx) => {
           await tx.unsafe(`set local statement_timeout = '${STATEMENT_TIMEOUT}'`);
+          if (opts.trendsPreview) await tx.unsafe("set local uvl.trends_preview = 'on'");
           return tx.unsafe(check.wrapped);
         })) as unknown as Record<string, unknown>[];
         let list = [...rows];
@@ -69,7 +81,8 @@ export function openReader(url: string) {
       const rows = await sql.unsafe(
         `select table_name::text as name from information_schema.tables where table_schema = 'ai' order by 1`,
       );
-      return (rows as unknown as { name: string }[]).map((r) => r.name);
+      const names = (rows as unknown as { name: string }[]).map((r) => r.name);
+      return opts.trendsPreview ? names.filter((n) => !(TREND_VIEWS as readonly string[]).includes(n)) : names;
     },
     end: () => sql.end({ timeout: 2 }),
   };

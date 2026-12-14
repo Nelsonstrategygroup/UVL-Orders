@@ -550,6 +550,18 @@ The owners who review the weekly P&L.
 Columns: id (uuid), name (text), profile_id (uuid), sort (integer)
 <!-- /columns -->
 
+### pnl_week_trends
+Each week's P&L figures as P&L Trends uses them: a saved copy of what the Weekly P&L works out (the Weekly P&L is the source; open weeks are saved again every few minutes while someone has Trends open, so `computed_at` says how fresh a row is). One row per week (`week_id`, the packing Monday). Dollars are numeric; null where the week can't be worked out yet (no carcass weights, or no income). `status`: open, reviewed or closed; `draft`: open or with completeness warnings (`checks`); `source`: 'closed snapshot' or 'live'. `lambs` and `carcass_lb` come from the week's carcass weights. `lines` (JSON array): every line of the week, each {key, name, side ('income' or 'expense'), bar, freezer (true for Into and Out of freezer and their adjustments), amount}; expenses are positive. `bar` is the group a line moves profit in: sales, freezer, other_income, producer, processing, delivery, operating, adjustments. `sales_detail` (JSON array): sales by location and product, each {customer_id, customer, chain_id (the chain, such as PCC, when the location is one of its stores), group (product group), product_id, product, lb, amount}; it adds up to the week's sales.
+<!-- columns -->
+Columns: week_id (date), invoice_number (text), status (text), draft (boolean), checks (text[]), lambs (integer), carcass_lb (numeric), no_processing (boolean), income (numeric), expense (numeric), net (numeric), sales (numeric), other_income (numeric), freight_income (numeric), one_off_income (numeric), freezer_in (numeric), freezer_out (numeric), net_freezer (numeric), lines (jsonb), sales_detail (jsonb), source (text), computed_at (timestamp with time zone)
+<!-- /columns -->
+
+### pnl_trend_notes
+Notes pinned to a week on P&L Trends: what happened that week, by whom. `category`: Price change, Kill volume, Freezer, Customer, Cost change, Correction or Other.
+<!-- columns -->
+Columns: id (uuid), week_id (date), category (text), body (text), created_by_name (text), created_at (timestamp with time zone), updated_at (timestamp with time zone)
+<!-- /columns -->
+
 ## How the app works out its numbers
 
 <!--
@@ -627,3 +639,11 @@ Expenses: categories (`expense_categories`) in three groups: Cost of product, De
 Adjustments (`pnl_adjustments`, leave out voided ones): `kind` 'adjustment' adds to one line (`line_key`: 'income', 'freezer_in', 'freezer_out', 'category:<category id>', or 'producer' for producer pay); 'one_off' is its own line on the `side` it names. A worked-out number is never changed: worked out + adjustments = total.
 
 Total expense = every category + one-off expense lines; not known without the week's carcass weights (unless no processing). Profit = income − total expense. Per head = profit ÷ lambs on the carcass weights. Projected income (packed, not finalized) makes the profit projected too.
+
+### P&L trends (needs: pnl_week_trends)
+P&L Trends adds weeks up into months, quarters and years by the packing Monday's month (`week_id`). A period's figures are the sum of its weeks that have a net profit; weeks with a null `net` are left out of its totals and named ("not counted"). Net profit per lamb = net ÷ lambs; per carcass lb = net ÷ carcass_lb (both over the counted weeks).
+- Freezer on (the default, as the Weekly P&L): net includes Into and Out of freezer. Freezer off: net − freezer_in + freezer_out, and lines with freezer true left out.
+- Normal range: the average of the 8 periods before (those with a value, at least 4), give or take 1.5 sample standard deviations (n − 1); a period outside it is an outlier. Draft weeks count. The 8 and 1.5 can be changed in P&L Setup.
+- Why profit moved from one period to another (the waterfall): add each period's `lines` by `bar` (income +, expense −). Each bar's effect = its change − Δlambs × (its total the period before ÷ lambs the period before). The "number of lambs" bar = the change in net − the other bars (about Δlambs × last period's net per lamb). With no lambs in either period there is no lambs bar. The bars add up exactly to the change in net.
+- Sales by customer: from `sales_detail`, a chain (`chain_id`) is one customer with its stores inside. By product: by `group`. Price against volume for a group: volume = Δlb × last period's $ per lb; price = the rest.
+- Say a period is still a draft (figures can change) when any of its weeks is.

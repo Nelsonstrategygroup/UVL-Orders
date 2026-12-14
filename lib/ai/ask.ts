@@ -9,7 +9,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Role } from "@/lib/auth/roles";
 import { currentWeek, todayISO, weekName } from "@/lib/dates";
-import { openReader, readerUrl } from "./db";
+import { openReader, ownerReaderUrl, readerUrl } from "./db";
 import { guideFor } from "./guide";
 import { cleanHistory, type AskQuery } from "./history";
 import { READERS } from "./readers";
@@ -83,7 +83,18 @@ Only the part before the --- line is read out. Make it one to three short senten
 Round numbers sensibly and say units in words (pounds, boxes). If the full answer is long, give the main point there and put the details after the --- line, where they can be seen on the screen.`;
 
 /** Answer one question for a person with this role. Never throws. */
-export async function ask(role: Role, question: string, history?: unknown, opts: { spoken?: boolean } = {}): Promise<AskResult> {
+/**
+ * P&L Trends for this question: "owner" (an owner, not previewing: the owner
+ * reader when it's set up), "preview" (an owner previewing as a non-owner
+ * admin), or "role" (the role's own reader, which has the Trends views only
+ * while the setting is All admins).
+ */
+export type TrendsMode = "owner" | "preview" | "role";
+
+/** Said instead of any trend figures when the reader can't see Trends. */
+export const NO_TRENDS = "Profit trends aren't available for your account.";
+
+export async function ask(role: Role, question: string, history?: unknown, opts: { spoken?: boolean; trends?: TrendsMode } = {}): Promise<AskResult> {
   const q = typeof question === "string" ? question.trim() : "";
   if (!q) return { ok: false, error: "Type a question first." };
   if (q.length > MAX_QUESTION_CHARS) return { ok: false, error: "That question is too long. Please make it shorter." };
@@ -94,7 +105,8 @@ export async function ask(role: Role, question: string, history?: unknown, opts:
     return { ok: false, error: "Ask isn't set up yet. Lucas needs to finish setting it up." };
   }
 
-  const reader = openReader(readerUrl(role)!);
+  const owner = opts.trends === "owner" ? ownerReaderUrl() : null;
+  const reader = openReader(owner ?? readerUrl(role)!, { trendsPreview: opts.trends === "preview" });
   const queries: AskQuery[] = [];
   try {
     const views = await reader.views();
@@ -105,6 +117,10 @@ export async function ask(role: Role, question: string, history?: unknown, opts:
     const system: Anthropic.TextBlockParam[] = [
       // The same for every question from this role: cached.
       { type: "text", text: INSTRUCTIONS + guideFor(views), cache_control: { type: "ephemeral" } },
+      // An admin who can't see P&L Trends: say so, with no figures.
+      ...(role === "admin" && !views.includes("pnl_week_trends")
+        ? [{ type: "text" as const, text: `If asked about P&L trends (profit over months, quarters or years, how profit is trending, outliers, or what moved profit between periods), answer only: "${NO_TRENDS}" Give no figures for it.` }]
+        : []),
       { type: "text", text: `Today is ${todayISO()}. This week is the week of ${weekName(week)} (packing Monday ${week}).` },
       ...(opts.spoken ? [{ type: "text" as const, text: SPOKEN }] : []),
     ];
