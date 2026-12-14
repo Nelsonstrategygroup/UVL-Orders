@@ -5,7 +5,9 @@
 //   npm run voice:sim -- --base https://<preview-url> --pin <pin> --caller <10 digits> [--store "TEST Voice Store"] [--week next] [--save]
 //
 // Needs VOICE_TOOL_SECRET in the environment (read from .env.local when
-// present; never printed). Only touches a customer whose name starts with
+// present; never printed). For a protected Preview, also
+// VERCEL_AUTOMATION_BYPASS_SECRET (sent as x-vercel-protection-bypass).
+// Only touches a customer whose name starts with
 // "TEST": it stops before anything else. Without --save it checks the order
 // but saves nothing. A saved draft never counts toward anything until it's
 // approved; reject it on Orders > Voice orders afterwards.
@@ -22,6 +24,8 @@ const store = opt("store", "TEST Voice Store")!;
 const save = args.includes("--save");
 const week = opt("week", "next")!;
 const secret = process.env.VOICE_TOOL_SECRET?.trim();
+// A protected Preview: Vercel lets the call through with this header (Protection Bypass for Automation).
+const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
 
 function stop(msg: string): never {
   console.error(msg);
@@ -36,7 +40,12 @@ const conversationId = `sim_${Date.now()}`;
 async function call(tool: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const res = await fetch(`${base}/api/voice/${tool}`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-voice-tool-secret": secret!, "x-conversation-id": conversationId },
+    headers: {
+      "content-type": "application/json",
+      "x-voice-tool-secret": secret!,
+      "x-conversation-id": conversationId,
+      ...(bypass ? { "x-vercel-protection-bypass": bypass } : {}),
+    },
     body: JSON.stringify(body),
   });
   const out = (await res.json().catch(() => ({ ok: false, message: `Not JSON (HTTP ${res.status})` }))) as Record<string, unknown>;
