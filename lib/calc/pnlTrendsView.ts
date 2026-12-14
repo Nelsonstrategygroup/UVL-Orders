@@ -31,10 +31,12 @@ export type TrendPrefs = {
   all: boolean;
   /** More detail open. */
   detail: boolean;
+  /** Adjustment and reopen reasons shown with the notes (faint on the chart). */
+  reasons: boolean;
   compare: Compare;
 };
 
-export const DEFAULT_PREFS: TrendPrefs = { kind: "week", measure: "per_lamb", lambs: false, freezer: true, all: false, detail: false, compare: "prior" };
+export const DEFAULT_PREFS: TrendPrefs = { kind: "week", measure: "per_lamb", lambs: false, freezer: true, all: false, detail: false, reasons: false, compare: "prior" };
 
 const KINDS: PeriodKind[] = ["week", "month", "quarter", "year"];
 const MEASURES: Measure[] = ["totals", "per_lamb", "per_lb"];
@@ -50,6 +52,7 @@ export function parsePrefs(x: unknown): TrendPrefs {
     freezer: bool("freezer"),
     all: bool("all"),
     detail: bool("detail"),
+    reasons: bool("reasons"),
     compare: o.compare === "last_year" ? "last_year" : "prior",
   };
 }

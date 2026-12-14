@@ -20,7 +20,7 @@ function axisText(v: number, measure: Measure, step: number): string {
 }
 
 /** Drawn at the width it has on screen, so the words stay full size on a phone. */
-function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
+export function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(720);
   useEffect(() => {
@@ -43,12 +43,17 @@ export function TrendChart({
   lambs,
   selected,
   onSelect,
+  notes,
+  faint,
 }: {
   points: Point[];
   measure: Measure;
   lambs: boolean;
   selected: string | null;
   onSelect: (key: string) => void;
+  /** Periods with a note (a flag at the top), and with only adjustment or reopen reasons (a faint dot). */
+  notes?: Set<string>;
+  faint?: Set<string>;
 }) {
   const [box, W] = useWidth();
   const vals = points.flatMap((p) => [p.value, p.low, p.high]).filter((v): v is number => v != null);
@@ -142,6 +147,13 @@ export function TrendChart({
           <text key={`x${p.period.key}`} x={x(i)} y={H - M.b + 18} textAnchor="middle" fontSize={12} fill="var(--ink-soft)">
             {p.period.label}
           </text>
+        ) : null,
+      )}
+      {points.map((p, i) =>
+        notes?.has(p.period.key) ? (
+          <path key={`n${p.period.key}`} d={`M${x(i) - 6},${M.t} L${x(i) + 6},${M.t} L${x(i)},${M.t + 9} Z`} fill="var(--ink)" />
+        ) : faint?.has(p.period.key) ? (
+          <circle key={`f${p.period.key}`} cx={x(i)} cy={M.t + 4} r={3.5} fill="var(--wool-dark)" opacity={0.7} />
         ) : null,
       )}
       {/* Tap targets: a whole column each. */}

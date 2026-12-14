@@ -9,7 +9,12 @@
 // The figures come from /api/pnl-trends/refresh: each week's saved figures,
 // with open weeks worked out again first by the Weekly P&L's own code.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { useLive } from "@/components/data/useLive";
+import { toCsv } from "@/lib/export";
+import { trendsRows } from "@/lib/calc/pnlTrendsBreakdown";
+import { todayISO } from "@/lib/dates";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMe } from "@/components/CurrentUser";
@@ -30,6 +35,8 @@ import {
 import { fromSummaryRow, type SummaryRow } from "@/lib/pnl/trends";
 import { setTrendsPreview } from "./actions";
 import { TrendChart, valueText, WaterfallChart, WaterfallList } from "./Charts";
+import Breakdowns from "./Breakdowns";
+import { NotesPanel, useNotes, useReasons, type Note, type Reason } from "./Notes";
 
 type Loaded = { weeks: TrendWeek[]; updated: number; failed: string[]; at: Date };
 
@@ -113,15 +120,44 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
   const selKey = picked && periods.some((p) => p.key === picked) ? picked : lastIdx >= 0 ? all[lastIdx].period.key : null;
   const selIdx = periods.findIndex((p) => p.key === selKey);
 
+  const { notes, refresh: refreshNotes } = useNotes();
+  const reasons = useReasons(prefs.reasons);
+  const loadNames = useCallback(async (d: SupabaseClient) => {
+    const { data: rows } = await d.from("customers").select("id, name");
+    return new Map(((rows ?? []) as { id: string; name: string }[]).map((c) => [c.id, c.name]));
+  }, []);
+  const { data: names } = useLive("trend-customer-names", loadNames, ["customers"]);
+  const chainName = (id: string) => names?.get(id) ?? "A chain";
+  const marks = (list: { week_id: string }[]) => new Set(periods.filter((p) => list.some((n) => p.weeks.includes(n.week_id))).map((p) => p.key));
+
+  const download = () => {
+    const csv = toCsv(trendsRows(periods, prefs.freezer));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = `pl-trends-by-${prefs.kind}-${todayISO()}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
   const head = (
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
       <h2 className="m-0">P&amp;L Trends</h2>
       <span className="small muted">
         {busy ? "Working out the latest weeks..." : data ? `Up to date as of ${data.at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}
         {!busy && (
-          <button type="button" className="copy ml-2 min-h-[44px] px-2" onClick={() => load(true)}>
+          <button type="button" className="copy noprint ml-2 min-h-[44px] px-2" onClick={() => load(true)}>
             Refresh
           </button>
+        )}
+        {data && (
+          <>
+            <button type="button" className="copy noprint ml-2 min-h-[44px] px-2" onClick={() => globalThis.print()}>
+              Print
+            </button>
+            <button type="button" className="copy noprint ml-2 min-h-[44px] px-2" onClick={download} title="One row per period, every line a column">
+              Download spreadsheet
+            </button>
+          </>
         )}
       </span>
     </div>
@@ -178,8 +214,8 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
             {sel.draft && <span className="muted"> · draft</span>}
           </p>
         )}
-        <TrendChart points={shown} measure={prefs.measure} lambs={prefs.lambs} selected={selKey} onSelect={setPicked} />
-        <Legend lambs={prefs.lambs} />
+        <TrendChart points={shown} measure={prefs.measure} lambs={prefs.lambs} selected={selKey} onSelect={setPicked} notes={marks(notes)} faint={prefs.reasons ? marks(reasons) : undefined} />
+        <Legend lambs={prefs.lambs} notes={notes.length > 0} reasons={prefs.reasons} />
 
         {sel && cmp && (
           <div className="mt-3 border-t border-line pt-2">
@@ -228,13 +264,13 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
         )}
       </section>
 
-      <button type="button" className="btn ghost mt-3" aria-expanded={prefs.detail} onClick={() => set({ detail: !prefs.detail })}>
+      <button type="button" className="btn ghost noprint mt-3" aria-expanded={prefs.detail} onClick={() => set({ detail: !prefs.detail })}>
         {prefs.detail ? "Less detail" : "More detail"}
       </button>
 
       {prefs.detail && (
         <>
-          <section className="panel mt-3" aria-label="Choices">
+          <section className="panel noprint mt-3" aria-label="Choices">
             <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
               <Seg label="Show by" items={KINDS} value={prefs.kind} onChange={(k) => (set({ kind: k }), setPicked(null))} />
               <Seg label="Measure" items={MEASURES} value={prefs.measure} onChange={(m) => set({ measure: m })} />
@@ -243,6 +279,7 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
               <Check label="Show lambs as bars" on={prefs.lambs} set={(v) => set({ lambs: v })} />
               <Check label="Include the freezer" on={prefs.freezer} set={(v) => set({ freezer: v })} />
               {prefs.kind !== "year" && <Check label={`Show every ${word.one}`} on={prefs.all} set={(v) => set({ all: v })} />}
+              <Check label="Show adjustment and reopen reasons" on={prefs.reasons} set={(v) => set({ reasons: v })} />
             </div>
             <p className="small muted mt-2 mb-0">
               {prefs.freezer
@@ -272,10 +309,20 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
             )}
           </section>
 
-          {sel && <Drivers sel={sel} periods={periods} selIdx={selIdx} prefs={prefs} set={set} />}
+          {sel && (
+            <Breakdowns
+              shown={shown.map((p) => p.period)}
+              sel={sel}
+              prior={comparison(periods, selIdx, prefs.compare).prior}
+              priorWords={comparison(periods, selIdx, prefs.compare).words}
+              chainName={chainName}
+            />
+          )}
+
+          {sel && <Drivers sel={sel} periods={periods} selIdx={selIdx} prefs={prefs} set={set} notes={notes} reasons={prefs.reasons ? reasons : []} owner={owner} refreshNotes={refreshNotes} />}
 
           {owner && (
-            <section className="panel mt-3" aria-labelledby="trend-preview">
+            <section className="panel noprint mt-3" aria-labelledby="trend-preview">
               <h3 id="trend-preview">Preview</h3>
               <p className="small muted mt-1">See the app as an admin who isn&apos;t an owner would under &quot;Owners only&quot;: no P&amp;L Trends. Only in this browser.</p>
               <button
@@ -298,7 +345,7 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
   );
 }
 
-function Legend({ lambs }: { lambs: boolean }) {
+function Legend({ lambs, notes, reasons }: { lambs: boolean; notes: boolean; reasons: boolean }) {
   const dot = (fill: string, stroke: string) => (
     <svg width="14" height="14" aria-hidden="true" className="mr-1 inline-block align-[-2px]">
       <circle cx="7" cy="7" r="5" fill={fill} stroke={stroke} strokeWidth="2.5" />
@@ -319,7 +366,23 @@ function Legend({ lambs }: { lambs: boolean }) {
           Lambs
         </span>
       )}
-      <span>Tap a {""}point to see why it changed.</span>
+      {notes && (
+        <span>
+          <svg width="12" height="10" aria-hidden="true" className="mr-1 inline-block">
+            <path d="M0,0 L12,0 L6,9 Z" fill="var(--ink)" />
+          </svg>
+          A note
+        </span>
+      )}
+      {reasons && (
+        <span>
+          <svg width="10" height="10" aria-hidden="true" className="mr-1 inline-block">
+            <circle cx="5" cy="5" r="3.5" fill="var(--wool-dark)" />
+          </svg>
+          An adjustment or reopen reason
+        </span>
+      )}
+      <span className="noprint">Tap a point to see why it changed.</span>
     </p>
   );
 }
@@ -349,7 +412,27 @@ function Check({ label, on, set }: { label: string; on: boolean; set: (v: boolea
 }
 
 /** The driver view: what moved profit, and every line by its change. */
-function Drivers({ sel, periods, selIdx, prefs, set }: { sel: TrendPeriod; periods: TrendPeriod[]; selIdx: number; prefs: TrendPrefs; set: (p: Partial<TrendPrefs>) => void }) {
+function Drivers({
+  sel,
+  periods,
+  selIdx,
+  prefs,
+  set,
+  notes,
+  reasons,
+  owner,
+  refreshNotes,
+}: {
+  sel: TrendPeriod;
+  periods: TrendPeriod[];
+  selIdx: number;
+  prefs: TrendPrefs;
+  set: (p: Partial<TrendPrefs>) => void;
+  notes: Note[];
+  reasons: Reason[];
+  owner: boolean;
+  refreshNotes: () => void;
+}) {
   const cmp = comparison(periods, selIdx, prefs.compare);
   const canLastYear = hasLastYear(periods, selIdx);
   const word = KIND_WORD[sel.kind];
@@ -436,6 +519,7 @@ function Drivers({ sel, periods, selIdx, prefs, set }: { sel: TrendPeriod; perio
           </p>
         </div>
       )}
+      <NotesPanel key={sel.key} period={sel} notes={notes} reasons={reasons} owner={owner} refresh={refreshNotes} />
     </section>
   );
 }
