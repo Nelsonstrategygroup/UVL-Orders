@@ -10,7 +10,9 @@
 // "Export all data" in Setup.
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { isReportTab, REPORT_TABS, type ReportTab } from "@/lib/auth/roles";
 import { useCan } from "@/components/CurrentUser";
 import { getDb, useStaffData } from "@/components/data/StaffData";
 import { useWeekData } from "@/components/data/useWeekData";
@@ -71,36 +73,42 @@ const open = (href: string, label = "Open") => (
   </Link>
 );
 
-type Tab = "week" | "reports" | "setup";
-const TABS: [Tab, string][] = [
-  ["week", "This week"],
-  ["reports", "Reports"],
-  ["setup", "Setup checks"],
-];
+type Tab = ReportTab;
 const TAB_KEY = "uvl:printTab";
 
-/** The last tab used on this device; "This week" until one is picked. */
+const remember = (t: Tab) => {
+  try {
+    localStorage.setItem(TAB_KEY, t);
+  } catch {
+    // Not remembered; fine.
+  }
+};
+/** Show a tab: in the address (/print?tab=reports), so refresh, Back and the menus keep it, without reloading the page. */
+const showTab = (t: Tab) => window.history.replaceState(null, "", `/print?tab=${t}`);
+
+/**
+ * The tab in the address (12/15/26: each tab has its own, for the desktop
+ * menus). With none (/print), the last tab used on this device, written into
+ * the address; "This week" until one is picked.
+ */
 function useTab(): [Tab, (t: Tab) => void] {
-  const [tab, setTab] = useState<Tab>("week");
+  const param = useSearchParams().get("tab");
+  const tab: Tab = isReportTab(param) ? param : "week";
   useEffect(() => {
+    if (isReportTab(param)) {
+      remember(param);
+      return;
+    }
     // Read once after the page loads (there's no storage on the server).
+    let t: string | null = null;
     try {
-      const t = localStorage.getItem(TAB_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (t === "reports" || t === "setup") setTab(t);
+      t = localStorage.getItem(TAB_KEY);
     } catch {
       // Not remembered; "This week".
     }
-  }, []);
-  const set = (t: Tab) => {
-    setTab(t);
-    try {
-      localStorage.setItem(TAB_KEY, t);
-    } catch {
-      // Not remembered; fine.
-    }
-  };
-  return [tab, set];
+    showTab(isReportTab(t) ? t : "week");
+  }, [param]);
+  return [tab, showTab];
 }
 
 /** The last four packing weeks: the four latest packing Mondays on or before today. */
@@ -155,9 +163,9 @@ export default function PrintScreen() {
 
   const tabs = (
     <div className="seg mb-2" role="tablist" aria-label="Reports">
-      {TABS.map(([t, label]) => (
-        <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-          {label}
+      {REPORT_TABS.map((t) => (
+        <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => setTab(t.key)}>
+          {t.label}
         </button>
       ))}
     </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ALL_ACCESS, can, canOpen, currentSection, withTrends, effectivePerms, homeFor, navFor, NO_ACCESS, onlyPacking, permsFrom, shippingDocsAccess, tabFor, type Perms } from "./roles";
+import { ALL_ACCESS, currentMenuItem, menuFor, can, canOpen, currentSection, withTrends, effectivePerms, homeFor, navFor, NO_ACCESS, onlyPacking, permsFrom, shippingDocsAccess, tabFor, type Perms } from "./roles";
 
 const packing: Perms = { ...NO_ACCESS, packing: 2 };
 // The role defaults as of 11/17/26 (migration 20261122000100).
@@ -152,5 +152,42 @@ describe("P&L Trends in the menu", () => {
     expect(currentSection(sections, "/pnl/trends")).toBe("/pnl/trends");
     expect(currentSection(sections, "/pnl/detail")).toBe("/pnl");
     expect(currentSection(sections, "/weigh-sheets/x")).toBe("/carcass-weights");
+  });
+});
+
+describe("desktop menus (12/15/26)", () => {
+  const menus = (perms: Perms, role: Parameters<typeof navFor>[1], trends = false) =>
+    Object.fromEntries(withTrends(navFor(perms, role), trends).map((t) => [t.key, menuFor(t).map((s) => s.label)]));
+
+  it("lists each tab's pages, with Reports' tabs and Setup's pages in their place", () => {
+    const m = menus(ALL_ACCESS, "admin", true);
+    expect(m.week).toEqual(["This week", "Cut sheet"]);
+    expect(m.orders).toEqual([]); // one page: no menu
+    expect(m.packing).toEqual(["Packing", "Freezer"]);
+    expect(m.office).toEqual(["Invoices", "Shipping documents", "Weekly P&L", "P&L Trends", "Carcass weights", "Truck runs"]);
+    expect(m.reports).toEqual(["This week", "Reports", "Setup checks"]);
+    expect(m.setup[0]).toBe("Products");
+    expect(m.setup.at(-1)).toBe("Users");
+    expect(m.setup).toContain("Order sheets");
+  });
+
+  it("hides what the person can't open", () => {
+    const m = menus(lead, "office");
+    expect(m.setup).not.toContain("Users");
+    expect(m.setup).not.toContain("P&L Setup");
+    expect(m.setup).not.toContain("Deleted boxes");
+    expect(m.setup).toContain("Products");
+    expect(m.office ?? []).not.toContain("P&L Trends");
+  });
+
+  it("knows the current page and tab", () => {
+    const reports = menuFor(navFor(ALL_ACCESS, "admin").find((t) => t.key === "reports")!);
+    expect(currentMenuItem(reports, "/print", "reports")).toBe("/print?tab=reports");
+    expect(currentMenuItem(reports, "/print", null)).toBeNull();
+    const office = menuFor(withTrends(navFor(ALL_ACCESS, "admin"), true).find((t) => t.key === "office")!);
+    expect(currentMenuItem(office, "/pnl/trends", null)).toBe("/pnl/trends");
+    expect(currentMenuItem(office, "/weigh-sheets/abc", null)).toBe("/carcass-weights");
+    const setup = menuFor(navFor(ALL_ACCESS, "admin").find((t) => t.key === "setup")!);
+    expect(currentMenuItem(setup, "/setup/routes", null)).toBe("/setup/routes");
   });
 });

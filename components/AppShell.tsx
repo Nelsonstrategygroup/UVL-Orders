@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useState } from "react";
+import { Suspense, useCallback, useState } from "react";
 import { currentSection, navFor, onlyPacking, tabFor, withTrends, type NavItem, type Perms, type Role } from "@/lib/auth/roles";
 import { setTrendsPreview } from "@/app/(app)/pnl/trends/actions";
 import { logout } from "@/app/login/actions";
+import NavMenu, { PlainTabs } from "./NavMenu";
 import Sheet from "./Sheet";
 import { getLabelOffset, setLabelOffset } from "./labelOffset";
 import { canAsk } from "@/lib/ai/readers";
@@ -81,11 +82,10 @@ export default function AppShell({
           </div>
           {nav.length > 0 && (
             <nav className="toptabs desk-only ml-auto flex-wrap gap-1" aria-label="Sections">
-              {nav.map((n) => (
-                <Link key={n.key} href={n.href} aria-current={n.key === tab ? "page" : undefined}>
-                  {n.label}
-                </Link>
-              ))}
+              {/* With a mouse, each tab gets a menu of its pages (12/15/26); touch screens keep the plain tabs. */}
+              <Suspense fallback={<PlainTabs nav={nav} tab={tab} />}>
+                <NavMenu nav={nav} tab={tab} />
+              </Suspense>
             </nav>
           )}
           <button

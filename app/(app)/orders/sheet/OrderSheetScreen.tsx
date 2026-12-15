@@ -107,6 +107,8 @@ function Sheet({
   const fill = sections.some((s) => s.writeIn === "fill");
   // Blank lines to the bottom of the page: drawn with one, measured, then set (Kathy's Order Sheets).
   const [fillRows, setFillRows] = useState(1);
+  // Measured after every render (the list or the week can change); it only sets a new count, so it settles at once.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = ref.current;
     if (!fill || !el) return;

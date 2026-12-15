@@ -207,6 +207,77 @@
     background: #f4f2e6;
     color: #2c4a1c;
   }
+  /* Desktop menus under the top tabs (12/15/26): with a mouse, a tab with
+     several pages gets a small arrow and a menu on hover. */
+  .toptabs .navitem {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+    border-radius: 6px;
+  }
+  .toptabs .navitem > a {
+    padding-right: 0.3rem;
+  }
+  .toptabs .navitem.cur {
+    background: #f4f2e6;
+  }
+  .toptabs .navitem.cur > a[aria-current="page"] {
+    background: none;
+  }
+  .toptabs .navitem.cur > a,
+  .toptabs .navitem.cur > .navcaret {
+    color: #2c4a1c;
+  }
+  .toptabs .navcaret {
+    background: none;
+    border: 0;
+    color: #dde6d2;
+    min-height: 44px;
+    padding: 0 0.5rem 0 0.15rem;
+    border-radius: 0 6px 6px 0;
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+  .toptabs .navcaret[aria-expanded="true"] {
+    background: rgba(244, 242, 230, 0.18);
+  }
+  .toptabs .navmenu {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    z-index: 40;
+    min-width: 220px;
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+    display: grid;
+    padding: 0.35rem;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  }
+  .toptabs .navmenu.right {
+    left: auto;
+    right: 0;
+  }
+  .toptabs .navmenu a {
+    color: var(--ink);
+    background: none;
+    min-height: 40px;
+    padding: 0.4rem 0.75rem;
+    border-radius: 6px;
+    font-weight: 500;
+  }
+  .toptabs .navmenu a:hover,
+  .toptabs .navmenu a:focus-visible {
+    background: #e9eee4;
+    outline: none;
+  }
+  .toptabs .navmenu a[aria-current="page"] {
+    background: var(--forest);
+    color: var(--on-forest);
+  }
+
   /* A tab's sections (Lucas, 11/17/26): a row of links under the header. */
   .seclink {
     display: inline-flex;
