@@ -78,6 +78,7 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "customers", order: ["id"] },
   { table: "customer_contacts", order: ["id"] },
   { table: "contact_log", order: ["id"] },
+  { table: "incoming_call_marks", order: ["id"] },
   { table: "orders", order: ["id"] },
   { table: "order_lines", order: ["order_id", "product_id"] },
   { table: "packing_lines", order: ["order_id", "product_id"] },
