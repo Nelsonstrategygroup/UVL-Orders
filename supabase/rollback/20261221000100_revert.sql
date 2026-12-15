@@ -1,4 +1,4 @@
--- Undo 20261220000100_invoice_lots.sql: the old invoice_requirements_for()
+-- Undo 20261221000100_invoice_lots.sql: the old invoice_requirements_for()
 -- and invoices_keep_requirements() (no lot_mode, no standard_lot), then the
 -- columns, trigger and functions are dropped. Revert the app code first:
 -- it reads weeks.standard_lot and customer_invoice_requirements.lot_mode.

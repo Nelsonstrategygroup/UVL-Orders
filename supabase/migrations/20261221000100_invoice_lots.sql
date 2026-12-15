@@ -19,7 +19,7 @@
 -- Box lots, scanning, manifests, packing lists and cut sheets are untouched.
 -- No foreign key added.
 --
--- Undo: supabase/rollback/20261220000100_revert.sql
+-- Undo: supabase/rollback/20261221000100_revert.sql
 
 -- ---------------------------------------------------------------------------
 -- 1. The week's standard lot

@@ -56,7 +56,7 @@ export type RequirementsRow = {
   supplier: string | null;
   received_by: boolean | null;
   bill_to_name: string | null;
-  /** Missing before its migration (20261220000100). */
+  /** Missing before its migration (20261221000100). */
   lot_mode?: LotMode | null;
   updated_at?: string | null;
 };

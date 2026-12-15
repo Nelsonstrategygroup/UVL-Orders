@@ -1080,7 +1080,7 @@ Kathy sometimes gives product away, such as to the Oregon Sheep Growers Associat
 - **Order of release:** apply the migration before the code goes live (the Trends summary rows write the two new columns).
 - **Released 12/15/26 (Lucas OK):** migration applied to live first (all 138 existing invoice numbers unchanged). Checked on a TEST week (6/7/2027, since removed) at phone width: marking the donation from the order, receipt 9907-TSGA-D at $1,569.35 value and $0.00 due, no payments, and the P&L's grey lines with box-by-box cost basis ($1,412.42 for 80 / 41 / 35 lb).
 
-## 27. Lot numbers on invoices: in the header, on a line only when different (Raven via Lucas, 12/15/26; migration 20261220000100; revert in `supabase/rollback`)
+## 27. Lot numbers on invoices: in the header, on a line only when different (Raven via Lucas, 12/15/26; migration 20261221000100; revert in `supabase/rollback`)
 
 Printing a lot on every line pushed some invoices onto two pages and wasn't needed. This changes only how the **shared invoice layout** prints lots (screen, print and PDF; every customer). Box lots, scanning, pallet manifests, packing lists, cut sheets and the invoice's box detail page keep their lots exactly as before (traceability and USDA country-of-origin records). Code: `lib/calc/invoiceLots.ts` (tests in `invoiceLots.test.ts`).
 
