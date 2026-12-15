@@ -256,6 +256,7 @@
     z-index: 40;
     min-width: 220px;
     max-height: calc(100vh - 80px);
+    overflow-x: hidden;
     overflow-y: auto;
     display: grid;
     padding: 0.35rem;
