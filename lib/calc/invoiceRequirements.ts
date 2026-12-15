@@ -59,6 +59,8 @@ export type ItemCodeRow = {
   product_id: string;
   item_no: string;
   item_name: string;
+  /** For whoever keeps the codes: Setup only, never printed (12/15/26). */
+  note?: string;
   active: boolean;
   created_at?: string;
   updated_at?: string | null;

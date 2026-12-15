@@ -160,6 +160,41 @@ describe("missingCodeWarnings", () => {
   });
 });
 
+describe("PCC shanks all bill as 3001 (12/15/26)", () => {
+  const shankCodes = [
+    ...codes,
+    code(CHAIN, "hind-shanks", "3001", "UVL LAMB FRONT SHANKS"),
+    code(CHAIN, "mixed-shanks", "3001", "UVL LAMB FRONT SHANKS"),
+  ];
+  const pcc = resolveRequirements(rows, shankCodes, STORE, CHAIN);
+  const lines = [
+    { kind: "packed", product_id: "front-shanks", description: "Front Shanks" },
+    { kind: "packed", product_id: "hind-shanks", description: "Hind Shanks" },
+    { kind: "packed", product_id: "mixed-shanks", description: "Mixed Shanks" },
+  ];
+
+  it("each shank line prints 3001 UVL LAMB FRONT SHANKS, one line per our product", () => {
+    expect(lines.map((l) => lineItem(pcc, l))).toEqual([
+      { itemNo: "3001", item: "UVL LAMB FRONT SHANKS", missing: false },
+      { itemNo: "3001", item: "UVL LAMB FRONT SHANKS", missing: false },
+      { itemNo: "3001", item: "UVL LAMB FRONT SHANKS", missing: false },
+    ]);
+  });
+  it("no missing code warning for them", () => {
+    const w = missingCodeWarnings(
+      lines.map((l) => ({ customerId: STORE, ...l })),
+      () => pcc,
+      () => "PCC · #09 Green Lake",
+      (id) => id,
+    );
+    expect(w).toEqual([]);
+  });
+  it("other customers still print our names", () => {
+    const other = resolveRequirements(rows, shankCodes, OTHER, null);
+    expect(lines.map((l) => lineItem(other, l).item)).toEqual(["Front Shanks", "Hind Shanks", "Mixed Shanks"]);
+  });
+});
+
 describe("termsLine, cleanItemCode, invoiceLots", () => {
   it("terms in words", () => {
     expect(termsLine(7)).toBe("Payment is due 7 days after receipt of invoice.");

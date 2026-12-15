@@ -89,6 +89,9 @@ export default function InvoiceRequirementsSetup() {
   const productName = (id: string) => catalog.products.find((p) => p.id === id)?.name ?? id;
   const products = [...catalog.products].filter((p) => p.active).sort((a, b) => a.name.localeCompare(b.name));
   const codes = data.codes.filter((k) => k.customer_id === chosen.id && (showOff || k.active)).sort((a, b) => a.item_no.localeCompare(b.item_no, undefined, { numeric: true }));
+  // Two of our products may share one of their numbers (PCC's shanks, 12/15/26).
+  const sharedNo = new Map<string, number>();
+  for (const k of data.codes) if (k.customer_id === chosen.id && k.active) sharedNo.set(k.item_no, (sharedNo.get(k.item_no) ?? 0) + 1);
   const coded = new Set(data.codes.filter((k) => k.customer_id === chosen.id && k.active).map((k) => k.product_id));
   const name = displayName(chosen, customers.byId);
 
@@ -235,6 +238,7 @@ export default function InvoiceRequirementsSetup() {
               <th>Item #</th>
               <th>Their item name</th>
               <th>Our product</th>
+              <th>Note (not printed)</th>
               <th>In use</th>
             </tr>
           </thead>
@@ -275,7 +279,25 @@ export default function InvoiceRequirementsSetup() {
                     }}
                   />
                 </td>
-                <td>{productName(k.product_id)}</td>
+                <td>
+                  {productName(k.product_id)}
+                  {k.active && (sharedNo.get(k.item_no) ?? 0) > 1 && <span className="small muted block">Shares this number</span>}
+                </td>
+                <td>
+                  <input
+                    key={`${k.id}:note:${k.note ?? ""}`}
+                    className="field min-w-[14rem]"
+                    defaultValue={k.note ?? ""}
+                    title={k.note || undefined}
+                    maxLength={300}
+                    aria-label={`Note for ${productName(k.product_id)}`}
+                    disabled={!isAdmin}
+                    onBlur={(e) => {
+                      const nv = e.target.value.trim().replace(/\s+/g, " ");
+                      if (nv !== (k.note ?? "")) void updateItemCode(db, k.id, { note: nv }).then(after);
+                    }}
+                  />
+                </td>
                 <td>
                   <input
                     type="checkbox"

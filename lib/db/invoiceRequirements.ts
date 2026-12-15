@@ -13,6 +13,7 @@ function plain(e: { message: string; code?: string } | null): string | null {
   if (e.code === "23505" && /print_warning_overrides_one/.test(e.message)) return "Someone already chose to print this anyway.";
   if (e.code === "23514" && /item_no/.test(e.message)) return "Type an item number.";
   if (e.code === "23514" && /item_name/.test(e.message)) return "Type the item name.";
+  if (e.code === "23514" && /note/.test(e.message)) return "Keep the note under 300 letters.";
   if (e.code === "42501") return "Only an admin can change this.";
   return e.message;
 }
@@ -40,7 +41,7 @@ export async function saveRequirements(
 export async function loadItemCodes(db: SupabaseClient): Promise<ItemCodeRow[]> {
   const { data, error } = await db
     .from("customer_item_codes")
-    .select("id, customer_id, product_id, item_no, item_name, active, created_at, updated_at")
+    .select("id, customer_id, product_id, item_no, item_name, note, active, created_at, updated_at")
     .order("item_no");
   if (error) throw new Error(error.message);
   return (data ?? []) as ItemCodeRow[];
@@ -51,7 +52,7 @@ export async function addItemCode(db: SupabaseClient, c: { customerId: string; p
   return plain(error);
 }
 
-export async function updateItemCode(db: SupabaseClient, id: string, patch: Partial<{ item_no: string; item_name: string; product_id: string; active: boolean }>): Promise<string | null> {
+export async function updateItemCode(db: SupabaseClient, id: string, patch: Partial<{ item_no: string; item_name: string; product_id: string; active: boolean; note: string }>): Promise<string | null> {
   const { error } = await db.from("customer_item_codes").update(patch).eq("id", id);
   return plain(error);
 }

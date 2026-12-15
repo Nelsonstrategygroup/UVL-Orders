@@ -916,7 +916,7 @@ Some customers need things on their invoices. These are **settings on the custom
 | Received by line | off |
 | Name after TO: | the customer's name |
 
-**Item codes** (`customer_item_codes`): customer, our product, their item number (text: leading zeros kept), their item name (stored exactly as given; only stray spaces trimmed), in use, who and when. One code in use per customer and product (a store's own code beats its chain's). Listed, added, changed and turned off on the customer's panel; never deleted. When item codes are on, a product line prints their number and name, never ours. A product with no code prints our name for now (Lucas 12/9/26) and is warned about. Charges, freight and added lines print as typed.
+**Item codes** (`customer_item_codes`): customer, our product, their item number (text: leading zeros kept), their item name (stored exactly as given; only stray spaces trimmed), in use, who and when. One code in use per customer and product (a store's own code beats its chain's). Listed, added, changed and turned off on the customer's panel; never deleted. When item codes are on, a product line prints their number and name, never ours. A product with no code prints our name for now (Lucas 12/9/26) and is warned about. Charges, freight and added lines print as typed. Two of our products may share one of their item numbers (12/15/26); each still prints as its own line with its own price, weight and cases, never merged. Each code has a **note** (migration 20261219000100) for whoever keeps the codes: shown in Setup only, never on an invoice. Setup marks codes that share a number.
 
 **Kept when finalized**: finalizing keeps the settings and codes on the invoice (`invoices.requirements`, via `invoice_requirements_for()`), so a finalized invoice never changes when a setting does. Reopening clears them. Invoices finalized before this print with the defaults.
 
@@ -928,7 +928,9 @@ Settings: item codes on (PCC's list, loaded once Lucas OKs the match table), ven
 
 The origin line supports USDA Country of Origin Labeling (COOL): lamb is a covered commodity, and suppliers must pass its origin to retailers on the product, the box, or a document such as the invoice. Keep the records 1 year.
 
-Open (asking PCC): store names for every store; Hind Shanks and Ground Lamb 1 lb have no PCC code (Hind Shanks prints "Hind Shanks" for now); whether 3006-PCC09 suits PCC (Raven's invoices printed "3006 -09").
+**All shank products bill as 3001 Front Shanks** until PCC gives other codes (Lucas, 12/15/26): Front Shanks, Hind Shanks and Mixed Shanks each have a PCC code row 3001 UVL LAMB FRONT SHANKS. Hind Shanks and Mixed Shanks carry the note "Temporary: PCC has no code for this yet (12/15/26)." Lines stay one per our product (Front and Hind can have different prices). Labeled Hind Shanks has no PCC code (PCC hasn't bought it); ask Lucas before mapping it. Finalized and sent invoices keep the codes they were finalized with.
+
+Open (asking PCC): store names for every store; codes for Hind Shanks and Mixed Shanks (3001 for now, above); Ground Lamb 1 lb has no PCC code; whether 3006-PCC09 suits PCC (Raven's invoices printed "3006 -09").
 
 **Test case** (week 3006, Green Lake, store 009; `lib/calc/invoiceRequirements.test.ts`): 3006 UVL B/I LAMB LEG 35.00 lb @ $9.00 = $315.00; 3001 UVL LAMB FRONT SHANKS 3.85 lb @ $7.80 = $30.03; 3042 UVL LAMB Kidney/Heart/Liver 10.30 lb @ $4.00 = $41.20; 3030 UVL LAMB LETRIM 38.10 lb @ $8.85 = $337.19; 3020 UVL LAMB WHOLE LOIN 16.85 lb @ $12.50 = $210.63. Total Cases 5, Total LBS 104.10, TOTAL DUE $934.05 (Raven's unrounded invoice said $934.04; the 1¢ is expected).
 
