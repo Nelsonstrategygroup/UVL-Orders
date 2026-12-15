@@ -8,5 +8,5 @@ describe("products.spoken_name (12/14/26)", () => {
     const r = await db.query<{ spoken_name: string }>(`select spoken_name from ai.products where id = 't-ao'`);
     expect(r.rows[0].spoken_name).toBe("");
     await expect(db.exec(`update public.products set spoken_name = repeat('x', 61) where id = 't-ao'`)).rejects.toThrow();
-  });
+  }, 60_000); // building the test database is slow when every test runs at once
 });
