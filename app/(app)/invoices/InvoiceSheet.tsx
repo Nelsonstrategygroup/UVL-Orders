@@ -162,10 +162,7 @@ export default function InvoiceSheet({
                     <td>{lots.header}</td>
                   </tr>
                 )}
-                <tr className="screen-only">
-                  <th>Packed:</th>
-                  <td>Week of {fullDate(inv.week_id)}</td>
-                </tr>
+                {/* No "Packed: Week of ..." row (Lucas, 12/15/26). */}
               </tbody>
             </table>
           </div>
