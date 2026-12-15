@@ -132,6 +132,9 @@ export function trendsRows(periods: TrendPeriod[], withFreezer: boolean): Record
       "Net profit": d(tot.net),
       "Net per lamb": d(lamb.net),
       "Net per carcass lb": d(lb.net),
+      // Not income (12/14/26): beside the totals, in none of them.
+      "Donated product (not income)": d(p.donated ?? ZERO),
+      "Total product moved (not income)": d(p.productMoved ?? ZERO),
     };
     for (const [key, name] of cols) row[name] = d(p.lines.find((l) => l.key === key)?.cents ?? ZERO);
     return row;

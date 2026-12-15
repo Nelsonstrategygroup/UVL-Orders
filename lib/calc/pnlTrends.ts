@@ -102,7 +102,12 @@ export type TrendWeek = {
   freezerOut: bigint;
   /** Into − Out, with their adjustments. */
   netFreezer: bigint;
+  /** Donated product at normal prices (12/14/26): not income, in no total. */
+  donated?: bigint;
+  /** Sales (with freight charged) + Donated product: the week's full output. Not income. */
+  productMoved?: bigint;
   lines: TrendLine[];
+  /** Sales pieces only: a donation is never in here. */
   salesDetail: SalesPiece[];
 };
 
@@ -166,7 +171,8 @@ export function weekFigures(x: WeekFiguresInput): TrendWeek {
   // charges with no product) goes in "Other" so the pieces add up to Sales.
   const salesDetail: SalesPiece[] = [];
   for (const r of x.ii.rows) {
-    if (r.status === "not_packed" || r.cents == null) continue;
+    // A donation isn't a sale (12/14/26).
+    if (r.status === "not_packed" || r.cents == null || r.donation) continue;
     const chainId = r.chainId;
     let left = r.cents;
     for (const l of r.lines) {
@@ -215,6 +221,8 @@ export function weekFigures(x: WeekFiguresInput): TrendWeek {
     freezerIn: p.freezerIn?.total ?? ZERO,
     freezerOut: p.freezerOut?.total ?? ZERO,
     netFreezer: p.freezerCents ?? ZERO,
+    donated: p.donatedCents ?? ZERO,
+    productMoved: p.productMovedCents ?? p.salesCents + p.freightIncome + (p.donatedCents ?? ZERO),
     lines,
     salesDetail,
   };
@@ -307,6 +315,9 @@ export type TrendPeriod = {
   netFreezer: bigint;
   freezerIn: bigint;
   freezerOut: bigint;
+  /** Donated product and Total product moved (12/14/26): not income. */
+  donated: bigint;
+  productMoved: bigint;
   /** Lines added up by key. */
   lines: TrendLine[];
   salesDetail: SalesPiece[];
@@ -364,6 +375,8 @@ export function rollup(weeks: TrendWeek[], kind: PeriodKind): TrendPeriod[] {
         netFreezer: sum((w) => w.netFreezer),
         freezerIn: sum((w) => w.freezerIn),
         freezerOut: sum((w) => w.freezerOut),
+        donated: sum((w) => w.donated ?? ZERO),
+        productMoved: sum((w) => w.productMoved ?? w.sales + w.freightIncome),
         lines: [...lineMap.values()],
         salesDetail: counted.flatMap((w) => w.salesDetail),
       };

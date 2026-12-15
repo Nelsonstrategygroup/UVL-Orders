@@ -256,7 +256,8 @@ const STATUS: Record<IncomeStatus, { label: string; cls: string }> = {
 function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOpen }) {
   const { customers } = useStaffData();
   const [opened, setOpened] = useState<string[]>([]);
-  const counted = ii.rows.filter((r) => r.status !== "not_packed");
+  // Donations aren't income (12/14/26): they show below Sales, as Donated product.
+  const counted = ii.rows.filter((r) => r.status !== "not_packed" && !r.donation);
   const statuses = [...new Set(counted.map((r) => r.status))];
   const same = statuses.length === 1 ? statuses[0] : null;
   // Chains first-come, then locations on their own, by income.
@@ -285,7 +286,16 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
         )}
       </h3>
       {!p.hasIncome ? (
-        <p className="small m-0 mt-1">No income yet. Projected income shows once boxes are packed.</p>
+        <>
+          <p className="small m-0 mt-1">No income yet. Projected income shows once boxes are packed.</p>
+          {!!p.donatedCents && (
+            <table className="simple mt-1">
+              <tbody>
+                <ProductMoved p={p} onOpen={onOpen} />
+              </tbody>
+            </table>
+          )}
+        </>
       ) : (
         <table className="simple mt-1">
           <tbody>
@@ -340,6 +350,7 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
                 <td className="num small text-right">{centsText(p.freightIncome)}</td>
               </tr>
             )}
+            <ProductMoved p={p} onOpen={onOpen} />
             {p.freezerIn && (
               <tr className="font-bold">
                 <td>
@@ -378,6 +389,34 @@ function Income({ p, ii, onOpen }: { p: WeekPnl; ii: InvoiceIncome; onOpen: OnOp
         </table>
       )}
     </section>
+  );
+}
+
+/**
+ * Donated product and Total product moved (Lucas, 12/14/26), in grey right
+ * under Sales: not income, in no total. Shown only in a week with a donation.
+ */
+function ProductMoved({ p, onOpen }: { p: WeekPnl; onOpen: OnOpen }) {
+  if (!p.donatedCents) return null;
+  const grey = { color: "var(--ink-soft)" };
+  return (
+    <>
+      <tr style={grey}>
+        <td className="pt-2">
+          <Tap onClick={() => onOpen(["donated"])}>Donated product</Tap>
+          {p.donatedProjected && <span className="tag callback ml-2">Projected</span>}
+          <span className="small block">Not income. Given at no charge, at normal prices.</span>
+        </td>
+        <td className="num pt-2 text-right">{centsText(p.donatedCents)}</td>
+      </tr>
+      <tr style={grey}>
+        <td>
+          <Tap onClick={() => onOpen(["moved"])}>Total product moved</Tap>
+          <span className="small block">Sales + Donated product. Not income.</span>
+        </td>
+        <td className="num text-right">{centsText(p.productMovedCents ?? p.salesCents + p.freightIncome + p.donatedCents)}</td>
+      </tr>
+    </>
   );
 }
 

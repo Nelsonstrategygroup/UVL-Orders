@@ -15,6 +15,7 @@ import { invoiceIncome, weekPnl, type ExpenseCategory } from "@/lib/calc/pnl";
 import { pnlChecks, pnlDetails } from "@/lib/calc/pnlDetail";
 import { fromSnapshot, toSnapshot } from "@/lib/calc/pnlSnapshot";
 import { freezerIn, freezerOut } from "@/lib/calc/freezer";
+import { donatedBoxes, type FreezerRate } from "@/lib/calc/donations";
 import { runPay } from "@/lib/calc/truck";
 import { loadWeekBoxes } from "@/lib/db/invoices";
 import { loadCharges, loadFreight, loadPrices } from "@/lib/db/invoicing";
@@ -58,7 +59,7 @@ export const LAMB_COST_TABLES = ["producers", "lamb_cost_settings", "producer_ra
 
 /** Everything entered or recorded for the week that its P&L reads. */
 export async function loadPnlWeekInputs(db: SupabaseClient, week: string) {
-  const [entries, sheets, inv, invoiceData, prices, charges, freight, boxes, people, adjustments, expenseFiles, weekRuns, drivers, pallets, freezer] = await Promise.all([
+  const [entries, sheets, inv, invoiceData, prices, charges, freight, boxes, people, adjustments, expenseFiles, weekRuns, drivers, pallets, freezer, freezerRates] = await Promise.all([
     loadWeekEntries(db, week),
     loadWeekSheets(db, week),
     db.from("weeks").select("invoice_number, no_processing").eq("id", week).maybeSingle(),
@@ -74,6 +75,8 @@ export async function loadPnlWeekInputs(db: SupabaseClient, week: string) {
     loadDrivers(db),
     db.from("pallets").select("id, tag, number").eq("week_id", week),
     loadWeekFreezer(db, week),
+    // The freezer percent, for a donation's cost basis (12/15/26).
+    db.from("freezer_value_rates").select("effective_from, percent"),
   ]);
   return {
     ...entries,
@@ -86,6 +89,7 @@ export async function loadPnlWeekInputs(db: SupabaseClient, week: string) {
     freight,
     boxes,
     freezer,
+    freezerRates: ((freezerRates.data ?? []) as FreezerRate[]),
     adjustments,
     expenseFiles,
     runs: weekRuns.runs.map((r) => runPay(r, weekRuns.stops, drivers.drivers, drivers.rates)),
@@ -173,6 +177,7 @@ export function pnlWeekResult({ week, data, setup, lc, customers, catalog, statu
     freight: data.freight,
     boxes: data.boxes,
     nameOf,
+    donations: data.invoiceData.donations,
   });
   const pnlFor = (forPay: WeekPay) =>
     weekPnl({
@@ -219,6 +224,7 @@ export function pnlWeekResult({ week, data, setup, lc, customers, catalog, statu
     userName: (id) => (id ? (data.people.get(id) ?? "someone no longer listed") : "unknown"),
     expenseFiles: data.expenseFiles,
     productName,
+    donations: donationDetail(week, data, ii, (id) => groupLead(id, catalog.products)),
   });
   const lambCount = weekData ? weekCalc(weekData, catalog).c.final : null;
   const checks = pnlChecks({ p, ii, lambCount, week, productName });
@@ -244,6 +250,35 @@ export function pnlWeekResult({ week, data, setup, lc, customers, catalog, statu
 }
 
 export type PnlWeekResult = ReturnType<typeof pnlWeekResult>;
+
+/**
+ * Each donation's boxes, value and cost basis (12/14-15/26): the boxes packed
+ * on its order, the price on its receipt, and for a box from the freezer the
+ * value its take-out came out at.
+ */
+function donationDetail(week: string, data: PnlWeekInputs, ii: ReturnType<typeof invoiceIncome>, lead: (id: string) => string) {
+  const out = new Map<string, bigint | null>();
+  const fo = freezerOut(week, data.freezer.takes, data.freezer.boxes);
+  for (const t of data.freezer.takes) {
+    if (!t.packing_weight_id) continue;
+    const row = fo.rows.find((r) => r.id === t.id);
+    out.set(t.packing_weight_id, row?.cents == null ? null : -row.cents);
+  }
+  return ii.rows
+    .filter((r) => r.donation && r.status !== "not_packed")
+    .map((r) => {
+      const d = donatedBoxes({
+        boxes: data.boxes.filter((b) => b.customer_id === r.customerId),
+        lines: r.lines.map((l) => ({ product_id: l.product_id, price: l.price, price_unit: l.price_unit })),
+        lead,
+        date: r.date,
+        prices: data.prices,
+        rates: data.freezerRates,
+        freezerOut: out,
+      });
+      return { customerId: r.customerId, note: data.invoiceData.donationNotes?.get(r.customerId) ?? "", ...d };
+    });
+}
 
 /** What every week shares: load once for many weeks. */
 export type PnlShared = { setup: PnlSetupData; lc: LambCostSetupData; customers: CustomersData; catalog: Catalog };

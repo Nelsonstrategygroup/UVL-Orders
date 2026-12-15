@@ -13,7 +13,7 @@
 // every box. Shown as a sheet on screen, printed as is.
 
 import { Fragment } from "react";
-import { invoiceTotals, lbText, paidCents, quantityText, type PricedLine } from "@/lib/calc/invoice";
+import { DONATION_LINE, donationDue, invoiceTotals, lbText, paidCents, quantityText, type PricedLine } from "@/lib/calc/invoice";
 import type { PriceUnit } from "@/lib/db/types";
 import { centsText, priceText, toFixedInt } from "@/lib/calc/prices";
 import { boxIdOf, boxIdShown } from "@/lib/calc/manifest";
@@ -39,6 +39,8 @@ export type InvoiceSheetProps = {
   requirements: InvoiceRequirements;
   /** The one lot for the header, or each line's lots when there are several. */
   lots: { header: string; byLine: Map<string, string[]> };
+  /** A donation's note from its order ("OSGA convention 2026"), printed under DONATION. */
+  donationNote?: string;
 };
 
 /** "12/10/26", as on the invoices customers know (12/9/26). */
@@ -70,8 +72,12 @@ export default function InvoiceSheet({
   productName,
   requirements: req,
   lots,
+  donationNote,
 }: InvoiceSheetProps) {
   const t = invoiceTotals(lines);
+  // A donation (12/14/26): a Donation Receipt, every line at the normal price, then "Donated, no charge".
+  const gift = !!inv.donation;
+  const due = donationDue(t.totalCents, gift);
   const draft = inv.status === "draft";
   const mark = draft ? "DRAFT" : inv.status === "void" ? "VOID" : null;
   const paid = paidCents(inv.payments ?? []);
@@ -89,7 +95,13 @@ export default function InvoiceSheet({
             {mark}
           </div>
         )}
-        <div className="inv-word inv-center">{draft ? "DRAFT INVOICE" : "INVOICE"}</div>
+        <div className="inv-word inv-center">{gift ? (draft ? "DRAFT DONATION RECEIPT" : "DONATION RECEIPT") : draft ? "DRAFT INVOICE" : "INVOICE"}</div>
+        {gift && (
+          <div className="inv-donation">
+            DONATION · No charge · Not a sale
+            {donationNote ? <span className="block font-normal">{donationNote}</span> : null}
+          </div>
+        )}
         <div className="inv-top">
           <table className="inv-parties">
             <tbody>
@@ -127,7 +139,7 @@ export default function InvoiceSheet({
             <table className="inv-facts">
               <tbody>
                 <tr>
-                  <th>INVOICE NO.:</th>
+                  <th>{gift ? "RECEIPT NO.:" : "INVOICE NO.:"}</th>
                   <td>{inv.number ?? <span className="screen-only">Number needed</span>}</td>
                 </tr>
                 <tr>
@@ -242,9 +254,21 @@ export default function InvoiceSheet({
             {t.lbThousandths > BigInt(0) ? ` · ${lbText(t.lbThousandths)} lb` : ""}
           </div>
         )}
+        {gift && (
+          <>
+            <div className="inv-giftline">
+              <span>{t.complete ? "Value at normal prices" : "Value so far at normal prices"}</span>
+              <span>{centsText(due.valueCents)}</span>
+            </div>
+            <div className="inv-giftline">
+              <span>{DONATION_LINE}</span>
+              <span>-{centsText(due.valueCents)}</span>
+            </div>
+          </>
+        )}
         <div className="inv-due">
-          <span>{t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR"}</span>
-          <span>{centsText(t.totalCents)}</span>
+          <span>{gift ? "AMOUNT DUE" : t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR"}</span>
+          <span>{centsText(due.dueCents)}</span>
         </div>
         {!t.complete && (
           <p className="inv-warn screen-only">
@@ -278,7 +302,7 @@ export default function InvoiceSheet({
             <b>Received by:</b> <span className="inv-sign" />
           </div>
         )}
-        {remit && (
+        {remit && !gift && (
           <div className="inv-remit">
             <b>Please send payment to</b>
             <div className="whitespace-pre-line">{remit}</div>
@@ -286,7 +310,7 @@ export default function InvoiceSheet({
         )}
         <div className="inv-foot">
           {settings?.invoice_note && <p className="inv-footnote">{settings.invoice_note}</p>}
-          <p>{termsLine(terms)}</p>
+          <p>{gift ? "No payment is due. This product was donated." : termsLine(terms)}</p>
         </div>
       </section>
 

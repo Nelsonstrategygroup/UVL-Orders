@@ -42,6 +42,10 @@ export type InvoiceRow = {
   invoice_lines: InvoiceLineRow[];
   payments: PaymentRow[];
   invoice_boxes: IssuedBox[];
+  /** A Donation Receipt, not a sale (12/14/26): from its order. Missing before the migration. */
+  donation?: boolean;
+  /** A finalized donation: its value at normal prices (total is $0). */
+  donated_value?: number | string | null;
 };
 
 /** What a finalized invoice keeps: the name, bill-to and business details as issued. */
@@ -83,9 +87,9 @@ export type IssuedBox = {
   source: "weigh" | "scan" | "manual";
 };
 
+// Every invoice column (*), so donation (12/14/26) can't break this before its migration runs.
 const COLS =
-  "id, week_id, customer_id, number, reissue, sale_no, status, invoice_date, memo, fingerprint, created_at, " +
-  "replaces_id, number_by_hand, reopened_at, reopened_by_name, terms_days, due_date, total, issued, requirements, finalized_at, sent_at, voided_at, void_reason, " +
+  "*, " +
   "payments (id, invoice_id, paid_on, amount, method, reference, note, created_at), " +
   "invoice_boxes (box_id, product_id, weight, lot, pack_date, serial, label_no, case_no, source), " +
   "invoice_lines (id, invoice_id, kind, product_id, description, ordered_qty, ordered_unit, boxes, quantity, price_unit, unit_price, discount_kind, discount, not_on_order, note, sort, detail)";
@@ -100,7 +104,7 @@ function plain(e: { message: string; code?: string } | null): string | null {
   if (e.code === "23514" && /discount_note/.test(e.message)) return "A discount needs a note.";
   if (e.code === "23514" && /invoice_lines_percent/.test(e.message)) return "A percent discount can't be over 100%.";
   if (e.code === "23514" && /payments_amount/.test(e.message)) return "A payment is more than $0.";
-  if (e.code === "42501" && /finalized|Payments go|Use Finalize|Only an admin|stays a sale/.test(e.message)) return e.message;
+  if (e.code === "42501" && /finalized|Payments go|Use Finalize|Only an admin|stays a sale|donation/.test(e.message)) return e.message;
   if (e.code === "42501") return "You can't change this.";
   return e.message;
 }
@@ -239,16 +243,21 @@ export async function loadWeekBoxes(db: SupabaseClient, week: string): Promise<I
 }
 
 /** What the Invoices page warns about: boxes with no customer, and orders with nothing packed. */
-export type WeekPacking = { unassigned: number; orders: { customer_id: string; status: string; lines: number; boxes: number }[] };
+export type WeekPacking = {
+  unassigned: number;
+  /** donation, donation_note: a donation order (12/14/26); missing before its migration. */
+  orders: { customer_id: string; status: string; lines: number; boxes: number; donation: boolean; donation_note: string }[];
+};
 
 export async function loadWeekPacking(db: SupabaseClient, week: string): Promise<WeekPacking> {
   const [loose, orders] = await Promise.all([
     db.from("packing_weights").select("id", { count: "exact", head: true }).is("order_id", null).eq("week_id", week),
-    db.from("orders").select("id, customer_id, status, order_lines (product_id), packing_weights (id)").eq("week_id", week),
+    // Every order column (*), so donation (12/14/26) can't break this before its migration runs.
+    db.from("orders").select("*, order_lines (product_id), packing_weights (id)").eq("week_id", week),
   ]);
   if (loose.error) throw new Error(loose.error.message);
   if (orders.error) throw new Error(orders.error.message);
-  type O = { customer_id: string; status: string; order_lines: unknown[]; packing_weights: unknown[] };
+  type O = { customer_id: string; status: string; order_lines: unknown[]; packing_weights: unknown[]; donation?: boolean; donation_note?: string };
   return {
     unassigned: loose.count ?? 0,
     orders: ((orders.data ?? []) as unknown as O[]).map((o) => ({
@@ -256,6 +265,8 @@ export async function loadWeekPacking(db: SupabaseClient, week: string): Promise
       status: o.status,
       lines: o.order_lines.length,
       boxes: o.packing_weights.length,
+      donation: !!o.donation,
+      donation_note: o.donation_note ?? "",
     })),
   };
 }

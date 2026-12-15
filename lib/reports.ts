@@ -12,6 +12,7 @@ import { boxCellText, type BoxLimit, type BoxType } from "./calc/boxes";
 import { fmt } from "./calc/num";
 import { freezerPart } from "./calc/fromFreezer";
 import type { CarcassReport } from "./calc/carcassReport";
+import { DONATION_LINE } from "./calc/invoice";
 import { packedWith } from "./calc/packTogether";
 
 export type Cell = string | number | null | undefined;
@@ -509,6 +510,8 @@ export type IssuedInvoice = {
   totalCents: bigint;
   paidCents: bigint;
   status: string;
+  /** A Donation Receipt (12/14/26): its value at normal prices; totalCents is $0. */
+  donatedCents?: bigint;
   lines: {
     kind: string;
     item: string;
@@ -602,6 +605,9 @@ export function quickbooksLinesTable(list: IssuedInvoice[]): Table {
       if (l.discountCents !== BigInt(0))
         rows.push([...head, "Discount", l.discountText, 1, centsPlain(-l.discountCents), centsPlain(-l.discountCents)]);
     }
+    // A donation goes in at $0 (Lucas, 12/15/26): its lines at normal prices, then one line taking it to $0.
+    if (i.donatedCents != null && i.donatedCents !== BigInt(0))
+      rows.push([...head, DONATION_LINE, "Donated product, no charge", 1, centsPlain(-i.donatedCents), centsPlain(-i.donatedCents)]);
   }
   return { header: QUICKBOOKS_COLUMNS, rows };
 }

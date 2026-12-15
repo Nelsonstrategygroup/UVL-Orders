@@ -191,6 +191,10 @@ export type Order = {
    * Missing: all fresh.
    */
   freezer?: Qty;
+  /** A donation (12/14/26): no charge, not income. The order's customer is who it was donated to. Admins set it. */
+  donation?: boolean;
+  /** Optional, with a donation ("OSGA convention 2026"). */
+  donationNote?: string;
 };
 
 /** An "Only if extra" line: what it will get, Kathy's share, and whether packing started. */

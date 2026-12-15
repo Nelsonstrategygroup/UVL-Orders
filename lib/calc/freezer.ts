@@ -99,6 +99,8 @@ export type ValuedTake = {
   week_id: string;
   reason: string;
   counts_in_pnl: boolean;
+  /** The packed box it went out as (packed for an order): a donation's cost basis uses it (12/14/26). */
+  packing_weight_id?: string | null;
 };
 
 export type FreezerLineRow = {

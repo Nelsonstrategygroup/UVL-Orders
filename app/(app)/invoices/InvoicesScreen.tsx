@@ -84,7 +84,8 @@ export default function InvoicesScreen() {
       .join(", ");
   })();
   const sum = rows.reduce(
-    (s, r) => ({ boxes: s.boxes + r.t.boxes, lb: s.lb + r.lb, cents: s.cents + r.t.totalCents, complete: s.complete && r.t.complete }),
+    // A donation (12/14/26) bills nothing: its value isn't in the week's total.
+    (s, r) => ({ boxes: s.boxes + r.t.boxes, lb: s.lb + r.lb, cents: s.cents + (r.inv.donation ? BigInt(0) : r.t.totalCents), complete: s.complete && r.t.complete }),
     { boxes: 0, lb: BigInt(0), cents: BigInt(0), complete: true },
   );
   const weekBoxes = data.boxes.length;
@@ -95,7 +96,7 @@ export default function InvoicesScreen() {
   const anyPriceNeeded = rows.some((r) => r.t.priceNeeded > 0);
 
   const finalizeAll = async () => {
-    const cents = ready.reduce((s, r) => s + r.t.totalCents, BigInt(0));
+    const cents = ready.reduce((s, r) => s + (r.inv.donation ? BigInt(0) : r.t.totalCents), BigInt(0));
     const skip = notReady.length ? `
 
 Not ready, left as drafts: ${notReady.map((r) => `${r.sheet.customerName} (${why(r)})`).join("; ")}.` : "";
@@ -203,6 +204,7 @@ Not ready, left as drafts: ${notReady.map((r) => `${r.sheet.customerName} (${why
                       <b>{sheet.customerName}</b>
                     </Link>
                     {inv.sale_no != null && <span className="tag ml-2">Sale</span>}
+                    {inv.donation && <span className="tag freezer ml-2">Donation</span>}
                   </td>
                   <td>{inv.number ?? <span className="tag extra">Number needed</span>}</td>
                   <td>
@@ -212,7 +214,14 @@ Not ready, left as drafts: ${notReady.map((r) => `${r.sheet.customerName} (${why
                   <td className="num">{t.boxes}</td>
                   <td className="num">{lbText(lb)} lb</td>
                   <td className="num">
-                    {centsText(t.totalCents)}
+                    {inv.donation ? (
+                      <>
+                        $0.00
+                        <span className="small block">{centsText(t.totalCents)} donated</span>
+                      </>
+                    ) : (
+                      centsText(t.totalCents)
+                    )}
                     {t.priceNeeded > 0 && <span className="small block">{t.priceNeeded} Price needed</span>}
                     {t.countNeeded > 0 && <span className="small block">{t.countNeeded} Count needed</span>}
                   </td>

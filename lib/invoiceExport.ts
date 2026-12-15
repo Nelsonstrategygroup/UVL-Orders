@@ -18,7 +18,10 @@ export function toIssued(
   weekInv: (week: string) => string = () => "",
 ): IssuedInvoice {
   const lines = priceLines(inv.invoice_lines, [], inv.customer_id, inv.invoice_date);
-  const total = inv.total != null ? lineTotalCents(1, inv.total) : lines.reduce((s, l) => s + (l.totalCents ?? BigInt(0)), BigInt(0));
+  const linesTotal = lines.reduce((s, l) => s + (l.totalCents ?? BigInt(0)), BigInt(0));
+  const total = inv.total != null ? lineTotalCents(1, inv.total) : linesTotal;
+  // A donation (12/14/26) owes $0; its value is donated_value (or its lines, before it's finalized).
+  const donatedCents = inv.donation ? (inv.donated_value != null ? lineTotalCents(1, inv.donated_value) : linesTotal) : undefined;
   const paid = paidCents(inv.payments ?? []);
   return {
     number: inv.number ?? "",
@@ -30,7 +33,8 @@ export function toIssued(
     memo: inv.memo,
     totalCents: total,
     paidCents: paid,
-    status: STATE_LABEL[invoiceState(inv.status, total, paid)],
+    status: inv.donation ? `Donation, ${STATE_LABEL[invoiceState(inv.status, total, paid)].toLowerCase()}` : STATE_LABEL[invoiceState(inv.status, total, paid)],
+    ...(donatedCents != null ? { donatedCents } : {}),
     lines: lines.map((l) => ({
       kind: l.kind,
       // The QuickBooks product: the line's name as printed ("Racks"; "Heart, Liver, Kidney" for the organ box).

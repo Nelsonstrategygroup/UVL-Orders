@@ -82,6 +82,9 @@ export type SummaryRow = {
   freezer_in: string | null;
   freezer_out: string | null;
   net_freezer: string | null;
+  /** Donated product and Total product moved (12/14/26): not income. Missing on a row saved before. */
+  donated?: string | null;
+  product_moved?: string | null;
   lines: { key: string; name: string; side: string; bar: string; freezer: boolean; amount: string }[];
   sales_detail: { customer_id: string | null; customer: string; chain_id: string | null; group: string; product_id: string | null; product: string; lb: string; amount: string }[];
   source: "closed snapshot" | "live";
@@ -107,6 +110,8 @@ export function toSummaryRow(w: TrendWeek): SummaryRow {
     freezer_in: usd(w.freezerIn),
     freezer_out: usd(w.freezerOut),
     net_freezer: usd(w.netFreezer),
+    donated: usd(w.donated ?? ZERO),
+    product_moved: usd(w.productMoved ?? w.sales + w.freightIncome),
     lines: w.lines.map((l) => ({ key: l.key, name: l.name, side: l.side, bar: l.bar, freezer: l.freezer, amount: usd(l.cents)! })),
     sales_detail: w.salesDetail.map((s) => ({
       customer_id: s.customerId,
@@ -142,6 +147,8 @@ export function fromSummaryRow(r: SummaryRow): TrendWeek {
     freezerIn: cents(r.freezer_in) ?? ZERO,
     freezerOut: cents(r.freezer_out) ?? ZERO,
     netFreezer: cents(r.net_freezer) ?? ZERO,
+    donated: cents(r.donated ?? null) ?? ZERO,
+    productMoved: cents(r.product_moved ?? null) ?? (cents(r.sales) ?? ZERO) + (cents(r.freight_income) ?? ZERO),
     lines: (r.lines ?? []).map(
       (l): TrendLine => ({ key: l.key, name: l.name, side: l.side as TrendLine["side"], bar: l.bar as TrendLine["bar"], freezer: l.freezer, cents: cents(l.amount) ?? ZERO }),
     ),

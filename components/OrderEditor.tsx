@@ -14,7 +14,7 @@ import { orderBoxes, orderBoxesText } from "@/lib/calc/boxes";
 import type { CatalogProduct, Customer, Order, OrderStatus, OrderUnit, Qty, Units } from "@/lib/db/types";
 import type { LastOrder } from "@/lib/calc/lastOrder";
 import type { OrderRequest } from "@/lib/db/types";
-import { moveLineToNextWeek, requestLine, setLineOnlyIfExtra, setOrderFreezer, undoMoveLine } from "@/lib/db/save";
+import { moveLineToNextWeek, requestLine, setLineOnlyIfExtra, setOrderDonation, setOrderFreezer, undoMoveLine } from "@/lib/db/save";
 import { useFreezerStock } from "./freezer/useFreezerStock";
 import FreezerPanel from "./freezer/FreezerPanel";
 import { fromFreezerText } from "./ReadBack";
@@ -33,7 +33,7 @@ import {
   STATUS_LABEL,
   statusAfterLines,
 } from "@/lib/orders";
-import { useCan } from "./CurrentUser";
+import { useCan, useMe } from "./CurrentUser";
 import { getDb, useStaffData } from "./data/StaffData";
 import ViewOnly from "./ViewOnly";
 import ReadBack, { orderSummary } from "./ReadBack";
@@ -124,6 +124,7 @@ export default function OrderEditor(props: OrderEditorProps) {
       // Keeps the "Only if extra" lines and the From freezer parts marked while the save lands.
       ...(cur?.extra ? { extra: cur.extra } : {}),
       ...(cur?.freezer ? { freezer: cur.freezer } : {}),
+      ...(cur?.donation ? { donation: true, donationNote: cur.donationNote } : {}),
     };
     patchOrder(customer.id, next);
     const err = await setOrder(db, { week, customerId: customer.id, lines: toSave.lines, units: toSave.units });
@@ -257,6 +258,7 @@ export default function OrderEditor(props: OrderEditorProps) {
       units: change.units ?? (change.lines ? {} : before.units),
       ...(orderRef.current?.extra ? { extra: orderRef.current.extra } : {}),
       ...(freezer ? (Object.keys(freezer).length ? { freezer } : {}) : orderRef.current?.freezer ? { freezer: orderRef.current.freezer } : {}),
+      ...(orderRef.current?.donation ? { donation: true, donationNote: orderRef.current.donationNote } : {}),
     };
     patchOrder(customer.id, next);
     const err =
@@ -506,6 +508,12 @@ export default function OrderEditor(props: OrderEditorProps) {
         )}
       </p>
       {customer.notes && <div className="pin small">{customer.notes}</div>}
+      {order?.donation && (
+        <p className="note mt-1 mb-1" role="status">
+          <b>Donation to {props.displayName}</b>
+          {order.donationNote ? ` · ${order.donationNote}` : ""}. No charge: not a sale and not income. Packs and ships like any order.
+        </p>
+      )}
       {!canChange && <ViewOnly what="this order" />}
       {last && seeNotes && (
         <div className="lastc">
@@ -645,6 +653,8 @@ export default function OrderEditor(props: OrderEditorProps) {
 
       </fieldset>
 
+      <Donation week={week} customerId={customer.id} name={props.displayName} order={order} onSaved={refresh} />
+
       {saveError && (
         <p className="note bad mt-3" role="alert">
           {saveError}
@@ -656,6 +666,64 @@ export default function OrderEditor(props: OrderEditorProps) {
         </button>
       </div>
     </Sheet>
+  );
+}
+
+/**
+ * Donation (Lucas, 12/14/26): admins mark the order as a donation, with an
+ * optional note. Its customer is who it was donated to. Every change is in
+ * the change log. Refused while the week's invoice is finalized.
+ */
+function Donation({ week, customerId, name, order, onSaved }: { week: string; customerId: string; name: string; order: Order | null | undefined; onSaved: () => void }) {
+  const isAdmin = useMe().role === "admin";
+  const db = getDb();
+  const toast = useToast();
+  const on = !!order?.donation;
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState(order?.donationNote ?? "");
+  const [busy, setBusy] = useState(false);
+  if (!isAdmin) return null;
+  const save = async (donation: boolean) => {
+    setBusy(true);
+    const err = await setOrderDonation(db, week, customerId, donation, donation ? note : "");
+    setBusy(false);
+    if (err) return toast(err);
+    toast(donation ? (on ? "Saved" : "Marked a donation") : "Marked a sale again");
+    setOpen(false);
+    onSaved();
+  };
+  return (
+    <section className="mt-4 pt-3" style={{ borderTop: "1px solid var(--wool)" }} aria-label="Donation">
+      {!open ? (
+        <button type="button" className="copy p-0 text-left" onClick={() => (setNote(order?.donationNote ?? ""), setOpen(true))}>
+          {on ? "Change the donation (admins)" : "Mark as a donation (admins)"}
+        </button>
+      ) : (
+        <div className="grid gap-2">
+          <p className="small m-0">
+            A donation goes out like any order: packed, scanned, out of inventory and the freezer. Its receipt shows every line at the
+            normal price, then &ldquo;Donated, no charge&rdquo;. It isn&apos;t income and nothing is owed. Donated to: <b>{name}</b>.
+          </p>
+          <label className="grid gap-1">
+            <span className="lbl m-0">Note (optional)</span>
+            <input className="field" value={note} placeholder="OSGA convention 2026" onChange={(e) => setNote(e.target.value)} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn" disabled={busy} onClick={() => void save(true)}>
+              {on ? "Save" : "Mark as a donation"}
+            </button>
+            {on && (
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => void save(false)}>
+                Make it a sale again
+              </button>
+            )}
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

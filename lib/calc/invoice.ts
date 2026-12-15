@@ -294,6 +294,20 @@ export function invoiceState(status: InvoiceStatus, totalCents: bigint, paid: bi
   return status;
 }
 
+// --- Donations (Lucas, 12/14/26) --------------------------------------------
+
+/** The receipt line that takes a donation's whole value off. */
+export const DONATION_LINE = "Donated, no charge";
+
+/**
+ * A donation's receipt: every line at the normal price (valueCents), then
+ * "Donated, no charge" for all of it, so nothing is due. Anything else: the
+ * total is due, as always.
+ */
+export function donationDue(totalCents: bigint, donation: boolean): { valueCents: bigint; noChargeCents: bigint; dueCents: bigint } {
+  return donation ? { valueCents: totalCents, noChargeCents: -totalCents, dueCents: ZERO } : { valueCents: totalCents, noChargeCents: ZERO, dueCents: totalCents };
+}
+
 /** Whole days past the due date (0 when not due yet). */
 export function daysOverdue(due: string | null, today: string): number {
   if (!due) return 0;
