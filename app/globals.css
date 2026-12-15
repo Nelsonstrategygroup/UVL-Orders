@@ -215,8 +215,9 @@
     align-items: stretch;
     border-radius: 6px;
   }
+  /* The arrow sits in the tab's own right padding, so the bar stays one line at 1024 px. */
   .toptabs .navitem > a {
-    padding-right: 0.3rem;
+    padding-right: 1.15rem;
   }
   .toptabs .navitem.cur {
     background: #f4f2e6;
@@ -229,13 +230,20 @@
     color: #2c4a1c;
   }
   .toptabs .navcaret {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 1.1rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0.3rem 0 0;
     background: none;
     border: 0;
     color: #dde6d2;
-    min-height: 44px;
-    padding: 0 0.5rem 0 0.15rem;
     border-radius: 0 6px 6px 0;
-    font-size: 0.75rem;
+    font-size: 0.7rem;
     cursor: pointer;
   }
   .toptabs .navcaret[aria-expanded="true"] {
