@@ -33,6 +33,8 @@ export default function Breakdowns({
 }) {
   const [by, setBy] = useState<By>("customer");
   const [open, setOpen] = useState<string | null>(null);
+  const [gifts, setGifts] = useState(false);
+  const anyGift = shown.some((p) => (p.donated ?? BigInt(0)) !== BigInt(0));
   const st = stack(shown, by, chainName);
   const color = (key: string) => COLORS[Math.max(0, st.keys.findIndex((k) => k.key === key)) % COLORS.length];
 
@@ -78,6 +80,44 @@ export default function Breakdowns({
       </p>
 
       <StackChart st={st} color={color} selected={sel.key} />
+
+      {anyGift && (
+        <div className="mt-2">
+          <label className="flex min-h-[44px] items-center gap-2">
+            <input type="checkbox" checked={gifts} onChange={(e) => setGifts(e.target.checked)} />
+            <span>Show donated product</span>
+          </label>
+          {gifts && (
+            <div className="overflow-x-auto">
+              <p className="small muted mt-1 mb-1">Not income: donations at normal prices, beside Sales. Total product moved is Sales + Donated product.</p>
+              <table className="simple">
+                <thead>
+                  <tr>
+                    <th>Period</th>
+                    <th className="num">Sales</th>
+                    <th className="num">Donated product</th>
+                    <th className="num">Total product moved</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((p) => {
+                    const moved = p.productMoved ?? BigInt(0);
+                    const donated = p.donated ?? BigInt(0);
+                    return (
+                      <tr key={p.key} className={p.key === sel.key ? "font-bold" : undefined}>
+                        <td>{p.label}</td>
+                        <td className="num">{money(moved - donated)}</td>
+                        <td className="num" style={{ color: "var(--ink-soft)" }}>{money(donated)}</td>
+                        <td className="num" style={{ color: "var(--ink-soft)" }}>{money(moved)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
       <ul className="small m-0 mt-1 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
         {st.keys.map((k) => (
           <li key={k.key}>

@@ -83,15 +83,16 @@ export async function deleteRate(db: SupabaseClient, id: string): Promise<string
  * what's packed, as the invoice would bill it (invoice_lines_from_packing(),
  * the same lines a draft is made from). Only reads; makes no drafts.
  */
-export type WeekInvoiceData = { locationIds: string[]; invoices: WeekInvoice[]; packed: PackedLine[] };
+export type WeekInvoiceData = { locationIds: string[]; invoices: WeekInvoice[]; packed: PackedLine[]; donations?: Set<string>; donationNotes?: Map<string, string> };
 
 export async function loadWeekInvoiceData(db: SupabaseClient, week: string): Promise<WeekInvoiceData> {
   const [o, inv] = await Promise.all([
-    db.from("orders").select("customer_id, order_lines (product_id)").eq("week_id", week),
+    // Every order column (*), so donation (12/14/26) can't break this before its migration runs.
+    db.from("orders").select("*, order_lines (product_id)").eq("week_id", week),
     loadWeekInvoices(db, week),
   ]);
   if (o.error) throw new Error(o.error.message);
-  const orders = (o.data ?? []) as unknown as { customer_id: string; order_lines: { product_id: string }[] }[];
+  const orders = (o.data ?? []) as unknown as { customer_id: string; donation?: boolean; donation_note?: string; order_lines: { product_id: string }[] }[];
   const invoices: WeekInvoice[] = inv.filter((i) => i.status !== "void");
   const locationIds = [
     // A stand-alone sale doesn't make its customer a location for the week (it's its own row).
@@ -110,7 +111,10 @@ export async function loadWeekInvoiceData(db: SupabaseClient, week: string): Pro
         return ((data ?? []) as Omit<PackedLine, "customer_id">[]).map((l) => ({ ...l, customer_id: id }));
       }),
   );
-  return { locationIds, invoices, packed: lines.flat() };
+  // Locations whose order is a donation (12/14/26): not income.
+  return { locationIds, invoices, packed: lines.flat(), donations: new Set(orders.filter((x) => x.donation).map((x) => x.customer_id)),
+    donationNotes: new Map(orders.filter((x) => x.donation).map((x) => [x.customer_id, x.donation_note ?? ""])),
+  };
 }
 
 export type WeekEntries = { expenses: ExpenseEntry[]; income: IncomeEntry[] };
@@ -346,7 +350,7 @@ const FZ_BOX = "id, product_id, qty, weight_lb, added_on, week_id, counts_as_inc
 export async function loadWeekFreezer(db: SupabaseClient, week: string): Promise<WeekFreezer> {
   const [inRes, takeRes] = await Promise.all([
     db.from("freezer_boxes").select(FZ_BOX).eq("week_id", week).eq("counts_as_income", true),
-    db.from("freezer_takes").select("id, box_id, qty, taken_on, week_id, reason, counts_in_pnl").eq("week_id", week).eq("counts_in_pnl", true),
+    db.from("freezer_takes").select("id, box_id, qty, taken_on, week_id, reason, counts_in_pnl, packing_weight_id").eq("week_id", week).eq("counts_in_pnl", true),
   ]);
   if (inRes.error) throw new Error(inRes.error.message);
   if (takeRes.error) throw new Error(takeRes.error.message);

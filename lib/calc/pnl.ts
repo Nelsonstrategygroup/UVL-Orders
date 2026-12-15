@@ -111,6 +111,9 @@ export type WeekInvoice = {
   invoice_lines?: InvoiceLineRow[];
   /** A stand-alone sale (no order; -S1, -S2). Blank: the weekly invoice from packing. */
   sale_no?: number | null;
+  /** A Donation Receipt (12/14/26): not income. Finalized: total is $0 and donated_value holds the value. */
+  donation?: boolean;
+  donated_value?: number | string | null;
 };
 
 export type IncomeStatus = "finalized" | "packed" | "not_packed";
@@ -135,6 +138,11 @@ export type LocationIncome = {
   lines: PricedLine[];
   /** A stand-alone sale: counts once finalized, its own row (Lucas, 11/20/26). */
   sale?: boolean;
+  /**
+   * A donation (Lucas, 12/14/26): cents is its value at normal prices, but it
+   * isn't income. It's left out of every sum below except donatedCents.
+   */
+  donation?: boolean;
 };
 
 export type InvoiceIncome = {
@@ -150,6 +158,10 @@ export type InvoiceIncome = {
   priceNeeded: { product: string; locations: string[] }[];
   /** Freight charged on the invoices (finalized and projected), part of the totals above. */
   freightCents: bigint;
+  /** Donated product at normal prices (finalized and projected): never income. Missing on a week closed before 12/14/26. */
+  donatedCents?: bigint;
+  /** Some of donatedCents is projected from packing (the receipt isn't finalized). */
+  donatedProjected?: boolean;
 };
 
 export function invoiceIncome(input: {
@@ -166,14 +178,19 @@ export function invoiceIncome(input: {
   boxes?: { customer_id: string; weight: number | string; pallet_id?: string | null }[];
   /** A customer's name, for a sale to someone with no order this week. */
   nameOf?: (customerId: string) => string;
+  /** Locations whose order this week is a donation (12/14/26). */
+  donations?: Set<string>;
 }): InvoiceIncome {
   const tuesday = addDays(input.week, 1); // a new draft's invoice date
   const rows: LocationIncome[] = input.locations.map((loc) => {
     const inv = input.invoices.find((i) => i.customer_id === loc.id && i.status !== "void" && i.sale_no == null);
-    const base = { invoiceId: inv?.id ?? null, number: inv?.number ?? null, date: inv?.invoice_date ?? tuesday, chainId: loc.chainId };
+    const donation = inv?.donation ?? !!input.donations?.has(loc.id);
+    const base = { invoiceId: inv?.id ?? null, number: inv?.number ?? null, date: inv?.invoice_date ?? tuesday, chainId: loc.chainId, ...(donation ? { donation } : {}) };
     if (inv && (inv.status === "finalized" || inv.status === "sent")) {
       const lines = inv.invoice_lines ? priceLines(inv.invoice_lines, [], loc.id, inv.invoice_date) : [];
-      return { customerId: loc.id, name: loc.name, status: "finalized", cents: cents(inv.total ?? 0), unpackedLines: 0, priceNeeded: [], ...base, lines };
+      // A finalized donation owes $0: its value is in donated_value.
+      const value = donation && inv.donated_value != null ? inv.donated_value : (inv.total ?? 0);
+      return { customerId: loc.id, name: loc.name, status: "finalized", cents: cents(value), unpackedLines: 0, priceNeeded: [], ...base, lines };
     }
     const mine = input.packed.filter((l) => l.customer_id === loc.id);
     const unpackedLines = mine.filter((l) => l.kind === "shorted").length;
@@ -230,14 +247,17 @@ export function invoiceIncome(input: {
       sale: true,
     });
   }
-  const sum = (s: IncomeStatus) => rows.filter((r) => r.status === s).reduce((t, r) => t + (r.cents ?? ZERO), ZERO);
+  // Donations are never income (12/14/26): every sum below leaves them out but donatedCents.
+  const sales = rows.filter((r) => !r.donation);
+  const gifts = rows.filter((r) => r.donation && r.status !== "not_packed");
+  const sum = (s: IncomeStatus) => sales.filter((r) => r.status === s).reduce((t, r) => t + (r.cents ?? ZERO), ZERO);
   const needed = new Map<string, string[]>();
   for (const r of rows) for (const p of r.priceNeeded) needed.set(p, [...(needed.get(p) ?? []), r.name]);
-  const packedCount = rows.filter((r) => r.status === "packed").length;
+  const packedCount = sales.filter((r) => r.status === "packed").length;
   return {
     rows,
     // Freight lines: stored on finalized invoices, worked out on packed ones.
-    freightCents: rows
+    freightCents: sales
       .filter((r) => r.status !== "not_packed")
       .flatMap((r) => r.lines)
       .filter((l) => l.kind === "freight")
@@ -245,10 +265,12 @@ export function invoiceIncome(input: {
     finalizedCents: sum("finalized"),
     packedCents: sum("packed"),
     projected: packedCount > 0,
-    finalizedCount: rows.filter((r) => r.status === "finalized").length,
+    finalizedCount: sales.filter((r) => r.status === "finalized").length,
     packedCount,
     notPacked: rows.filter((r) => r.status === "not_packed"),
     priceNeeded: [...needed.entries()].map(([product, locations]) => ({ product, locations })).sort((a, b) => a.product.localeCompare(b.product)),
+    donatedCents: gifts.reduce((t, r) => t + (r.cents ?? ZERO), ZERO),
+    donatedProjected: gifts.some((r) => r.status === "packed"),
   };
 }
 
@@ -449,8 +471,18 @@ export type WeekPnl = {
   freezerOut?: FreezerLine & { adj: bigint; total: bigint };
   /** Net freezer change: Into freezer − Out of freezer, with adjustments. Not cash: product sitting in the freezer. */
   freezerCents?: bigint;
-  /** Invoice income only (finalized + packed), less freight, for a percent of sales. */
+  /** Invoice income only (finalized + packed), less freight, for a percent of sales. Never a donation. */
   salesCents: bigint;
+  /**
+   * Donated product (Lucas, 12/14/26): donations at normal prices, finalized
+   * or projected. NOT income: in no total, no percent of income, no profit.
+   * Shown under Sales with Total product moved. Missing on a week closed before.
+   */
+  donatedCents?: bigint;
+  /** Some of the donated product is projected from packing. */
+  donatedProjected?: boolean;
+  /** Sales as the P&L shows them (with freight charged) + Donated product: the week's full output. Not income. */
+  productMovedCents?: bigint;
   hasIncome: boolean;
   /** Income entered by hand. */
   otherCents: bigint;
@@ -782,6 +814,9 @@ export function weekPnl(input: {
     freezerOut,
     freezerCents,
     salesCents,
+    donatedCents: inv?.donatedCents ?? ZERO,
+    donatedProjected: !!inv?.donatedProjected,
+    productMovedCents: salesCents + freightIncome + (inv?.donatedCents ?? ZERO),
     hasIncome,
     otherCents,
     projected,

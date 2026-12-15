@@ -179,9 +179,9 @@ Columns: id (date), invoice_number (integer), process_date (date), producer (tex
 <!-- /columns -->
 
 ### orders
-One row per customer per week. `status`: 'ordered', 'none' (no order this week), 'callback' (call back later), 'todo' (not called yet). A customer is done for the week when the status is ordered or none.
+One row per customer per week. `status`: 'ordered', 'none' (no order this week), 'callback' (call back later), 'todo' (not called yet). A customer is done for the week when the status is ordered or none. `donation` true: the order is a donation (product given at no charge; the customer is who it was donated to, `donation_note` an optional note such as "OSGA convention 2026"). A donation is not a sale and not income: leave it out of every sales figure.
 <!-- columns -->
-Columns: id (uuid), week_id (date), customer_id (uuid), status (text), notes (text), updated_at (timestamp with time zone)
+Columns: id (uuid), week_id (date), customer_id (uuid), status (text), notes (text), updated_at (timestamp with time zone), donation (boolean), donation_note (text)
 <!-- /columns -->
 
 ### order_lines
@@ -413,9 +413,9 @@ Columns: business_name (text), business_address (text), business_phone (text), b
 <!-- /columns -->
 
 ### invoices
-One invoice per location per week, plus stand-alone sales (`sale_no` set, "3005-EMER-S1"). `number` = INV# + the location's code, -R1 for a reissue. `status`: draft, finalized, sent or void. Paid and partly paid are not statuses: compare `total` with the sum of its `payments`. Invoices bill what was packed, by actual weight for products priced per lb, never what was ordered. `total` is set when finalized; a draft's total is worked out on the Invoices screen, which has the official figure. Leave out void invoices unless asked.
+One invoice per location per week, plus stand-alone sales (`sale_no` set, "3005-EMER-S1"). `number` = INV# + the location's code, -R1 for a reissue. `status`: draft, finalized, sent or void. Paid and partly paid are not statuses: compare `total` with the sum of its `payments`. Invoices bill what was packed, by actual weight for products priced per lb, never what was ordered. `total` is set when finalized; a draft's total is worked out on the Invoices screen, which has the official figure. Leave out void invoices unless asked. `donation` true: a Donation Receipt (number ends -D, "3007-OSGA-D"): its lines are at normal prices, then a "Donated, no charge" line takes it to $0. Once finalized its `total` is 0 and `donated_value` holds the value at normal prices. Nothing is owed on it. It is never a sale: leave donations out of sales, sales by customer or product, average price per lb, and money owed; give donated product separately when asked.
 <!-- columns -->
-Columns: id (uuid), week_id (date), customer_id (uuid), number (text), sale_no (integer), reissue (integer), replaces_id (uuid), status (text), invoice_date (date), terms_days (integer), due_date (date), total (numeric), memo (text), created_at (timestamp with time zone), finalized_at (timestamp with time zone), sent_at (timestamp with time zone), voided_at (timestamp with time zone), void_reason (text)
+Columns: id (uuid), week_id (date), customer_id (uuid), number (text), sale_no (integer), reissue (integer), replaces_id (uuid), status (text), invoice_date (date), terms_days (integer), due_date (date), total (numeric), memo (text), created_at (timestamp with time zone), finalized_at (timestamp with time zone), sent_at (timestamp with time zone), voided_at (timestamp with time zone), void_reason (text), donation (boolean), donated_value (numeric)
 <!-- /columns -->
 
 ### invoice_lines
@@ -551,9 +551,9 @@ Columns: id (uuid), name (text), profile_id (uuid), sort (integer)
 <!-- /columns -->
 
 ### pnl_week_trends
-Each week's P&L figures as P&L Trends uses them: a saved copy of what the Weekly P&L works out (the Weekly P&L is the source; open weeks are saved again every few minutes while someone has Trends open, so `computed_at` says how fresh a row is). One row per week (`week_id`, the packing Monday). Dollars are numeric; null where the week can't be worked out yet (no carcass weights, or no income). `status`: open, reviewed or closed; `draft`: open or with completeness warnings (`checks`); `source`: 'closed snapshot' or 'live'. `lambs` and `carcass_lb` come from the week's carcass weights. `lines` (JSON array): every line of the week, each {key, name, side ('income' or 'expense'), bar, freezer (true for Into and Out of freezer and their adjustments), amount}; expenses are positive. `bar` is the group a line moves profit in: sales, freezer, other_income, producer, processing, delivery, operating, adjustments. `sales_detail` (JSON array): sales by location and product, each {customer_id, customer, chain_id (the chain, such as PCC, when the location is one of its stores), group (product group), product_id, product, lb, amount}; it adds up to the week's sales.
+Each week's P&L figures as P&L Trends uses them: a saved copy of what the Weekly P&L works out (the Weekly P&L is the source; open weeks are saved again every few minutes while someone has Trends open, so `computed_at` says how fresh a row is). One row per week (`week_id`, the packing Monday). Dollars are numeric; null where the week can't be worked out yet (no carcass weights, or no income). `status`: open, reviewed or closed; `draft`: open or with completeness warnings (`checks`); `source`: 'closed snapshot' or 'live'. `lambs` and `carcass_lb` come from the week's carcass weights. `lines` (JSON array): every line of the week, each {key, name, side ('income' or 'expense'), bar, freezer (true for Into and Out of freezer and their adjustments), amount}; expenses are positive. `bar` is the group a line moves profit in: sales, freezer, other_income, producer, processing, delivery, operating, adjustments. `sales_detail` (JSON array): sales by location and product, each {customer_id, customer, chain_id (the chain, such as PCC, when the location is one of its stores), group (product group), product_id, product, lb, amount}; it adds up to the week's sales and never includes a donation. `donated`: donated product at normal prices (not income); `product_moved`: sales with freight charged + donated (not income). Both are null on rows saved before 12/14/26.
 <!-- columns -->
-Columns: week_id (date), invoice_number (text), status (text), draft (boolean), checks (text[]), lambs (integer), carcass_lb (numeric), no_processing (boolean), income (numeric), expense (numeric), net (numeric), sales (numeric), other_income (numeric), freight_income (numeric), one_off_income (numeric), freezer_in (numeric), freezer_out (numeric), net_freezer (numeric), lines (jsonb), sales_detail (jsonb), source (text), computed_at (timestamp with time zone)
+Columns: week_id (date), invoice_number (text), status (text), draft (boolean), checks (text[]), lambs (integer), carcass_lb (numeric), no_processing (boolean), income (numeric), expense (numeric), net (numeric), sales (numeric), other_income (numeric), freight_income (numeric), one_off_income (numeric), freezer_in (numeric), freezer_out (numeric), net_freezer (numeric), lines (jsonb), sales_detail (jsonb), source (text), computed_at (timestamp with time zone), donated (numeric), product_moved (numeric)
 <!-- /columns -->
 
 ### pnl_trend_notes
@@ -624,6 +624,7 @@ For a closed week, `pnl_closed_weeks.snapshot` holds the official figures; expla
 Income = income entered by hand (`pnl_income`) + invoice income + adjustments to income + one-off income lines + Into freezer (with its adjustments). Out of freezer is an expense (with its adjustments), part of total expense.
 - Invoice income, per location with an order or invoice that week: a finalized or sent invoice counts its `total`. Otherwise, if anything is packed, the packing is priced the way the draft invoice would be and counted as projected income. Not packed: nothing. Stand-alone sales count only once finalized. Void invoices never count.
 - Sales = invoice income less the freight charged on it.
+- Donations (orders and invoices with `donation` true) are never income. The P&L shows them in grey under Sales: Donated product (their value at normal prices) and Total product moved (Sales with freight charged + Donated product). They are in no total, percent or profit.
 
 Expenses: categories (`expense_categories`) in three groups: Cost of product, Delivery, Operating. Each category's total = what its `method` works out + expenses entered in it (`pnl_expenses`) + adjustments to it. Rates are the newest `expense_category_rates` row on or before the packing Monday.
 - entered: only what's entered.

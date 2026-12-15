@@ -191,13 +191,21 @@ function linesOf(rows: LineRow[] | null | undefined): { lines: Qty; units: Units
 function toOrders(rows: OrderRow[]): Map<string, Order> {
   const m = new Map<string, Order>();
   for (const o of rows) {
-    m.set(o.customer_id, { id: o.id, customer_id: o.customer_id, status: o.status, notes: o.notes, ...linesOf(o.order_lines) });
+    const d = o as OrderRow & { donation?: boolean; donation_note?: string };
+    m.set(o.customer_id, {
+      id: o.id,
+      customer_id: o.customer_id,
+      status: o.status,
+      notes: o.notes,
+      ...linesOf(o.order_lines),
+      ...(d.donation ? { donation: true, donationNote: d.donation_note ?? "" } : {}),
+    });
   }
   return m;
 }
 
-// Every line column, so freezer_qty (12/11/26) can't break the order screens before its migration runs.
-const ORDER_SELECT = "id, customer_id, status, notes, order_lines(*)";
+// Every column, so freezer_qty (12/11/26) and donation (12/14/26) can't break the order screens before their migrations run.
+const ORDER_SELECT = "*, order_lines(*)";
 
 type RequestRow = Omit<OrderRequest, "requested_by_name" | "qty" | "freezer_qty"> & {
   qty: number | string;
@@ -242,7 +250,7 @@ export async function loadOrders(db: SupabaseClient, week: string) {
     fetchAll<OrderRow & { week_id: string }>((a, b) =>
       db
         .from("orders")
-        .select(`week_id, ${ORDER_SELECT}`)
+        .select(ORDER_SELECT) // * includes week_id
         .eq("status", "ordered")
         .lt("week_id", week)
         .gte("week_id", addDays(week, -7 * LAST_ORDER_WEEKS))

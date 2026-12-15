@@ -148,7 +148,9 @@ function InvoiceView({ id, week }: { id: string; week: string }) {
   const finalize = async () => {
     if (
       !confirm(
-        `Finalize ${inv.number} for ${centsText(t.totalCents)}? After this its lines, total and number are locked. An admin can reopen it if it's wrong.`,
+        inv.donation
+          ? `Finalize donation receipt ${inv.number}? ${centsText(t.totalCents)} donated at normal prices, $0.00 due. After this its lines and number are locked. An admin can reopen it if it's wrong.`
+          : `Finalize ${inv.number} for ${centsText(t.totalCents)}? After this its lines, total and number are locked. An admin can reopen it if it's wrong.`,
       )
     )
       return;
@@ -203,6 +205,12 @@ function InvoiceView({ id, week }: { id: string; week: string }) {
 
         <p className="mt-1 mb-0">
           <b>{STATE_LABEL[invoiceState(inv.status, t.totalCents, paidCents(inv.payments))]}</b>
+          {inv.donation && (
+            <span className="small">
+              {" "}
+              · <b>Donation</b>: not a sale, nothing is owed. Change it on the order (admins).
+            </span>
+          )}
           {inv.finalized_at && <span className="small muted"> · finalized {ago(inv.finalized_at)}</span>}
           {inv.sent_at && <span className="small muted"> · sent {ago(inv.sent_at)}</span>}
           {draft && !sale && <span className="small muted"> · follows packing and prices until finalized</span>}
@@ -461,7 +469,11 @@ function Payments({
 
   return (
     <section className="panel mt-2">
-      <h3>Payments</h3>
+      <h3>{inv.donation ? "Donation" : "Payments"}</h3>
+      {inv.donation ? (
+        <p className="mt-1 mb-0">Nothing is owed on a donation, so it takes no payments and never shows on Open invoices.</p>
+      ) : (
+      <>
       {inv.payments.length ? (
         <table className="simple mt-1">
           <thead>
@@ -556,6 +568,8 @@ function Payments({
             Record payment
           </button>
         </form>
+      )}
+      </>
       )}
 
       {canEdit && (

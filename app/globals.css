@@ -3955,6 +3955,24 @@ tr.zebra td,
   padding-bottom: 3pt;
   border-bottom: 3pt double #000;
 }
+/* A donation (12/14/26): the mark under the title, and the value and "Donated, no charge" above AMOUNT DUE. */
+.inv-donation {
+  margin: 4pt auto 8pt;
+  width: fit-content;
+  border: 2pt solid #000;
+  padding: 3pt 12pt;
+  font-weight: 700;
+  font-size: 12pt;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+.inv-giftline {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1in;
+  font-size: 12pt;
+  margin-top: 6pt;
+}
 .inv-notes {
   margin-top: 14pt;
   min-height: 2.5em;

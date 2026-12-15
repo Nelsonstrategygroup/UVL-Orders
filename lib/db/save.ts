@@ -27,6 +27,12 @@ export async function setOrder(
   return msg(error);
 }
 
+/** Mark an order as a donation, or back to a sale (admins only; 12/14/26). Makes the order if there's none. Its draft invoice follows. */
+export async function setOrderDonation(db: SupabaseClient, week: string, customerId: string, donation: boolean, note: string): Promise<string | null> {
+  const { error } = await db.rpc("set_order_donation", { p_week: week, p_customer: customerId, p_donation: donation, p_note: note.trim() });
+  return msg(error);
+}
+
 /** Turn a line's "Only if extra" on or off (11/8/26). Its fill and Kathy's share start over. */
 export async function setLineOnlyIfExtra(db: SupabaseClient, orderId: string, productId: string, on: boolean): Promise<string | null> {
   const { error } = await db.from("order_lines").update({ only_if_extra: on }).eq("order_id", orderId).eq("product_id", productId);

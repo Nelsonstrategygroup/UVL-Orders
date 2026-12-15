@@ -37,6 +37,7 @@ import {
 } from "./pnl";
 import type { RunPay } from "./truck";
 import type { FreezerLineRow } from "./freezer";
+import type { DonatedBox } from "./donations";
 import { priceFor, priceSource, priceText, PRICE_UNIT_SHORT, type ChargeRow, type PriceRow } from "./prices";
 import { longDate, niceDate } from "../dates";
 
@@ -111,6 +112,11 @@ export type DetailInput = {
   expenseFiles?: { expense_id: string; path: string; name: string }[];
   /** A product's name (the freezer lines). */
   productName?: (id: string) => string;
+  /**
+   * Each donation this week (12/14/26): its row (value at normal prices), its
+   * boxes with value and cost basis, and the note from its order.
+   */
+  donations?: { customerId: string; note: string; boxes: DonatedBox[]; costCents: bigint; missing: number }[];
 };
 
 /** "+$25.00", "-$50.00" */
@@ -184,7 +190,8 @@ function lineItem(x: DetailInput, l: PricedLine, loc: { customerId: string; chai
 
 function incomeDetail(x: DetailInput): LineDetail {
   const { ii, p } = x;
-  const counted = ii.rows.filter((r) => r.status !== "not_packed");
+  // Donations aren't income (12/14/26): they have their own line.
+  const counted = ii.rows.filter((r) => r.status !== "not_packed" && !r.donation);
   const items: DetailItem[] = counted.map((r) => ({
     label: r.name,
     tag: r.status === "finalized" ? "Finalized" : "Packed",
@@ -722,10 +729,85 @@ function freezerDetails(x: DetailInput): LineDetail[] {
   ];
 }
 
+/**
+ * Donated product and Total product moved (Lucas, 12/14/26): not income. Each
+ * donation traces to its boxes (serial, product, lb, price, value) and shows
+ * its cost basis: the freezer value (Lucas, 12/15/26), for the CPA.
+ */
+function donatedDetails(x: DetailInput): LineDetail[] {
+  const { p, ii } = x;
+  if (p.donatedCents == null) return [];
+  const gifts = ii.rows.filter((r) => r.donation && r.status !== "not_packed");
+  const extra = x.donations ?? [];
+  const name = (id: string) => x.productName?.(id) ?? id;
+  const items: DetailItem[] = gifts.map((r) => {
+    const d = extra.find((e) => e.customerId === r.customerId);
+    const boxes = d?.boxes ?? [];
+    return {
+      label: `Donated to ${r.name}`,
+      tag: r.status === "finalized" ? "Receipt finalized" : "Packed (projected)",
+      amount: r.cents != null ? centsText(r.cents) : undefined,
+      links: r.invoiceId ? [{ label: `Donation receipt ${r.number ?? ""}`.trim(), href: `/invoices/${r.invoiceId}` }] : undefined,
+      math: [
+        r.status === "finalized"
+          ? `The receipt's lines at normal prices, dated ${short(r.date)}. Nothing is owed.`
+          : `What's packed × prices on ${short(r.date)}, as the receipt will be.`,
+        ...(d?.note ? [`Note: ${d.note}`] : []),
+        ...(d
+          ? [
+              `Cost basis (freezer value): ${centsText(d.costCents)}${d.missing ? ` (${plural(d.missing, "box", "boxes")} with no cost basis, left out)` : ""}`,
+            ]
+          : []),
+      ],
+      items: boxes.map((b) => ({
+        label: `${name(b.product_id)}${b.serial ? ` · serial ${b.serial}` : ""}`,
+        tag: b.cost.from === "freezer" ? "From the freezer" : "Fresh",
+        amount: b.valueCents != null ? centsText(b.valueCents) : undefined,
+        math: [
+          b.price != null && b.priceUnit === "lb"
+            ? `${Number(b.weight).toFixed(2)} lb × ${priceText(b.price)}/lb = ${centsText(b.valueCents ?? BigInt(0))}`
+            : `${Number(b.weight).toFixed(2)} lb`,
+          `Cost basis: ${b.cost.how}`,
+        ],
+        note: [b.lot ? `Lot ${b.lot}` : "", b.pack_date ? `packed ${short(b.pack_date)}` : ""].filter(Boolean).join(" · ") || undefined,
+      })),
+    };
+  });
+  const cost = extra.reduce((s, d) => s + d.costCents, BigInt(0));
+  const shownSales = p.salesCents + p.freightIncome;
+  return [
+    {
+      key: "donated",
+      title: p.donatedProjected ? "Donated product (projected)" : "Donated product",
+      amount: centsText(p.donatedCents),
+      projected: !!p.donatedProjected,
+      how: [
+        "Not income. Product given away at no charge (an order marked Donation), at the normal prices on its receipt, in the week it was packed. It isn't in Sales, Total income, a percent of income or profit.",
+        "Its boxes left inventory like any order. A box from the freezer is on Out of freezer as usual.",
+        "Cost basis (for the write-off): the freezer value. A box from the freezer: the value it went in at. A fresh box: its weight × the default price × the freezer percent on the receipt date.",
+        `${plural(gifts.length, "donation", "donations")} = ${centsText(p.donatedCents)} at normal prices; cost basis ${centsText(cost)}.`,
+      ],
+      items,
+    },
+    {
+      key: "moved",
+      title: "Total product moved",
+      amount: centsText(p.productMovedCents ?? shownSales + p.donatedCents),
+      projected: p.projected || !!p.donatedProjected,
+      how: [
+        "Not income. Sales plus Donated product: everything that went out the door this week, sold or given, at normal prices. So a donation week doesn't look like a slow week.",
+        `Sales ${centsText(shownSales)} + Donated product ${centsText(p.donatedCents)} = ${centsText(p.productMovedCents ?? shownSales + p.donatedCents)}`,
+      ],
+      items: [],
+    },
+  ];
+}
+
 /** Every line's detail, in the order the P&L shows them. */
 export function pnlDetails(x: DetailInput): LineDetail[] {
   return [
     incomeDetail(x),
+    ...donatedDetails(x),
     ...freezerDetails(x),
     ...x.p.groups.flatMap((g) => [...g.lines.map((l) => categoryDetail(x, l)), groupDetail(g)]),
     oneOffExpenseDetail(x),
@@ -760,6 +842,14 @@ export function pnlChecks(x: {
   const out: PnlCheck[] = [];
   const { p, ii } = x;
   const w = x.week ? `?week=${x.week}` : "";
+  const giftsOpen = ii.rows.filter((r) => r.donation && r.status === "packed");
+  if (giftsOpen.length)
+    out.push({
+      key: "donations",
+      text: `Donation receipt not finalized (${giftsOpen.map((r) => r.name).join(", ")}): Donated product is projected from packed weights.`,
+      href: "/invoices",
+      link: "Invoices",
+    });
   if (ii.packedCount)
     out.push({
       key: "invoices",

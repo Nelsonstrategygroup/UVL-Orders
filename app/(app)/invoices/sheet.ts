@@ -43,6 +43,7 @@ export function sheetFor(data: InvoiceWeek, inv: InvoiceRow, customers: Customer
       },
       boxes: is.box_detail ? inv.invoice_boxes.map((b) => ({ ...b, id: b.box_id, customer_id: inv.customer_id })) : null,
       productName,
+      donationNote: donationNoteOf(data, inv),
     };
   }
   const c = customers.byId.get(inv.customer_id);
@@ -82,7 +83,14 @@ export function sheetFor(data: InvoiceWeek, inv: InvoiceRow, customers: Customer
     settings: data.settings,
     boxes: b?.box_detail && inv.sale_no == null ? mine : null,
     productName,
+    donationNote: donationNoteOf(data, inv),
   };
+}
+
+/** A donation's note from its order ("OSGA convention 2026"), for the receipt (12/14/26). */
+function donationNoteOf(data: InvoiceWeek, inv: InvoiceRow): string {
+  if (!inv.donation) return "";
+  return data.packing.orders.find((o) => o.customer_id === inv.customer_id)?.donation_note ?? "";
 }
 
 /** Totals for the list, from the same priced lines. */

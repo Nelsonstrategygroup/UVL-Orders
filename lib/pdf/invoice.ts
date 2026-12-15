@@ -5,7 +5,7 @@
 // (lib/pdf/invoices.ts).
 
 import type { InvoiceSheetProps } from "@/app/(app)/invoices/InvoiceSheet";
-import { invoiceTotals, lbText, paidCents, quantityText } from "../calc/invoice";
+import { DONATION_LINE, donationDue, invoiceTotals, lbText, paidCents, quantityText } from "../calc/invoice";
 import { boxIdOf, boxIdShown } from "../calc/manifest";
 import { centsText, priceText, toFixedInt } from "../calc/prices";
 import { niceDate, weekName } from "../dates";
@@ -34,13 +34,26 @@ export class InvoiceDrawer {
     const mark = draft ? "DRAFT" : i.status === "void" ? "VOID" : null;
     const set = s.settings;
     const wm = () => (mark ? p.watermark(mark) : undefined);
-    p.startDoc(`Invoice ${i.number ?? "draft"} · ${s.customerName}`);
+    // A donation (12/14/26): a Donation Receipt, as InvoiceSheet.tsx.
+    const gift = !!i.donation;
+    p.startDoc(`${gift ? "Donation receipt" : "Invoice"} ${i.number ?? "draft"} · ${s.customerName}`);
     p.addPage();
     wm();
 
     // INVOICE across the top.
-    p.text(draft ? "DRAFT INVOICE" : "INVOICE", p.left, p.y, { size: 16, bold: true, align: "center", width: p.inner });
-    const top = p.y + 28;
+    const title = gift ? (draft ? "DRAFT DONATION RECEIPT" : "DONATION RECEIPT") : draft ? "DRAFT INVOICE" : "INVOICE";
+    p.text(title, p.left, p.y, { size: 16, bold: true, align: "center", width: p.inner });
+    let top = p.y + 28;
+    if (gift) {
+      const words = "DONATION · No charge · Not a sale";
+      const w = p.width(words, 11, true) + 24;
+      const bx = p.left + (p.inner - w) / 2;
+      const h = s.donationNote ? 32 : 19;
+      p.rect(bx, top - 6, w, h, { border: BLACK, thickness: 1.5 });
+      p.text(words, bx, top - 2, { size: 11, bold: true, align: "center", width: w });
+      if (s.donationNote) p.text(s.donationNote, bx, top + 11, { size: 10, align: "center", width: w });
+      top += h + 6;
+    }
 
     // Left: TO, FROM, STORE. Labels in a column, values beside them.
     const lx = p.left + 0.85 * IN;
@@ -74,7 +87,7 @@ export class InvoiceDrawer {
       fy += 26;
     }
     const facts: [string, string][] = [
-      ["INVOICE NO.:", i.number ?? ""],
+      [gift ? "RECEIPT NO.:" : "INVOICE NO.:", i.number ?? ""],
       ["DATE:", shortDate(i.invoice_date)],
       ["SUPPLIER:", req.supplier],
       ...(req.vendor_number ? ([["VENDOR NO.:", req.vendor_number]] as [string, string][]) : []),
@@ -152,8 +165,19 @@ export class InvoiceDrawer {
       p.y += 20;
     }
     const dueX = p.left + p.inner * 0.45;
-    p.text(t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR", dueX, p.y, { size: 14, bold: true });
-    p.text(centsText(t.totalCents), dueX, p.y, { size: 14, bold: true, align: "right", width: p.right - dueX });
+    const due = donationDue(t.totalCents, gift);
+    if (gift) {
+      for (const [k, v] of [
+        [t.complete ? "Value at normal prices" : "Value so far at normal prices", centsText(due.valueCents)],
+        [DONATION_LINE, `-${centsText(due.valueCents)}`],
+      ]) {
+        p.text(k, dueX, p.y, { size: 12 });
+        p.text(v, dueX, p.y, { size: 12, align: "right", width: p.right - dueX });
+        p.y += 17;
+      }
+    }
+    p.text(gift ? "AMOUNT DUE" : t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR", dueX, p.y, { size: 14, bold: true });
+    p.text(centsText(due.dueCents), dueX, p.y, { size: 14, bold: true, align: "right", width: p.right - dueX });
     p.y += 19;
     p.rule(dueX, p.y, p.right, 1);
     p.rule(dueX, p.y + 2.5, p.right, 1);
@@ -183,12 +207,12 @@ export class InvoiceDrawer {
       p.y += 30;
     }
     const remit = set?.remit_to?.trim() ?? "";
-    if (remit) {
+    if (remit && !gift) {
       p.write("Please send payment to", { size: 10, bold: true });
       p.write(remit, { size: 10, gap: 8 });
     }
     if (set?.invoice_note) p.write(set.invoice_note, { size: 9.5, bold: true, align: "center", width: p.inner });
-    p.write(termsLine(s.terms), { size: 9.5, align: "center", width: p.inner });
+    p.write(gift ? "No payment is due. This product was donated." : termsLine(s.terms), { size: 9.5, align: "center", width: p.inner });
 
     if (s.boxes) this.boxDetail(s);
   }

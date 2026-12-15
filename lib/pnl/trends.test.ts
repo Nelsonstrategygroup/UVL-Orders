@@ -22,6 +22,9 @@ const week: TrendWeek = {
   freezerIn: B(144701),
   freezerOut: B(-5),
   netFreezer: B(144706),
+  // Donated product (12/14/26): not income; moved = sales + freight + donated.
+  donated: B(12345),
+  productMoved: B(4093559 + 9000 + 12345),
   lines: [
     { key: "sales", name: "Sales (invoices)", side: "income", bar: "sales", freezer: false, cents: B(4093559) },
     { key: "adj:income", name: "Adjustments to income", side: "income", bar: "adjustments", freezer: false, cents: B(-5) },
