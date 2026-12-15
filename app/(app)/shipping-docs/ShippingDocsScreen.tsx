@@ -23,6 +23,7 @@ import { useLive } from "@/components/data/useLive";
 import { EarlierCopies, SavedLine, useSaver, type Saver } from "@/components/docs/SavedCopies";
 import { useWeek, WeekBar } from "@/components/Week";
 import CodeWarnings from "@/app/(app)/invoices/CodeWarnings";
+import LotWarning, { needsLotWarning } from "@/app/(app)/invoices/LotWarning";
 import { shippingDocsAccess } from "@/lib/auth/roles";
 import { displayName } from "@/lib/calc/customers";
 import { invoicesCodeWarnings } from "@/lib/calc/invoiceRequirements";
@@ -51,7 +52,7 @@ export default function ShippingDocsScreen() {
   // Invoice lines with no customer item code (12/9/26), for whoever gets the invoices.
   const { customers, catalog } = useStaffData();
   const loadCodes = useCallback((d: SupabaseClient) => (access.invoices ? loadWeekCodeCheck(d, week) : Promise.resolve(null)), [week, access.invoices]);
-  const codeCheck = useLive(`shipping-docs-codes:${week}`, loadCodes, ["invoices", "invoice_lines", "customer_invoice_requirements", "customer_item_codes", "print_warning_overrides"]);
+  const codeCheck = useLive(`shipping-docs-codes:${week}`, loadCodes, ["invoices", "invoice_lines", "customer_invoice_requirements", "customer_item_codes", "print_warning_overrides", "weeks", "packing_weights"]);
 
   const head = <WeekBar inv={data?.ctx.inv} />;
   if (error) return <>{head}<p className="note bad">Couldn&apos;t load the shipping documents: {error}</p></>;
@@ -108,6 +109,14 @@ export default function ShippingDocsScreen() {
       {copies.error && <p className="small muted">Couldn&apos;t load the saved copies: {copies.error}</p>}
 
       {codeCheck.data && <CodeWarnings week={week} warnings={codeWarnings} overrides={codeCheck.data.overrides} canChange={access.change} onSaved={codeCheck.refresh} />}
+      {codeCheck.data && (
+        <LotWarning
+          show={needsLotWarning(
+            codeCheck.data.standardLot,
+            codeCheck.data.invoices.map((i) => ({ status: i.status, lotMode: i.requirements.lot_mode })),
+          )}
+        />
+      )}
       {warnings.length > 0 && (
         <div className="note warn mt-2" role="alert">
           <b>Check before you send:</b>

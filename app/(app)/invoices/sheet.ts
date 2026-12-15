@@ -3,7 +3,8 @@
 
 import { displayName } from "@/lib/calc/customers";
 import { dueDate, freightLine, freightRateFor, invoiceTotals, lineBoxWeights, priceLines, termsFor } from "@/lib/calc/invoice";
-import { invoiceLots, keptRequirements, resolveRequirements } from "@/lib/calc/invoiceRequirements";
+import { invoiceLots } from "@/lib/calc/invoiceLots";
+import { keptRequirements, resolveRequirements } from "@/lib/calc/invoiceRequirements";
 import { groupLead } from "@/lib/calc/packTogether";
 import type { Catalog, CustomersData } from "@/lib/db/types";
 import type { InvoiceRow } from "@/lib/db/invoices";
@@ -23,7 +24,8 @@ export function sheetFor(data: InvoiceWeek, inv: InvoiceRow, customers: Customer
     const requirements = keptRequirements(inv.requirements);
     return {
       requirements,
-      lots: invoiceLots(lines, inv.invoice_boxes, lead),
+      // The lots as finalized: its setting and the week's standard lot then (12/15/26).
+      lots: invoiceLots(lines, inv.invoice_boxes, lead, requirements.lot_mode, requirements.standard_lot ?? ""),
       invoice: inv,
       lines,
       // The boxes as finalized (invoice_boxes), never today's box records.
@@ -69,10 +71,11 @@ export function sheetFor(data: InvoiceWeek, inv: InvoiceRow, customers: Customer
     c?.parent_customer_id ?? null,
     inv.status === "draft" ? data.charges : [],
   );
+  // Today's settings and item codes while it's a draft (12/9/26), and the week's standard lot now (12/15/26).
+  const requirements = resolveRequirements(data.requirementRows, data.itemCodes, inv.customer_id, c?.parent_customer_id ?? null);
   return {
-    // Today's settings and item codes while it's a draft (12/9/26).
-    requirements: resolveRequirements(data.requirementRows, data.itemCodes, inv.customer_id, c?.parent_customer_id ?? null),
-    lots: invoiceLots(lines, mine, lead),
+    requirements,
+    lots: invoiceLots(lines, mine, lead, requirements.lot_mode, data.standardLot.lot),
     invoice: inv,
     lines,
     boxWeights: lineBoxWeights(lines, mine, lead),

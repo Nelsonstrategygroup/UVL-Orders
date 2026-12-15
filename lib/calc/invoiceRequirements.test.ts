@@ -3,7 +3,6 @@ import { invoiceTotals, lbText, priceLines, type InvoiceLineRow } from "./invoic
 import {
   cleanItemCode,
   DEFAULT_REQUIREMENTS,
-  invoiceLots,
   keptRequirements,
   lineItem,
   missingCodeWarnings,
@@ -103,7 +102,7 @@ describe("resolveRequirements", () => {
   });
 
   it("keeps a finalized invoice's copy; none kept is the default", () => {
-    expect(keptRequirements(null)).toEqual(DEFAULT_REQUIREMENTS);
+    expect(keptRequirements(null)).toEqual({ ...DEFAULT_REQUIREMENTS, lot_mode: "legacy" });
     const kept = keptRequirements({ ...resolveRequirements(rows, codes, STORE, CHAIN) });
     expect(kept.codes["le-trim"].no).toBe("3030");
   });
@@ -195,7 +194,7 @@ describe("PCC shanks all bill as 3001 (12/15/26)", () => {
   });
 });
 
-describe("termsLine, cleanItemCode, invoiceLots", () => {
+describe("termsLine, cleanItemCode", () => {
   it("terms in words", () => {
     expect(termsLine(7)).toBe("Payment is due 7 days after receipt of invoice.");
     expect(termsLine(1)).toBe("Payment is due 1 day after receipt of invoice.");
@@ -204,19 +203,6 @@ describe("termsLine, cleanItemCode, invoiceLots", () => {
   it("keeps leading zeros and PCC's spelling; trims stray spaces", () => {
     expect(cleanItemCode(" 03111 ", "  UVL SNACK STICKS -  JALEPENO ")).toEqual({ no: "03111", name: "UVL SNACK STICKS - JALEPENO" });
     expect(cleanItemCode("", "X")).toBeNull();
-  });
-  it("one lot goes in the header; several are listed on each line", () => {
-    const lines = [
-      { id: "a", kind: "packed", product_id: "bi-legs" },
-      { id: "b", kind: "packed", product_id: "heart" },
-    ];
-    const lead = (p: string) => (p === "liver" ? "heart" : p);
-    const one = invoiceLots(lines, [{ product_id: "bi-legs", lot: "120426" }, { product_id: "liver", lot: "120426" }], lead);
-    expect(one.header).toBe("120426");
-    expect(one.byLine.size).toBe(0);
-    const two = invoiceLots(lines, [{ product_id: "bi-legs", lot: "120426" }, { product_id: "liver", lot: "120430" }], lead);
-    expect(two.header).toBe("");
-    expect(two.byLine.get("b")).toEqual(["120430"]);
   });
 });
 
