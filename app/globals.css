@@ -3724,6 +3724,11 @@ tr.zebra td,
 .ordersheet table.os-part tr {
   break-inside: avoid;
 }
+/* Kathy's Order Sheets (12/15/26): the blank lines fill to the bottom of the
+   page, so they may break onto a second page with a long list. */
+.ordersheet.os-kathy table.os-part tbody.os-writein {
+  break-inside: auto;
+}
 /* The notes line stays with its label. */
 .ordersheet .os-foot {
   break-inside: avoid;

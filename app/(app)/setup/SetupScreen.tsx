@@ -17,6 +17,7 @@ import { getDb, useStaffData } from "@/components/data/StaffData";
 import { useToast } from "@/components/Toast";
 import { useMe } from "@/components/CurrentUser";
 import { fmt, num } from "@/lib/calc/num";
+import { MAX_ORDER_SHEET_WEEKS, orderSheetWeeks } from "@/lib/calc/kathySheet";
 import { drivesLambCount, needsChecking, partAmountRow } from "@/lib/calc/products";
 import { unitWord } from "@/lib/calc/units";
 import {
@@ -571,6 +572,9 @@ export default function SetupScreen({
     case "invoicing":
       return page(<Invoicing />, true);
 
+    case "order-sheets":
+      return page(<OrderSheetWeeks isAdmin={isAdmin} onDone={done} />);
+
     case "processor":
       return page(
         <section className="panel">
@@ -993,6 +997,39 @@ function GtinMap({ canEdit }: { canEdit: boolean }) {
         </div>
       )}
     </>
+  );
+}
+
+/** How far back Kathy's Order Sheets look (12/15/26). Admins change it, like the other settings. */
+function OrderSheetWeeks({ isAdmin, onDone }: { isAdmin: boolean; onDone: (err: string | null) => Promise<void> }) {
+  const { catalog } = useStaffData();
+  const db = getDb();
+  if (!catalog) return null;
+  const weeks = orderSheetWeeks(catalog.settings?.order_sheet_weeks);
+  return (
+    <section className="panel">
+      <h3>Kathy&apos;s Order Sheets</h3>
+      <p className="small muted mt-1">
+        Each customer&apos;s sheet lists what they ordered in this many weeks before the week printed, plus anything already on
+        that week&apos;s order. The full order sheets still list every product.
+      </p>
+      <label className="grid gap-1">
+        <span className="lbl m-0">Weeks to look back (1 to {MAX_ORDER_SHEET_WEEKS})</span>
+        <input
+          key={`w:${weeks}`}
+          className="field num w-28!"
+          inputMode="numeric"
+          defaultValue={weeks}
+          disabled={!isAdmin}
+          onBlur={(e) => {
+            const v = orderSheetWeeks(num(e.target.value));
+            if (v !== weeks) void updateSettings(db, { order_sheet_weeks: v }).then(onDone);
+            else e.target.value = String(weeks);
+          }}
+        />
+      </label>
+      {!isAdmin && <p className="small muted mb-0">Only an admin can change this.</p>}
+    </section>
   );
 }
 

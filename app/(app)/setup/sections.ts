@@ -15,6 +15,8 @@ export const SETUP_SECTIONS = [
   { slug: "le-trim", title: "Le Trim", sub: "Average shoulder and leg weights, to work out Le Trim by weight", area: "setup" },
   { slug: "prices", title: "Prices", sub: "Each product's price, and customer prices, from a date on", area: "prices" },
   { slug: "invoicing", title: "Invoicing", sub: "Invoice numbers, location codes, terms, and what prints on every invoice", area: "invoices" },
+  // 12/15/26: how far back Kathy's Order Sheets look.
+  { slug: "order-sheets", title: "Order sheets", sub: "How many weeks back Kathy's Order Sheets look", area: "setup" },
   { slug: "processor", title: "Processor", sub: "Name, email for cut sheets, instructions on every sheet", area: "setup" },
   // Was "Lamb cost" (SPEC 16.6: renamed in stage 3; the address stays /setup/lamb-cost).
   { slug: "lamb-cost", title: "P&L Setup", sub: "Producers and their pay, charges, and expense categories", adminOnly: true },

@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, weekEnd } from "../dates";
 import { lastOrders } from "../calc/lastOrder";
+import type { RecentOrder } from "../calc/kathySheet";
 import { num } from "../calc/num";
 import type { HalfWholeOrder } from "../calc/types";
 import { loadBoxSetup } from "./boxes";
@@ -259,7 +260,15 @@ export async function loadOrders(db: SupabaseClient, week: string) {
     ),
   ]);
   const [requests, movedOut] = await Promise.all([loadRequests(db, "week_id", week), loadRequests(db, "moved_from_week", week)]);
+  const recent: RecentOrder[] = past.map((o) => ({
+    customer_id: o.customer_id,
+    week: o.week_id,
+    status: o.status,
+    donation: !!(o as { donation?: boolean }).donation,
+    lines: linesOf(o.order_lines).lines,
+  }));
   return {
+    recent,
     orders: toOrders(must(orders) as OrderRow[]),
     lastWeek: toOrders(must(last) as OrderRow[]),
     requests,
@@ -436,6 +445,7 @@ export async function loadWeek(db: SupabaseClient, week: string): Promise<WeekDa
     orders: orders.orders,
     lastWeek: orders.lastWeek,
     lastOrder: orders.lastOrder,
+    recent: orders.recent,
     requests: orders.requests,
     movedOut: orders.movedOut,
     packed: packedMap,

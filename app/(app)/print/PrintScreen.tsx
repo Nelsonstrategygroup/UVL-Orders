@@ -250,6 +250,11 @@ export default function PrintScreen() {
                 One sheet per customer to write amounts on, or a blank one.
               </Item>
             )}
+            {seeOrders && (
+              <Item key="kathy-sheets" title="Kathy's Order Sheets" action={open("/orders/sheet/kathy")}>
+                Shorter: only what each customer ordered lately, then lines to write in anything else.
+              </Item>
+            )}
             <Item key="week" title="This week's orders" action={both("week-orders")}>
               Every customer, their contact and who to bill, and what they ordered.
             </Item>
