@@ -7,23 +7,24 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { needsReply, type IncomingCall } from "@/lib/calls/incoming";
+import { hiddenWhy, needsReply, phoneText, type IncomingCall } from "@/lib/calls/incoming";
 import { formatDateTime } from "@/lib/format";
-import { setCalledBack, type MarkResult } from "./actions";
+import { setCalledBack, setHidden, setSkipNumber, type MarkResult } from "./actions";
 
 export type Mark = { at: string; by: string };
 
-function CallCard({ c, mark, canMark }: { c: IncomingCall; mark?: Mark; canMark: boolean }) {
+function CallCard({ c, mark, canMark, hidden }: { c: IncomingCall; mark?: Mark; canMark: boolean; hidden?: { why: "hidden" | "skip"; mark?: Mark } }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [result, setResult] = useState<MarkResult | null>(null);
   const who = [c.name, c.business].filter(Boolean).join(", ") || (c.source === "phone" ? "Caller didn't say their name" : "Visitor didn't say their name");
-  const toggle = (on: boolean) =>
+  const run = (f: () => Promise<MarkResult>) =>
     start(async () => {
-      const r = await setCalledBack(c.id, on);
+      const r = await f();
       setResult(r);
       if (r.ok) router.refresh();
     });
+  const toggle = (on: boolean) => run(() => setCalledBack(c.id, on));
   return (
     <section className="panel mb-3">
       <h3 className="mt-0 mb-0">{who}</h3>
@@ -53,7 +54,8 @@ function CallCard({ c, mark, canMark }: { c: IncomingCall; mark?: Mark; canMark:
           .join(" ")}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {needsReply(c) &&
+        {!hidden &&
+          needsReply(c) &&
           (mark ? (
             <>
               <span className="small">
@@ -77,15 +79,106 @@ function CallCard({ c, mark, canMark }: { c: IncomingCall; mark?: Mark; canMark:
             Show the call
           </Link>
         )}
+        {canMark && !hidden && (
+          <button type="button" className="btn ghost min-h-[52px] px-5 text-[1.05rem]" disabled={pending} onClick={() => run(() => setHidden(c.id, true))}>
+            Hide
+          </button>
+        )}
+        {hidden?.why === "hidden" && (
+          <>
+            <span className="small">
+              Hidden{hidden.mark?.by ? ` by ${hidden.mark.by}` : ""}
+              {hidden.mark?.at ? `, ${formatDateTime(hidden.mark.at)}` : ""}
+            </span>
+            {canMark && (
+              <button type="button" className="btn ghost min-h-[44px] px-4" disabled={pending} onClick={() => run(() => setHidden(c.id, false))}>
+                Show again
+              </button>
+            )}
+          </>
+        )}
+        {hidden?.why === "skip" && <span className="small">Hidden: {c.from} is on the list of numbers to hide.</span>}
       </div>
       {result && !result.ok && <p className="note bad mt-2 mb-0">{result.message}</p>}
     </section>
   );
 }
 
-export default function IncomingCallsScreen({ calls, marks, canMark }: { calls: IncomingCall[]; marks: Record<string, Mark>; canMark: boolean }) {
-  const waiting = calls.filter((c) => needsReply(c) && !marks[c.id]);
-  const rest = calls.filter((c) => !(needsReply(c) && !marks[c.id]));
+function SkipNumbers({ skip }: { skip: { number: string; note: string }[] }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<MarkResult | null>(null);
+  const [number, setNumber] = useState("");
+  const [note, setNote] = useState("");
+  const run = (f: () => Promise<MarkResult>, clear = false) =>
+    start(async () => {
+      const r = await f();
+      setResult(r);
+      if (r.ok) {
+        if (clear) {
+          setNumber("");
+          setNote("");
+        }
+        router.refresh();
+      }
+    });
+  return (
+    <details className="panel mt-6">
+      <summary className="cursor-pointer text-[1.05rem]">Numbers to hide ({skip.length})</summary>
+      <p className="small muted">Calls from these numbers never show above, for example staff phones used for testing. Only admins see this list.</p>
+      {skip.map((s) => (
+        <p key={s.number} className="my-2 flex flex-wrap items-center gap-2">
+          <span className="text-[1.05rem]">{phoneText(s.number)}</span>
+          {s.note && <span className="muted">{s.note}</span>}
+          <button type="button" className="btn ghost min-h-[44px] px-4" disabled={pending} onClick={() => run(() => setSkipNumber(s.number, "", false))}>
+            Remove
+          </button>
+        </p>
+      ))}
+      <div className="mt-3 flex flex-wrap items-end gap-2">
+        <div>
+          <label className="lbl" htmlFor="skip-number">
+            Phone number
+          </label>
+          <input id="skip-number" className="field" inputMode="tel" value={number} placeholder="541-555-0100" onChange={(e) => setNumber(e.target.value)} />
+        </div>
+        <div>
+          <label className="lbl" htmlFor="skip-note">
+            Whose (optional)
+          </label>
+          <input id="skip-note" className="field" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
+        <button type="button" className="btn min-h-[48px] px-5" disabled={pending || !number.trim()} onClick={() => run(() => setSkipNumber(number, note, true), true)}>
+          Add
+        </button>
+      </div>
+      {result && <p className={`note ${result.ok ? "" : "bad"} mt-2 mb-0`}>{result.message}</p>}
+    </details>
+  );
+}
+
+export default function IncomingCallsScreen({
+  calls,
+  marks,
+  hidden,
+  skip,
+  canMark,
+  isAdmin,
+}: {
+  calls: IncomingCall[];
+  marks: Record<string, Mark>;
+  hidden: Record<string, Mark>;
+  skip: { number: string; note: string }[];
+  canMark: boolean;
+  isAdmin: boolean;
+}) {
+  const hiddenSet = new Set(Object.keys(hidden));
+  const skipSet = new Set(skip.map((s) => s.number));
+  const why = (c: IncomingCall) => hiddenWhy(c, hiddenSet, skipSet);
+  const shown = calls.filter((c) => !why(c));
+  const out = calls.filter((c) => why(c));
+  const waiting = shown.filter((c) => needsReply(c) && !marks[c.id]);
+  const rest = shown.filter((c) => !(needsReply(c) && !marks[c.id]));
   return (
     <>
       <h2 className="mt-0">Incoming calls</h2>
@@ -100,6 +193,14 @@ export default function IncomingCallsScreen({ calls, marks, canMark }: { calls: 
       {rest.map((c) => (
         <CallCard key={c.id} c={c} mark={marks[c.id]} canMark={canMark} />
       ))}
+      <details className="mt-6">
+        <summary className="cursor-pointer text-[1.05rem]">Hidden calls ({out.length})</summary>
+        <p className="small muted">Tests, wrong numbers and other calls that don&apos;t need anything. Show again puts one back.</p>
+        {out.map((c) => (
+          <CallCard key={c.id} c={c} mark={marks[c.id]} canMark={canMark} hidden={{ why: why(c)!, mark: hidden[c.id] }} />
+        ))}
+      </details>
+      {isAdmin && <SkipNumbers skip={skip} />}
     </>
   );
 }
