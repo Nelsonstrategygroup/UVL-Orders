@@ -28,7 +28,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
   it("gives an admin all six, in order, each with its sections", () => {
     expect(tabs(ALL_ACCESS, "admin")).toEqual([
       "This week: This week, Cut sheet",
-      "Sales: Calls, Customers, Half and whole",
+      "Sales: Calls, Incoming calls, Customers, Half and whole",
       "Orders: Orders",
       "Packing: Packing, Freezer",
       "Office: Invoices, Shipping documents, Weekly P&L, Carcass weights, Truck runs",
@@ -48,7 +48,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
   it("gives an operations lead the week, sales, orders, packing, trucks, operations setup and prices to look at; no other money screens", () => {
     expect(tabs(lead, "office")).toEqual([
       "This week: This week, Cut sheet",
-      "Sales: Calls, Customers, Half and whole",
+      "Sales: Calls, Incoming calls, Customers, Half and whole",
       "Orders: Orders",
       "Packing: Packing, Freezer",
       "Office: Shipping documents, Truck runs",

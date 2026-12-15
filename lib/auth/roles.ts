@@ -130,6 +130,8 @@ export const TABS: TabDef[] = [
     sub: "Calls, customers, and half and whole lamb orders",
     sections: [
       { href: "/calls", label: "Calls", area: "calls" },
+      // 12/15/26: calls to the main line from the ElevenLabs assistant (Call notes).
+      { href: "/incoming-calls", label: "Incoming calls", area: "callnotes" },
       { href: "/customers", label: "Customers", area: "customers" },
       { href: "/half-whole", label: "Half and whole", area: "halfwhole" },
     ],
