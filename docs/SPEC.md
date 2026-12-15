@@ -1074,3 +1074,4 @@ Kathy sometimes gives product away, such as to the Oregon Sheep Growers Associat
 - **QuickBooks lines download** (Lucas, 12/15/26: include it at $0): the receipt's lines at normal prices, then a "Donated, no charge" line for minus the value, so it totals $0. QuickBooks needs an item named "Donated, no charge" for it.
 - **Not changed:** sale prices, closed weeks, freezer value rules, and how packing moves leftovers into the freezer.
 - **Order of release:** apply the migration before the code goes live (the Trends summary rows write the two new columns).
+- **Released 12/15/26 (Lucas OK):** migration applied to live first (all 138 existing invoice numbers unchanged). Checked on a TEST week (6/7/2027, since removed) at phone width: marking the donation from the order, receipt 9907-TSGA-D at $1,569.35 value and $0.00 due, no payments, and the P&L's grey lines with box-by-box cost basis ($1,412.42 for 80 / 41 / 35 lb).
