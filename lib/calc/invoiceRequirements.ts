@@ -13,6 +13,8 @@
 /** A customer's own item number and name for one of our products. */
 export type ItemCode = { no: string; name: string };
 
+import type { LotMode, LotRule } from "./invoiceLots";
+
 /** One location's settings, worked out. */
 export type InvoiceRequirements = {
   use_item_codes: boolean;
@@ -30,6 +32,10 @@ export type InvoiceRequirements = {
   received_by: boolean;
   /** The name after TO:. Blank: the customer's name. */
   bill_to_name: string;
+  /** Lot numbers on invoice (12/15/26). "legacy": finalized before then, printed the old way. */
+  lot_mode: LotRule;
+  /** On a finalized invoice: the week's standard lot when it was finalized. Undefined on drafts. */
+  standard_lot?: string;
   /** Item codes by our product id (the location's own, else its chain's). */
   codes: Record<string, ItemCode>;
 };
@@ -50,6 +56,8 @@ export type RequirementsRow = {
   supplier: string | null;
   received_by: boolean | null;
   bill_to_name: string | null;
+  /** Missing before its migration (20261220000100). */
+  lot_mode?: LotMode | null;
   updated_at?: string | null;
 };
 
@@ -82,6 +90,7 @@ export const DEFAULT_REQUIREMENTS: InvoiceRequirements = {
   supplier: DEFAULT_SUPPLIER,
   received_by: false,
   bill_to_name: "",
+  lot_mode: "header",
   codes: {},
 };
 
@@ -122,15 +131,20 @@ export function resolveRequirements(
     supplier: text("supplier"),
     received_by: flag("received_by"),
     bill_to_name: text("bill_to_name"),
+    lot_mode: l?.lot_mode ?? c?.lot_mode ?? DEFAULT_REQUIREMENTS.lot_mode,
     codes: mine,
   };
 }
 
-/** The settings kept on a finalized invoice (invoices.requirements). None kept (finalized before 12/9/26): the default. */
+/**
+ * The settings kept on a finalized invoice (invoices.requirements). None kept (finalized before 12/9/26): the default.
+ * No lot setting kept (finalized before 12/15/26): lots print the old way ("legacy"), as they were sent.
+ */
 export function keptRequirements(json: unknown): InvoiceRequirements {
-  if (!json || typeof json !== "object") return { ...DEFAULT_REQUIREMENTS, codes: {} };
+  if (!json || typeof json !== "object") return { ...DEFAULT_REQUIREMENTS, lot_mode: "legacy", codes: {} };
   const j = json as Partial<InvoiceRequirements>;
-  return { ...DEFAULT_REQUIREMENTS, ...j, rounding: "line", codes: { ...(j.codes ?? {}) } };
+  const lot_mode: LotRule = j.lot_mode === "header" || j.lot_mode === "every_line" || j.lot_mode === "none" ? j.lot_mode : "legacy";
+  return { ...DEFAULT_REQUIREMENTS, ...j, rounding: "line", lot_mode, standard_lot: j.standard_lot ?? "", codes: { ...(j.codes ?? {}) } };
 }
 
 /** Line kinds that are one of our products and so take the customer's item code. */
@@ -161,29 +175,6 @@ export function storeLine(req: InvoiceRequirements): { name: string; number: str
 export function termsLine(days: number): string {
   if (days <= 0) return "Payment is due on receipt of invoice.";
   return `Payment is due ${days} day${days === 1 ? "" : "s"} after receipt of invoice.`;
-}
-
-/**
- * Each line's lot numbers (from its boxes, by line id), and the one lot for
- * the header when every box shares it. Several lots: none in the header,
- * each line lists its own.
- */
-export function invoiceLots(
-  lines: { id: string; kind: string; product_id: string | null }[],
-  boxes: { product_id: string; lot: string | null }[],
-  lead: (productId: string) => string,
-): { header: string; byLine: Map<string, string[]> } {
-  const byLine = new Map<string, string[]>();
-  const all = new Set<string>();
-  for (const l of lines) {
-    if ((l.kind !== "packed" && l.kind !== "inventory") || !l.product_id) continue;
-    const lots = [...new Set(boxes.filter((b) => lead(b.product_id) === l.product_id).map((b) => (b.lot ?? "").trim()).filter(Boolean))].sort((a, b) =>
-      a.localeCompare(b, undefined, { numeric: true }),
-    );
-    if (lots.length) byLine.set(l.id, lots);
-    for (const x of lots) all.add(x);
-  }
-  return { header: all.size === 1 ? [...all][0] : "", byLine: all.size > 1 ? byLine : new Map() };
 }
 
 /** An item code as typed: spaces trimmed (and runs of spaces made one); the number kept as text, leading zeros and all. */

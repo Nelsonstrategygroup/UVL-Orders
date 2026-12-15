@@ -17,6 +17,7 @@ import { invoicesCodeWarnings } from "@/lib/calc/invoiceRequirements";
 import { isISODate } from "@/lib/dates";
 import ChainSummarySheet from "../ChainSummarySheet";
 import CodeWarnings from "../CodeWarnings";
+import LotWarning, { needsLotWarning } from "../LotWarning";
 import InvoiceSheet from "../InvoiceSheet";
 import { sheetFor } from "../sheet";
 import { useInvoiceWeek } from "../useInvoiceWeek";
@@ -94,6 +95,7 @@ export default function PrintAllScreen() {
           </p>
         )}
         <CodeWarnings week={week} warnings={codeWarnings} overrides={data.overrides} canChange={canChange} />
+        <LotWarning show={needsLotWarning(data.standardLot.lot, sheets.map((s) => ({ status: s.invoice.status, lotMode: s.requirements.lot_mode })))} />
         {!sheets.length && <div className="empty">No invoices this week.</div>}
       </div>
       {files.map((f) => (

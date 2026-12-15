@@ -277,6 +277,17 @@ export async function finalizeInvoice(db: SupabaseClient, id: string): Promise<s
   return plain(error);
 }
 
+/**
+ * Admins only (the database refuses anyone else): the week's standard lot, typed (12/15/26).
+ * null: back to the lot on the most boxes. The audit log keeps who, when, old and new.
+ */
+export async function setWeekStandardLot(db: SupabaseClient, week: string, lot: string | null): Promise<string | null> {
+  const v = lot?.trim() || null;
+  if (v && v.length > 30) return "Keep the lot under 30 letters.";
+  const { error } = await db.from("weeks").upsert({ id: week, standard_lot: v }, { onConflict: "id" });
+  return plain(error);
+}
+
 /** Admins only: a finalized invoice with no payments becomes a live draft again (who and when kept). */
 export async function reopenInvoice(db: SupabaseClient, id: string): Promise<string | null> {
   const { error } = await db.rpc("reopen_invoice", { p_invoice: id });

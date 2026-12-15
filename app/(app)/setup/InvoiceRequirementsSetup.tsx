@@ -11,6 +11,7 @@
 import { useCallback, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useMe } from "@/components/CurrentUser";
+import { LOT_MODE_LABEL, type LotMode } from "@/lib/calc/invoiceLots";
 import { getDb, useStaffData } from "@/components/data/StaffData";
 import { useLive } from "@/components/data/useLive";
 import { useToast } from "@/components/Toast";
@@ -178,6 +179,20 @@ export default function InvoiceRequirementsSetup() {
           <span className="lbl m-0">Rounding</span>
           <select className="field w-56!" value={eff.rounding} disabled>
             <option value="line">{ROUNDING_LABEL.line}</option>
+          </select>
+        </label>
+        <label className="grid gap-1">
+          <span className="lbl m-0">Lot numbers on invoice</span>
+          <select
+            className="field w-72!"
+            value={own?.lot_mode === "header" ? "" : (own?.lot_mode ?? "")}
+            disabled={!isAdmin}
+            onChange={(e) => save(chosen.id, { lot_mode: (e.target.value || null) as LotMode | null })}
+          >
+            {/* Blank is the default for everyone: header, lines only when different (12/15/26). */}
+            <option value="">{LOT_MODE_LABEL.header}</option>
+            <option value="every_line">{LOT_MODE_LABEL.every_line}</option>
+            <option value="none">{LOT_MODE_LABEL.none}</option>
           </select>
         </label>
       </div>
