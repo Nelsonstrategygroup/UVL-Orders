@@ -25,6 +25,7 @@ import { centsText } from "@/lib/calc/prices";
 import { isISODate, weekName } from "@/lib/dates";
 import { loadSavedCopies } from "@/lib/db/documentPackages";
 import CodeWarnings from "../CodeWarnings";
+import LotWarning, { needsLotWarning } from "../LotWarning";
 import { sheetFor } from "../sheet";
 import { useInvoiceWeek } from "../useInvoiceWeek";
 
@@ -135,6 +136,12 @@ export default function InvoicePdfsScreen() {
         </p>
       )}
       <CodeWarnings week={week} warnings={codeWarnings} overrides={data.overrides} canChange={canChange} />
+      <LotWarning
+        show={needsLotWarning(
+          data.standardLot.lot,
+          files.flatMap((f) => f.sheets).map((s) => ({ status: s.invoice.status, lotMode: s.requirements.lot_mode })),
+        )}
+      />
       {saver.problem && (
         <p className="note bad" role="alert">
           {saver.problem}

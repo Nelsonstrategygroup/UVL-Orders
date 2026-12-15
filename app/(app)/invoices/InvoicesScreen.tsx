@@ -21,6 +21,7 @@ import { centsText, toFixedInt } from "@/lib/calc/prices";
 import { isISODate, packingMonday, todayISO, weekName } from "@/lib/dates";
 import { finalizeInvoice, makeSale } from "@/lib/db/invoices";
 import { sheetFor, totalsOf } from "./sheet";
+import StandardLot from "./StandardLot";
 import { useInvoiceWeek } from "./useInvoiceWeek";
 
 export default function InvoicesScreen() {
@@ -143,6 +144,7 @@ Not ready, left as drafts: ${notReady.map((r) => `${r.sheet.customerName} (${why
         </Link>
       </div>
       {canEdit && <NewSale />}
+      {anyPacked && <StandardLot week={week} standard={data.standardLot} boxes={data.boxes} onSaved={refresh} />}
 
       {data.weekNumber == null && anyPacked && (
         <p className="note warn mt-2">

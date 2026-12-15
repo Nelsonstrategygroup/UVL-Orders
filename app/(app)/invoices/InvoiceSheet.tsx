@@ -37,7 +37,7 @@ export type InvoiceSheetProps = {
   productName: (id: string) => string;
   /** The customer's invoice requirements and item codes (12/9/26): today's on a draft, as finalized after. */
   requirements: InvoiceRequirements;
-  /** The one lot for the header, or each line's lots when there are several. */
+  /** The header lot, and the lots printed on each line (lib/calc/invoiceLots.ts, 12/15/26). */
   lots: { header: string; byLine: Map<string, string[]> };
   /** A donation's note from its order ("OSGA convention 2026"), printed under DONATION. */
   donationNote?: string;

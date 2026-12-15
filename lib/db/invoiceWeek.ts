@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadCharges, loadCustomerBilling, loadFreight, loadInvoiceSettings, loadPriceChecks, loadPrices } from "./invoicing";
 import { loadFingerprints, loadWeekBoxes, loadWeekInvoices, loadWeekPacking, syncDrafts } from "./invoices";
+import { weekStandardLot } from "../calc/invoiceLots";
 import { loadItemCodes, loadRequirementRows, loadWarningOverrides } from "./invoiceRequirements";
 
 /** opts.sync false: read only (no bringing drafts up to date first). */
@@ -22,7 +23,7 @@ export async function loadInvoiceWeek(db: SupabaseClient, week: string, opts: { 
     loadPriceChecks(db),
     loadCustomerBilling(db),
     loadInvoiceSettings(db),
-    db.from("weeks").select("invoice_number").eq("id", week).maybeSingle(),
+    db.from("weeks").select("invoice_number, standard_lot").eq("id", week).maybeSingle(),
     loadWeekBoxes(db, week),
     loadWeekPacking(db, week),
     loadFreight(db),
@@ -48,6 +49,8 @@ export async function loadInvoiceWeek(db: SupabaseClient, week: string, opts: { 
     settings,
     weekNumber: (weekRow.data as { invoice_number: number | null } | null)?.invoice_number ?? null,
     boxes,
+    /** The week's standard lot (12/15/26): typed by an admin, else the lot on the most boxes. Blank: no boxes with a lot yet. */
+    standardLot: weekStandardLot((weekRow.data as { standard_lot?: string | null } | null)?.standard_lot, boxes),
     packing,
     /** Invoice requirements on each customer, and the customer item codes (12/9/26), for drafts. */
     requirementRows,

@@ -19,7 +19,7 @@ function plain(e: { message: string; code?: string } | null): string | null {
 }
 
 const REQ_COLS =
-  "customer_id, use_item_codes, vendor_number, print_store, store_name, store_number, origin_on, origin_text, origin_highlight, show_cases, rounding, supplier, received_by, bill_to_name, updated_at";
+  "customer_id, use_item_codes, vendor_number, print_store, store_name, store_number, origin_on, origin_text, origin_highlight, show_cases, rounding, supplier, received_by, bill_to_name, lot_mode, updated_at";
 
 export async function loadRequirementRows(db: SupabaseClient): Promise<Map<string, RequirementsRow>> {
   const { data, error } = await db.from("customer_invoice_requirements").select(REQ_COLS);
@@ -90,13 +90,16 @@ export async function addWarningOverrides(
  * Invoices page), each with its settings, and the "print anyway" reasons.
  */
 export async function loadWeekCodeCheck(db: SupabaseClient, week: string) {
-  const [inv, rows, codes, overrides, custs] = await Promise.all([
+  const [inv, rows, codes, overrides, custs, lot] = await Promise.all([
     db.from("invoices").select("customer_id, status, requirements, invoice_lines (kind, product_id, description)").eq("week_id", week),
     loadRequirementRows(db),
     loadItemCodes(db),
     loadWarningOverrides(db, week),
     db.from("customers").select("id, parent_customer_id"),
+    // The week's standard lot (12/15/26), for "No standard lot for this week".
+    db.rpc("week_standard_lot", { p_week: week }),
   ]);
+  if (lot.error) throw new Error(lot.error.message);
   if (inv.error) throw new Error(inv.error.message);
   if (custs.error) throw new Error(custs.error.message);
   const parent = new Map(((custs.data ?? []) as { id: string; parent_customer_id: string | null }[]).map((c) => [c.id, c.parent_customer_id]));
@@ -107,5 +110,5 @@ export async function loadWeekCodeCheck(db: SupabaseClient, week: string) {
     lines: i.invoice_lines ?? [],
     requirements: i.status === "draft" ? resolveRequirements(rows, codes, i.customer_id, parent.get(i.customer_id) ?? null) : keptRequirements(i.requirements),
   }));
-  return { invoices, overrides };
+  return { invoices, overrides, standardLot: ((lot.data as string | null) ?? "").trim() };
 }
