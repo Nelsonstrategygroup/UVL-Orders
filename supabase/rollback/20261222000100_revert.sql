@@ -1,3 +1,4 @@
--- Undo 20261222000100_order_sheet_weeks.sql: Kathy's Order Sheets go back to
--- the app's default of 12 weeks.
-alter table public.app_settings drop column if exists order_sheet_weeks;
+-- Undo 20261222000100_incoming_calls_hide.sql: hidden calls show again and the
+-- list of numbers to hide is dropped. The calls themselves are in ElevenLabs.
+drop table if exists public.incoming_call_skip_numbers;
+drop table if exists public.incoming_call_hidden;

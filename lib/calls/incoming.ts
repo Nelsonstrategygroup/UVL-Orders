@@ -53,6 +53,13 @@ export function phoneText(v: unknown): string {
   return ten.length === 10 ? `${ten.slice(0, 3)}-${ten.slice(3, 6)}-${ten.slice(6)}` : s;
 }
 
+/** Ten digits ("5417354917") from a phone number, or "" if it isn't one. */
+export function phoneDigits(v: unknown): string {
+  const d = str(v).replace(/\D/g, "");
+  const ten = d.length === 11 && d.startsWith("1") ? d.slice(1) : d;
+  return ten.length === 10 ? ten : "";
+}
+
 /** A data collection value, from the list's { id: value } or a conversation's { id: { value } }. */
 function field(raw: Raw, id: string): string {
   const all = (raw.data_collection_results ?? (raw.analysis as Raw | undefined)?.data_collection_results) as Raw | undefined;
@@ -117,6 +124,13 @@ export function toIncomingCall(raw: Raw): IncomingCall | null {
 /** Needs someone to get back to them: asked for a callback and wasn't put through, or a phone call dropped. */
 export function needsReply(c: IncomingCall): boolean {
   return c.dropped || (c.wantsCallback && !c.transferred);
+}
+
+/** Why a call is in the Hidden list: hidden by hand, or its caller is on the list of numbers to hide. Null: it shows. */
+export function hiddenWhy(c: IncomingCall, hidden: ReadonlySet<string>, skip: ReadonlySet<string>): "hidden" | "skip" | null {
+  if (hidden.has(c.id)) return "hidden";
+  const d = phoneDigits(c.from);
+  return d && skip.has(d) ? "skip" : null;
 }
 
 export type TranscriptLine = { who: "caller" | "assistant"; text: string; secs: number };

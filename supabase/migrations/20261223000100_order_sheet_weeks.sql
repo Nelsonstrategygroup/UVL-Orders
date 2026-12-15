@@ -5,7 +5,7 @@
 --
 -- Additive only: one column on app_settings, which already has RLS (read:
 -- active users; update: admins) and the audit trigger.
--- Undo: supabase/rollback/20261222000100_revert.sql
+-- Undo: supabase/rollback/20261223000100_revert.sql
 
 alter table public.app_settings
   add column order_sheet_weeks integer not null default 12 check (order_sheet_weeks between 1 and 26);

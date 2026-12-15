@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CALLBACK_CRITERION, FIELDS, needsReply, phoneText, toIncomingCall, transcriptLines } from "./incoming";
+import { CALLBACK_CRITERION, FIELDS, hiddenWhy, needsReply, phoneDigits, phoneText, toIncomingCall, transcriptLines } from "./incoming";
 
 // Shapes as ElevenLabs returned them on 12/15/26 (list with data_collection_ids and evaluation_criteria_ids).
 const listed = {
@@ -106,5 +106,15 @@ describe("incoming calls", () => {
     expect(needsReply({ ...c, transferred: false, wantsCallback: false })).toBe(false);
     expect(needsReply({ ...c, dropped: true, transferred: false, wantsCallback: false })).toBe(true);
     expect(needsReply({ ...c, source: "website", transferred: false })).toBe(true);
+  });
+
+  it("hides calls hidden by hand, and calls from numbers on the list", () => {
+    const c = toIncomingCall(listed)!;
+    expect(phoneDigits("+1 (541) 735-4917")).toBe("5417354917");
+    expect(phoneDigits("12")).toBe("");
+    expect(hiddenWhy(c, new Set(), new Set())).toBeNull();
+    expect(hiddenWhy(c, new Set([c.id]), new Set(["5417354917"]))).toBe("hidden");
+    expect(hiddenWhy(c, new Set(), new Set(["5417354917"]))).toBe("skip");
+    expect(hiddenWhy({ ...c, source: "website", from: "" }, new Set(), new Set(["5417354917"]))).toBeNull();
   });
 });
