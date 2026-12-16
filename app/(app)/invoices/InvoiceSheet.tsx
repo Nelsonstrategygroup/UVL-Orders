@@ -1,4 +1,8 @@
 // The printed invoice (SPEC 15): one location, Letter, portrait. One layout
+// for every customer. Its look since 12/15/26 (SPEC 28): the UVL mark and our name top left,
+// the title and origin line top right, Bill to beside the facts, totals together,
+// Notes beside Received by. The PDF (lib/pdf/invoice.ts) draws the same.
+// Before that:
 // for every customer, modeled on PCC's invoice (12/9/26): TO, FROM, STORE;
 // the origin line and the facts at the top right; Item # when the customer
 // uses its own item codes; Total Cases and Total LBS in boxes; TOTAL DUE;
@@ -87,6 +91,9 @@ export default function InvoiceSheet({
   const remit = settings?.remit_to?.trim() ?? "";
   const from = [settings?.business_name, ...(settings?.business_address ?? "").split("\n")].map((x) => (x ?? "").trim()).filter(Boolean);
   const cols = 5 + (codes ? 1 : 0);
+  const title = gift ? (draft ? "DRAFT DONATION RECEIPT" : "DONATION RECEIPT") : draft ? "DRAFT INVOICE" : "INVOICE";
+  // Light shading on every other printed line (12/15/26); a discount row shades with its line.
+  const shaded = new Set(lines.filter((l) => l.kind !== "shorted").filter((_, n) => n % 2 === 1).map((l) => l.id));
   return (
     <div className="invsheet">
       <section className={`inv-page${draft ? " inv-draft" : ""}`}>
@@ -95,83 +102,72 @@ export default function InvoiceSheet({
             {mark}
           </div>
         )}
-        <div className="inv-word inv-center">{gift ? (draft ? "DRAFT DONATION RECEIPT" : "DONATION RECEIPT") : draft ? "DRAFT INVOICE" : "INVOICE"}</div>
+        {/* The top (12/15/26): our name and the UVL mark on the left, the title and the origin line on the right. */}
+        <div className="inv-top2">
+          <div className="inv-brand">
+            <div className="inv-logo" aria-hidden="true">
+              UVL
+            </div>
+            <div>
+              <div className="inv-brandname">{from[0]}</div>
+              <div className="inv-brandaddr">{[from.slice(1).join(", "), settings?.business_phone, settings?.business_email].filter(Boolean).join(" · ")}</div>
+            </div>
+          </div>
+          <div className="inv-titleblock">
+            <div className={`inv-bigword${gift || draft ? " inv-bigword-long" : ""}`}>{title}</div>
+            {req.origin_on && req.origin_text && <div className={`inv-origin${req.origin_highlight ? " inv-hl" : ""}`}>{req.origin_text}</div>}
+          </div>
+        </div>
         {gift && (
           <div className="inv-donation">
             DONATION · No charge · Not a sale
             {donationNote ? <span className="block font-normal">{donationNote}</span> : null}
           </div>
         )}
-        <div className="inv-top">
-          <table className="inv-parties">
+        {/* Bill to and the store on the left, the facts on the right. */}
+        <div className="inv-meta">
+          <div className="inv-billto">
+            <div className="inv-label">Bill to</div>
+            <div className="inv-who">{req.bill_to_name || customerName}</div>
+            {billTo && <div className="whitespace-pre-line">{billTo}</div>}
+            {store && (
+              <div className="inv-store">
+                <span className="inv-label">Store</span> <b>{store.name}</b>
+                {store.number && <b className="inv-storeno">{store.number}</b>}
+              </div>
+            )}
+          </div>
+          <table className="inv-facts2">
             <tbody>
               <tr>
-                <th>TO:</th>
-                <td>
-                  <b>{req.bill_to_name || customerName}</b>
-                  {billTo && <div className="whitespace-pre-line">{billTo}</div>}
-                </td>
+                <th>{gift ? "Receipt no." : "Invoice no."}</th>
+                <td>{inv.number ?? <span className="screen-only">Number needed</span>}</td>
               </tr>
               <tr>
-                <th>FROM:</th>
-                <td>
-                  <b>{from[0]}</b>
-                  {from.slice(1).map((l) => (
-                    <div key={l}>{l}</div>
-                  ))}
-                  {settings?.business_phone && <div>Phone: {settings.business_phone}</div>}
-                  {settings?.business_email && <div>{settings.business_email}</div>}
-                </td>
+                <th>Date</th>
+                <td>{shortDate(inv.invoice_date)}</td>
               </tr>
-              {store && (
+              <tr>
+                <th>Supplier</th>
+                <td>{req.supplier}</td>
+              </tr>
+              {req.vendor_number && (
                 <tr>
-                  <th>STORE:</th>
-                  <td>
-                    <b>{store.name}</b>
-                    {store.number && <b className="inv-storeno">{store.number}</b>}
-                  </td>
+                  <th>Vendor no.</th>
+                  <td>{req.vendor_number}</td>
+                </tr>
+              )}
+              {lots.header && (
+                <tr>
+                  <th>Lot no.</th>
+                  <td>{lots.header}</td>
                 </tr>
               )}
             </tbody>
           </table>
-          <div className="inv-right">
-            {req.origin_on && req.origin_text && <div className={`inv-origin${req.origin_highlight ? " inv-hl" : ""}`}>{req.origin_text}</div>}
-            <table className="inv-facts">
-              <tbody>
-                <tr>
-                  <th>{gift ? "RECEIPT NO.:" : "INVOICE NO.:"}</th>
-                  <td>{inv.number ?? <span className="screen-only">Number needed</span>}</td>
-                </tr>
-                <tr>
-                  <th>DATE:</th>
-                  <td>{shortDate(inv.invoice_date)}</td>
-                </tr>
-                <tr>
-                  <th>SUPPLIER:</th>
-                  <td>{req.supplier}</td>
-                </tr>
-                {req.vendor_number && (
-                  <tr>
-                    <th>VENDOR NO.:</th>
-                    <td>{req.vendor_number}</td>
-                  </tr>
-                )}
-                {lots.header && (
-                  <tr>
-                    <th>LOT NO.:</th>
-                    <td>{lots.header}</td>
-                  </tr>
-                )}
-                <tr className="screen-only">
-                  <th>Packed:</th>
-                  <td>Week of {fullDate(inv.week_id)}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
         </div>
 
-        <table className="inv-table">
+        <table className="inv-table inv-lines">
           <thead>
             <tr>
               {codes && <th>Item #</th>}
@@ -192,17 +188,18 @@ export default function InvoiceSheet({
               const list = sumsUp && l.price_unit !== "case" ? boxList : [];
               const lineLots = lots.byLine.get(l.id) ?? [];
               const plain = l.kind === "manual" || l.kind === "charge" || l.kind === "freight";
+              const shade = shaded.has(l.id) ? " inv-alt" : "";
               return (
                 <Fragment key={l.id}>
-                  <tr className={l.kind === "shorted" ? "inv-short screen-only" : ""}>
+                  <tr className={l.kind === "shorted" ? "inv-short screen-only" : shade.trim()}>
                     {codes && <td className="num">{it.itemNo}</td>}
                     <td>
-                      {it.item}
+                      <span className="inv-itemname">{it.item}</span>
                       {it.missing && <span className="inv-small block screen-only">No customer item code</span>}
                       {l.not_on_order && <span className="inv-small screen-only"> · not on the order</span>}
                       {!plain && ordered(l) && <span className="inv-small block screen-only">{ordered(l)}</span>}
                       {list.length > 0 && <span className="inv-small inv-weights block">{list.map(boxLb).join(", ")}</span>}
-                      {lineLots.length > 0 && <span className="inv-small block">Lot {lineLots.join(", ")}</span>}
+                      {lineLots.length > 0 && <span className="inv-small inv-lot block">Lot {lineLots.join(", ")}</span>}
                       {l.detail && <span className="inv-small block">{l.detail}</span>}
                       {l.note && !l.discount && <span className="inv-small block">{l.note}</span>}
                     </td>
@@ -224,7 +221,7 @@ export default function InvoiceSheet({
                     <td className="num">{plain || (l.kind === "inventory" && !l.boxes) ? "" : l.boxes}</td>
                   </tr>
                   {l.discount != null && (
-                    <tr className="inv-disc">
+                    <tr className={`inv-disc${shade}`}>
                       <td colSpan={cols - 2}>
                         {discountText(l)}
                         {l.note ? `: ${l.note}` : ""}
@@ -239,36 +236,37 @@ export default function InvoiceSheet({
           </tbody>
         </table>
 
-        {req.show_cases ? (
-          <div className="inv-boxed">
-            <span>
-              Total Cases <b className="inv-box2">{t.boxes}</b>
-            </span>
-            <span>
-              Total LBS <b className="inv-box2">{lbText(t.lbThousandths)}</b>
-            </span>
-          </div>
-        ) : (
-          <div className="inv-count">
-            {t.boxes} box{t.boxes === 1 ? "" : "es"}
-            {t.lbThousandths > BigInt(0) ? ` · ${lbText(t.lbThousandths)} lb` : ""}
-          </div>
-        )}
-        {gift && (
-          <>
-            <div className="inv-giftline">
-              <span>{t.complete ? "Value at normal prices" : "Value so far at normal prices"}</span>
-              <span>{centsText(due.valueCents)}</span>
+        {/* Totals together (12/15/26): cases (or boxes) and pounds on the left, the amount due on the right. */}
+        <div className="inv-sum">
+          <div className="inv-counts">
+            <div>
+              {req.show_cases ? "Total cases" : "Total boxes"}
+              <b>{t.boxes}</b>
             </div>
-            <div className="inv-giftline">
-              <span>{DONATION_LINE}</span>
-              <span>-{centsText(due.valueCents)}</span>
+            {(req.show_cases || t.lbThousandths > BigInt(0)) && (
+              <div>
+                Total lbs<b>{lbText(t.lbThousandths)}</b>
+              </div>
+            )}
+          </div>
+          <div className="inv-duebox">
+            {gift && (
+              <>
+                <div className="inv-giftline">
+                  <span>{t.complete ? "Value at normal prices" : "Value so far at normal prices"}</span>
+                  <span>{centsText(due.valueCents)}</span>
+                </div>
+                <div className="inv-giftline">
+                  <span>{DONATION_LINE}</span>
+                  <span>-{centsText(due.valueCents)}</span>
+                </div>
+              </>
+            )}
+            <div className="inv-due">
+              <span>{gift ? "AMOUNT DUE" : t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR"}</span>
+              <span>{centsText(due.dueCents)}</span>
             </div>
-          </>
-        )}
-        <div className="inv-due">
-          <span>{gift ? "AMOUNT DUE" : t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR"}</span>
-          <span>{centsText(due.dueCents)}</span>
+          </div>
         </div>
         {!t.complete && (
           <p className="inv-warn screen-only">
@@ -294,14 +292,19 @@ export default function InvoiceSheet({
           </div>
         )}
         {inv.status === "void" && <p className="inv-warn">Void{inv.void_reason ? `: ${inv.void_reason}` : ""}. Not to be paid.</p>}
-        <div className="inv-notes">
-          <b>NOTES:</b> {inv.memo && <span className="whitespace-pre-line">{inv.memo}</span>}
-        </div>
-        {req.received_by && (
-          <div className="inv-received">
-            <b>Received by:</b> <span className="inv-sign" />
+        {/* Notes and Received by side by side, then remit-to, the footer note and the terms. */}
+        <div className="inv-boxes2">
+          <div>
+            <div className="inv-label">Notes</div>
+            {inv.memo && <div className="whitespace-pre-line">{inv.memo}</div>}
           </div>
-        )}
+          {req.received_by && (
+            <div>
+              <div className="inv-label">Received by</div>
+              <div className="inv-sign2" />
+            </div>
+          )}
+        </div>
         {remit && !gift && (
           <div className="inv-remit">
             <b>Please send payment to</b>

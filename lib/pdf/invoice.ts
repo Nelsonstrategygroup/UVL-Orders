@@ -11,7 +11,12 @@ import { centsText, priceText, toFixedInt } from "../calc/prices";
 import { niceDate, weekName } from "../dates";
 import { lineItem, storeLine, termsLine } from "../calc/invoiceRequirements";
 import { rgb } from "pdf-lib";
-import { BLACK, IN, PdfWriter } from "./layout";
+import { BLACK, GREY, IN, LIGHT, PdfWriter } from "./layout";
+
+/** The brand green, its cream, and the light row shading (12/15/26; as the app's --forest). */
+const FOREST = rgb(0x3b / 255, 0x5e / 255, 0x27 / 255);
+const CREAM = rgb(0xf7 / 255, 0xf5 / 255, 0xea / 255);
+const SHADE = rgb(0.953, 0.953, 0.933);
 
 export const fullDate = (d: string) => `${niceDate(d)}, ${d.slice(0, 4)}`;
 /** "12/10/26", as on the invoices customers know (12/9/26). */
@@ -40,148 +45,188 @@ export class InvoiceDrawer {
     p.addPage();
     wm();
 
-    // INVOICE across the top.
+    // The top (12/15/26, as InvoiceSheet.tsx): the UVL mark and our name on the
+    // left, the title and the origin line on the right, a green rule under them.
     const title = gift ? (draft ? "DRAFT DONATION RECEIPT" : "DONATION RECEIPT") : draft ? "DRAFT INVOICE" : "INVOICE";
-    p.text(title, p.left, p.y, { size: 16, bold: true, align: "center", width: p.inner });
-    let top = p.y + 28;
+    const top = p.y;
+    const r = 18;
+    p.page.drawCircle({ x: p.left + r, y: p.h - top - r, size: r, color: FOREST });
+    p.text("UVL", p.left, top + r - 5, { size: 11, bold: true, color: CREAM, align: "center", width: 2 * r });
+    const bx = p.left + 2 * r + 9;
+    p.text(set?.business_name ?? "", bx, top + 5, { size: 15, bold: true });
+    const addr = (set?.business_address ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
+    const contact = [addr.join(", "), set?.business_phone ?? "", set?.business_email ?? ""].filter(Boolean).join(" · ");
+    p.text(contact, bx, top + 23, { size: 8.5, color: GREY });
+    const long = gift || draft;
+    const tsize = long ? 16 : 22;
+    p.text(title, p.left, top + (long ? 2 : 0), { size: tsize, bold: true, color: FOREST, align: "right", width: p.inner });
+    let ry = top + tsize + 6;
+    if (req.origin_on && req.origin_text) {
+      const w = p.width(req.origin_text, 9.5, true) + 20;
+      p.rect(p.right - w, ry, w, 15, { fill: req.origin_highlight ? rgb(1, 0.945, 0.46) : undefined, border: BLACK, thickness: 1 });
+      p.text(req.origin_text, p.right - w, ry + 3, { size: 9.5, bold: true, align: "center", width: w });
+      ry += 15;
+    }
+    p.y = Math.max(top + 2 * r, ry) + 8;
+    p.rule(p.left, p.y, p.right, 2, FOREST);
+    p.y += 10;
+
     if (gift) {
       const words = "DONATION · No charge · Not a sale";
       const w = p.width(words, 11, true) + 24;
-      const bx = p.left + (p.inner - w) / 2;
+      const dx = p.left + (p.inner - w) / 2;
       const h = s.donationNote ? 32 : 19;
-      p.rect(bx, top - 6, w, h, { border: BLACK, thickness: 1.5 });
-      p.text(words, bx, top - 2, { size: 11, bold: true, align: "center", width: w });
-      if (s.donationNote) p.text(s.donationNote, bx, top + 11, { size: 10, align: "center", width: w });
-      top += h + 6;
+      p.rect(dx, p.y, w, h, { border: BLACK, thickness: 1.5 });
+      p.text(words, dx, p.y + 4, { size: 11, bold: true, align: "center", width: w });
+      if (s.donationNote) p.text(s.donationNote, dx, p.y + 17, { size: 10, align: "center", width: w });
+      p.y += h + 10;
     }
 
-    // Left: TO, FROM, STORE. Labels in a column, values beside them.
-    const lx = p.left + 0.85 * IN;
-    const lw = p.inner * 0.55 - 0.85 * IN;
-    let y = top;
-    const block = (label: string, first: string, rest: string[]) => {
-      p.text(label, p.left, y, { size: 10, bold: true });
-      y += p.para(first, lx, y, lw, { size: 10, bold: true });
-      for (const l of rest) y += p.para(l, lx, y, lw, { size: 9.5 });
-      y += 8;
-    };
-    block("TO:", req.bill_to_name || s.customerName, s.billTo ? s.billTo.split("\n") : []);
-    const addr = (set?.business_address ?? "").split("\n").filter((x) => x.trim());
-    block("FROM:", set?.business_name ?? "", [...addr, set?.business_phone ? `Phone: ${set.business_phone}` : "", set?.business_email ?? ""].filter(Boolean));
+    // Bill to and the store on the left, the facts on the right.
+    const label = (t: string, x: number, y: number, o: { align?: "right"; width?: number } = {}) =>
+      p.text(t.toUpperCase(), x, y, { size: 7, bold: true, color: GREY, ...o });
+    const mtop = p.y;
+    const lw = p.inner * 0.55;
+    let y = mtop;
+    label("Bill to", p.left, y);
+    y += 10;
+    y += p.para(req.bill_to_name || s.customerName, p.left, y, lw, { size: 11, bold: true });
+    for (const l of s.billTo ? s.billTo.split("\n") : []) y += p.para(l, p.left, y, lw, { size: 9.5 });
     const store = storeLine(req);
     if (store) {
-      p.text("STORE:", p.left, y, { size: 10, bold: true });
-      p.text(store.name, lx, y, { size: 10, bold: true });
-      if (store.number) p.text(store.number, lx + Math.max(1.6 * IN, p.width(store.name, 10, true) + 0.4 * IN), y, { size: 10, bold: true });
-      y += 20;
-    }
-
-    // Right: the origin line (boxed, highlighted if set), then the facts.
-    const rx = p.left + p.inner * 0.58;
-    const rw = p.inner * 0.42;
-    let fy = top;
-    if (req.origin_on && req.origin_text) {
-      const w = p.width(req.origin_text, 10, true) + 20;
-      p.rect(rx + rw - w, fy - 3, w, 17, { fill: req.origin_highlight ? rgb(1, 0.945, 0.46) : undefined, border: BLACK, thickness: 1 });
-      p.text(req.origin_text, rx + rw - w, fy + 1, { size: 10, bold: true, align: "center", width: w });
-      fy += 26;
+      y += 4;
+      label("Store", p.left, y + 3);
+      const sx = p.left + p.width("STORE", 7, true) + 8;
+      p.text(store.name, sx, y, { size: 11, bold: true });
+      if (store.number) p.text(store.number, sx + p.width(store.name, 11, true) + 14, y, { size: 11, bold: true });
+      y += 14;
     }
     const facts: [string, string][] = [
-      [gift ? "RECEIPT NO.:" : "INVOICE NO.:", i.number ?? ""],
-      ["DATE:", shortDate(i.invoice_date)],
-      ["SUPPLIER:", req.supplier],
-      ...(req.vendor_number ? ([["VENDOR NO.:", req.vendor_number]] as [string, string][]) : []),
-      ...(s.lots.header ? ([["LOT NO.:", s.lots.header]] as [string, string][]) : []),
+      [gift ? "Receipt no." : "Invoice no.", i.number ?? ""],
+      ["Date", shortDate(i.invoice_date)],
+      ["Supplier", req.supplier],
+      ...(req.vendor_number ? ([["Vendor no.", req.vendor_number]] as [string, string][]) : []),
+      ...(s.lots.header ? ([["Lot no.", s.lots.header]] as [string, string][]) : []),
     ];
-    for (const [k, v] of facts) {
-      p.text(k, rx, fy, { size: 9.5, bold: true, align: "right", width: rw * 0.48 });
-      p.text(v, rx + rw * 0.52, fy, { size: 9.5, align: "center", width: rw * 0.48 });
-      p.rule(rx + rw * 0.52, fy + 12, rx + rw, 0.75);
-      fy += 15;
-    }
+    const fw = 2.6 * IN;
+    const fx = p.right - fw;
+    let fy = mtop;
+    facts.forEach(([k, v], n) => {
+      if (n) p.rule(fx, fy - 2, p.right, 0.5, LIGHT);
+      label(k, fx, fy + 2, { align: "right", width: fw * 0.55 });
+      p.text(v, fx, fy, { size: 9.5, bold: true, align: "right", width: fw });
+      fy += 14;
+    });
     p.y = Math.max(y, fy) + 12;
 
-    // Lines.
+    // Lines: the item name bold, box weights small and grey under it, a lot that
+    // differs from the header's in small bold, every other line lightly shaded.
     const codes = req.use_item_codes;
     const PER: Record<string, string> = { lb: " / lb", case: " / case", each: " / each" };
-    const rows: { cells: (string | string[])[]; bold?: boolean; size?: number }[] = [];
+    const cols = [
+      ...(codes ? [{ label: "Item #", width: 0.09, align: "left" as const }] : []),
+      { label: "Item", width: codes ? 0.38 : 0.47, align: "left" as const },
+      { label: "Price", width: 0.15, align: "right" as const },
+      { label: "Shipped", width: 0.15, align: "right" as const },
+      { label: "Total", width: 0.14, align: "right" as const },
+      { label: req.show_cases ? "Cases" : "Boxes", width: 0.09, align: "right" as const },
+    ];
+    const widths = cols.map((c) => c.width * p.inner);
+    const xs = widths.map((_, n) => p.left + widths.slice(0, n).reduce((a, b) => a + b, 0));
+    const pad = 4;
+    const itemCol = codes ? 1 : 0;
+    const head = () => {
+      cols.forEach((c, n) => p.text(c.label.toUpperCase(), xs[n] + pad, p.y + 3, { size: 7, bold: true, color: GREY, align: c.align, width: widths[n] - pad * 2 }));
+      p.y += 14;
+      p.rule(p.left, p.y, p.right, 1.25);
+    };
+    type Sub = { text: string; bold?: boolean };
+    const row = (cells: string[], name: string[], subs: Sub[], shade: boolean, size = 9.5) => {
+      const h = name.length * size * 1.2 + subs.length * 9 + pad * 2;
+      if (p.y + h > p.bottom) {
+        p.addPage();
+        wm();
+        head();
+      }
+      if (shade) p.rect(p.left, p.y, p.inner, h, { fill: SHADE });
+      cells.forEach((c, n) => {
+        if (n === itemCol) {
+          name.forEach((l, j) => p.text(l, xs[n] + pad, p.y + pad + j * size * 1.2, { size, bold: true }));
+          subs.forEach((u, j) =>
+            p.text(u.text, xs[n] + pad, p.y + pad + name.length * size * 1.2 + j * 9, { size: 7.5, bold: u.bold, color: u.bold ? BLACK : GREY }),
+          );
+        } else p.text(c, xs[n] + pad, p.y + pad, { size, align: cols[n].align, width: widths[n] - pad * 2, color: n === 0 && codes ? GREY : BLACK });
+      });
+      p.y += h;
+      p.rule(p.left, p.y, p.right, 0.5, LIGHT);
+    };
+    head();
+    let alt = false;
     for (const l of s.lines) {
       // Lines not shipped show on screen only (Lucas, 12/1/26).
       if (l.kind === "shorted") continue;
+      alt = !alt;
       const it = lineItem(req, l);
       const plain = l.kind === "manual" || l.kind === "charge" || l.kind === "freight";
       const boxList = l.kind === "packed" && !l.countNeeded ? (s.boxWeights.get(l.id) ?? []) : [];
       const sumsUp = Math.abs(boxList.reduce((t, x) => t + x, 0) - Number(l.quantity ?? 0)) < 0.005;
       const weights = sumsUp && l.price_unit !== "case" ? boxList : [];
       const lots = s.lots.byLine.get(l.id) ?? [];
-      const item = p.wrap(it.item, (codes ? 0.38 : 0.47) * p.inner - 6, 9.5);
-      const under = [
-        weights.length ? weights.map(boxLb).join(", ") : "",
-        lots.length ? `Lot ${lots.join(", ")}` : "",
-        l.detail ?? "",
-        l.note && !l.discount ? l.note : "",
-      ].filter(Boolean);
+      const iw = widths[itemCol] - pad * 2;
+      const subs: Sub[] = [
+        ...(weights.length ? p.wrap(weights.map(boxLb).join(", "), iw, 7.5).map((text) => ({ text })) : []),
+        ...(lots.length ? p.wrap(`Lot ${lots.join(", ")}`, iw, 7.5, true).map((text) => ({ text, bold: true })) : []),
+        ...(l.detail ? p.wrap(l.detail, iw, 7.5).map((text) => ({ text })) : []),
+        ...(l.note && !l.discount ? p.wrap(l.note, iw, 7.5).map((text) => ({ text })) : []),
+      ];
       const qty = l.countNeeded ? "" : plain ? String(Number(l.quantity)) : quantityText(l.quantity, l.price_unit);
-      const cells: (string | string[])[] = [
-        [...item, ...under.map((u) => `   ${u}`)],
+      const cells = [
+        ...(codes ? [it.itemNo] : []),
+        "",
         l.price != null ? `${priceText(l.price)}${l.price_unit ? PER[l.price_unit] : ""}` : "",
         qty,
         l.grossCents != null ? centsText(l.grossCents) : "",
         plain || (l.kind === "inventory" && !l.boxes) ? "" : String(l.boxes ?? ""),
       ];
-      rows.push({ cells: codes ? [it.itemNo, ...cells] : cells });
+      row(cells, p.wrap(it.item, iw, 9.5, true), subs, !alt);
       if (l.discount != null) {
         const what = l.discount_kind === "percent" ? `Discount ${Number(l.discount)}%` : `Discount ${priceText(l.discount ?? 0)}`;
-        const d = [`${what}${l.note ? `: ${l.note}` : ""}`, "", "", l.grossCents != null ? `-${centsText(l.discountCents)}` : "", ""];
-        rows.push({ cells: codes ? ["", ...d] : d, size: 9 });
+        const d = [...(codes ? [""] : []), "", "", "", l.grossCents != null ? `-${centsText(l.discountCents)}` : "", ""];
+        row(d, p.wrap(`${what}${l.note ? `: ${l.note}` : ""}`, iw, 9), [], !alt, 9);
       }
     }
-    const cols = [
-      ...(codes ? [{ label: "Item #", width: 0.09 }] : []),
-      { label: "Item", width: codes ? 0.38 : 0.47 },
-      { label: "Price", width: 0.15, align: "right" as const },
-      { label: "Shipped", width: 0.15, align: "right" as const },
-      { label: "Total", width: 0.14, align: "right" as const },
-      { label: req.show_cases ? "Cases" : "Boxes", width: 0.09, align: "right" as const },
-    ];
-    p.table(cols, rows, { onNew: wm });
 
-    // Totals.
+    // Totals together: cases (or boxes) and pounds on the left, the amount due on the right.
     const t = invoiceTotals(s.lines);
-    p.need(1.2 * IN, wm);
-    p.y += 10;
-    if (req.show_cases) {
-      const boxed = (label: string, value: string, x: number) => {
-        p.text(label, x, p.y + 3, { size: 14 });
-        const bx = x + p.width(label, 14) + 10;
-        p.rect(bx, p.y, 1.4 * IN, 21, { border: BLACK, thickness: 1.25 });
-        p.text(value, bx, p.y + 4, { size: 13, bold: true, align: "center", width: 1.4 * IN });
-      };
-      boxed("Total Cases", String(t.boxes), p.left);
-      boxed("Total LBS", lbText(t.lbThousandths), p.left + p.inner * 0.5);
-      p.y += 34;
-    } else {
-      p.text(`${plural(t.boxes, "box", "boxes")}${t.lbThousandths > BigInt(0) ? ` · ${lbText(t.lbThousandths)} lb` : ""}`, p.left, p.y, { size: 11, bold: true });
-      p.y += 20;
-    }
-    const dueX = p.left + p.inner * 0.45;
     const due = donationDue(t.totalCents, gift);
+    p.need((gift ? 1.4 : 1) * IN, wm);
+    p.y += 10;
+    const stop = p.y;
+    const count = (k: string, v: string, x: number) => {
+      p.text(k.toUpperCase(), x, stop, { size: 7.5, bold: true, color: GREY });
+      p.text(v, x, stop + 11, { size: 13, bold: true });
+    };
+    count(req.show_cases ? "Total cases" : "Total boxes", String(t.boxes), p.left);
+    if (req.show_cases || t.lbThousandths > BigInt(0)) count("Total lbs", lbText(t.lbThousandths), p.left + 1 * IN);
+    const dueX = p.right - 3.1 * IN;
+    let dy = stop;
     if (gift) {
       for (const [k, v] of [
         [t.complete ? "Value at normal prices" : "Value so far at normal prices", centsText(due.valueCents)],
         [DONATION_LINE, `-${centsText(due.valueCents)}`],
       ]) {
-        p.text(k, dueX, p.y, { size: 12 });
-        p.text(v, dueX, p.y, { size: 12, align: "right", width: p.right - dueX });
-        p.y += 17;
+        p.text(k, dueX, dy, { size: 10.5 });
+        p.text(v, dueX, dy, { size: 10.5, align: "right", width: p.right - dueX });
+        dy += 15;
       }
     }
-    p.text(gift ? "AMOUNT DUE" : t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR", dueX, p.y, { size: 14, bold: true });
-    p.text(centsText(due.dueCents), dueX, p.y, { size: 14, bold: true, align: "right", width: p.right - dueX });
-    p.y += 19;
-    p.rule(dueX, p.y, p.right, 1);
-    p.rule(dueX, p.y + 2.5, p.right, 1);
-    p.y += 14;
+    p.rule(dueX, dy, p.right, 2);
+    p.text(gift ? "AMOUNT DUE" : t.complete ? "TOTAL DUE" : "TOTAL DUE SO FAR", dueX, dy + 8, { size: 11.5, bold: true });
+    p.text(centsText(due.dueCents), dueX, dy + 5, { size: 17, bold: true, align: "right", width: p.right - dueX });
+    dy += 27;
+    p.rule(dueX, dy, p.right, 1);
+    p.rule(dueX, dy + 2.5, p.right, 1);
+    p.y = Math.max(stop + 28, dy + 2.5) + 12;
 
     const paid = paidCents(i.payments ?? []);
     if (paid > BigInt(0)) {
@@ -195,24 +240,30 @@ export class InvoiceDrawer {
     }
     if (i.status === "void") p.write(`Void${i.void_reason ? `: ${i.void_reason}` : ""}. Not to be paid.`, { size: 11, bold: true, gap: 6 });
 
-    // NOTES, Received by, remit-to (when set), the footer note and the terms.
-    p.need(1.6 * IN, wm);
-    p.text("NOTES:", p.left, p.y, { size: 10, bold: true });
-    const notesH = i.memo ? p.para(i.memo, p.left + 0.6 * IN, p.y, p.inner - 0.6 * IN, { size: 10 }) : 12;
-    p.y += Math.max(notesH, 12) + 16;
+    // Notes and Received by side by side, then remit-to (when set), the footer note and the terms.
+    const gap = 12;
+    const boxW = req.received_by ? (p.inner - gap) / 2 : p.inner;
+    const memo = i.memo ? p.wrap(i.memo, boxW - 12, 9.5) : [];
+    const boxH = Math.max(0.55 * IN, 16 + memo.length * 12 + 6);
+    p.need(boxH + 0.7 * IN, wm);
+    p.y += 4;
+    p.rect(p.left, p.y, boxW, boxH, { border: LIGHT, thickness: 0.75 });
+    label("Notes", p.left + 6, p.y + 5);
+    memo.forEach((l, n) => p.text(l, p.left + 6, p.y + 16 + n * 12, { size: 9.5 }));
     if (req.received_by) {
-      p.text("Received by:", p.left, p.y, { size: 12, bold: true });
-      const sx = p.left + p.width("Received by:", 12, true) + 12;
-      p.rule(sx, p.y + 14, sx + 3.2 * IN, 1.25);
-      p.y += 30;
+      const rx = p.left + boxW + gap;
+      p.rect(rx, p.y, boxW, boxH, { border: LIGHT, thickness: 0.75 });
+      label("Received by", rx + 6, p.y + 5);
+      p.rule(rx + 6, p.y + boxH - 8, rx + boxW - 6, 1);
     }
+    p.y += boxH + 10;
     const remit = set?.remit_to?.trim() ?? "";
     if (remit && !gift) {
       p.write("Please send payment to", { size: 10, bold: true });
       p.write(remit, { size: 10, gap: 8 });
     }
-    if (set?.invoice_note) p.write(set.invoice_note, { size: 9.5, bold: true, align: "center", width: p.inner });
-    p.write(gift ? "No payment is due. This product was donated." : termsLine(s.terms), { size: 9.5, align: "center", width: p.inner });
+    if (set?.invoice_note) p.write(set.invoice_note, { size: 8.5, bold: true, align: "center", width: p.inner });
+    p.write(gift ? "No payment is due. This product was donated." : termsLine(s.terms), { size: 8.5, align: "center", width: p.inner });
 
     if (s.boxes) this.boxDetail(s);
   }

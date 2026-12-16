@@ -1109,7 +1109,19 @@ Printing a lot on every line pushed some invoices onto two pages and wasn't need
 
 **Sent invoices stay as sent.** Finalizing keeps the setting and the week's standard lot at that moment in `invoices.requirements` (`lot_mode`, `standard_lot`; `invoice_requirements_for()` and `invoices_keep_requirements()`), so changing the week's lot or a setting later never changes a finalized invoice. Invoices finalized before 12/15/26 kept no lot setting and print the old way (one lot in the header when every box shared it; several: each line its own). Drafts follow today's setting and the week's lot; a reopened invoice picks up the new layout.
 
-## 28. Navigation (Lucas, 12/15/26)
+## 28. How the invoice looks (Lucas, 12/15/26; no migration)
+
+Lucas approved a mockup of Redmond's 3007 invoice (`backups/invoice-redesign-20261215/`, not committed) and asked for "UVL" in the circle. The one invoice layout (section 20) now looks like this, on screen, in Print all and in the PDF (`InvoiceSheet.tsx`, `lib/pdf/invoice.ts`), for every customer:
+
+- **Top:** a green circle with "UVL" and the business name, with the address, phone and email on one line under it, top left. The title (INVOICE, DRAFT INVOICE, DONATION RECEIPT) top right in the brand green (#3b5e27), the origin line boxed under it. A green rule under both.
+- **Bill to and facts side by side:** BILL TO (the name after TO:, then the bill-to address) and STORE (name and number) on the left; Invoice no., Date, Supplier, Vendor no. and Lot no. in one block on the right. FROM no longer prints as its own block: it is the top line.
+- **Lines:** small grey column headings; the item name bold; box weights small and grey under it; a lot that differs from the header in small bold (section 27); numbers right-aligned; every other line lightly shaded.
+- **Totals together:** Total cases (Total boxes when cases are off) and Total lbs on the left, TOTAL DUE (AMOUNT DUE on a donation, with its value lines above) on the right, the largest text on the page.
+- **Bottom:** Notes and Received by (if on) in two boxes side by side, then remit-to (if set), the footer note and the terms, centered.
+
+Nothing on the invoice was added or dropped: every required item from section 20 still prints. Week 3007: all 20 invoices fit one page in the PDF (Redmond 3007-PCC12 had run to two); printed from the browser, Redmond measures 9.4 in of a 10.2 in page.
+
+## 29. Navigation (Lucas, 12/15/26)
 
 - **One list:** the top tabs, their pages and each page's own tabs are defined once, in `TABS` in `lib/auth/roles.ts`. The Setup pages come from `lib/setupSections.ts` (`SETUP_SECTIONS`), and the Reports tabs from `REPORT_TABS`. The section links under the top bar, the Reports tabs, the Setup list, the phone bar, More and the desktop menus all read it, so the labels can't drift apart.
 - **Every tab has its own address:** pages by their path (`/setup/routes`). Reports tabs by `/print?tab=week|reports|setup`: clicking a tab changes the address without reloading, so refresh and Back keep the tab. Plain `/print` opens the last tab used on that device.

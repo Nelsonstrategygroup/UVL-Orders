@@ -4079,6 +4079,212 @@ tr.zebra td,
   font-weight: 700;
   font-style: italic;
 }
+/* The invoice's look (12/15/26, Lucas OK'd the Redmond mockup): our name and the UVL
+   mark top left, the title top right, Bill to beside the facts, lines easy to read
+   across, totals together, Notes beside Received by. Same as lib/pdf/invoice.ts. */
+.inv-top2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18pt;
+  border-bottom: 2pt solid #3b5e27;
+  padding-bottom: 8pt;
+}
+.inv-brand {
+  display: flex;
+  gap: 9pt;
+  align-items: center;
+}
+.inv-logo {
+  width: 36pt;
+  height: 36pt;
+  flex: none;
+  border-radius: 50%;
+  background: #3b5e27;
+  color: #f7f5ea;
+  font-weight: 700;
+  font-size: 11.5pt;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.inv-brandname {
+  font-size: 15pt;
+  font-weight: 700;
+}
+.inv-brandaddr {
+  font-size: 8.5pt;
+  color: #555;
+}
+.inv-titleblock {
+  display: grid;
+  justify-items: end;
+  gap: 5pt;
+}
+.inv-bigword {
+  font-size: 22pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  color: #3b5e27;
+  text-align: right;
+}
+.inv-bigword-long {
+  font-size: 16pt;
+  letter-spacing: 0.04em;
+}
+.inv-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 18pt;
+  margin: 10pt 0 12pt;
+}
+.inv-label {
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #555;
+}
+.inv-who {
+  font-size: 11pt;
+  font-weight: 700;
+}
+.inv-store {
+  margin-top: 5pt;
+  font-size: 11pt;
+}
+.inv-top2,
+.inv-meta,
+.inv-sum,
+.inv-boxes2,
+.inv-foot {
+  line-height: 1.3;
+}
+.inv-facts2 {
+  border-collapse: collapse;
+  min-width: 2.6in;
+  font-size: 9.5pt;
+}
+.inv-facts2 th {
+  text-align: right;
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #555;
+  padding: 2pt 10pt 2pt 0;
+}
+.inv-facts2 td {
+  text-align: right;
+  font-weight: 700;
+  padding: 2pt 0;
+}
+.inv-facts2 tr + tr th,
+.inv-facts2 tr + tr td {
+  border-top: 1px solid #ddd;
+}
+.inv-lines {
+  font-size: 9.5pt;
+  font-variant-numeric: tabular-nums;
+}
+.inv-lines th {
+  font-size: 7.5pt;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #555;
+}
+.inv-lines td {
+  border-bottom: 1px solid #e2e2da;
+  padding: 3pt 5pt;
+  line-height: 1.25;
+}
+.inv-lines tr.inv-alt td {
+  background: #f3f3ee;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.inv-itemname {
+  font-weight: 600;
+}
+.inv-lines .inv-small {
+  font-size: 7.5pt;
+  color: #555;
+}
+.inv-lines .inv-weights {
+  font-style: normal;
+}
+.inv-lines .inv-lot {
+  font-weight: 700;
+  color: #000;
+}
+.inv-sum {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 18pt;
+  margin-top: 10pt;
+}
+.inv-counts {
+  display: flex;
+  gap: 20pt;
+}
+.inv-counts > div {
+  font-size: 8pt;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #555;
+}
+.inv-counts b {
+  display: block;
+  font-size: 13pt;
+  letter-spacing: 0;
+  color: #000;
+}
+.inv-duebox {
+  min-width: 3in;
+}
+.inv-sum .inv-due {
+  justify-content: space-between;
+  gap: 18pt;
+  margin-top: 4pt;
+  border-top: 2pt solid #000;
+  padding-top: 4pt;
+}
+.inv-sum .inv-due span + span {
+  font-size: 17pt;
+}
+.inv-sum .inv-giftline {
+  justify-content: space-between;
+  gap: 18pt;
+  font-size: 10.5pt;
+}
+.inv-boxes2 {
+  display: flex;
+  gap: 16pt;
+  margin-top: 16pt;
+}
+.inv-boxes2 > div {
+  flex: 1;
+  border: 1px solid #c9c9c0;
+  border-radius: 3pt;
+  padding: 5pt 7pt;
+  min-height: 0.55in;
+}
+.inv-sign2 {
+  border-bottom: 1pt solid #000;
+  height: 0.28in;
+}
+.inv-boxes2 + .inv-remit,
+.inv-boxes2 + .inv-foot {
+  margin-top: 10pt;
+}
+.inv-foot {
+  font-size: 8.5pt;
+}
 @media print {
   .inv-page {
     box-shadow: none;
@@ -4103,8 +4309,19 @@ tr.zebra td,
   }
   .inv-head,
   .inv-addr,
-  .inv-top {
+  .inv-top,
+  .inv-top2,
+  .inv-meta,
+  .inv-sum,
+  .inv-boxes2 {
     display: block;
+  }
+  .inv-titleblock {
+    justify-items: start;
+    margin-top: 8px;
+  }
+  .inv-boxes2 > div + div {
+    margin-top: 8px;
   }
   .inv-right {
     justify-items: start;
