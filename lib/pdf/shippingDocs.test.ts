@@ -205,7 +205,7 @@ describe("a location's PDF", () => {
     // The terms in words, as on the invoices customers know (12/9/26).
     expect(pages[1]).toContain("Payment is due 7 days after receipt of invoice.");
     expect(pages[1]).toContain("TOTAL DUE");
-    expect(pages[1]).toContain("SUPPLIER:");
+    expect(pages[1]).toContain("SUPPLIER UVL");
   });
 
   test("a finalized invoice has no DRAFT on it", async () => {
