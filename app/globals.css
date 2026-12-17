@@ -246,6 +246,24 @@
     font-size: 0.7rem;
     cursor: pointer;
   }
+  /* One line from 900 px up (12/17/26): the tabs keep their width and the
+     business name shortens instead; under 1100 px the tabs sit a little closer. */
+  .toptabs {
+    flex-shrink: 0;
+  }
+  @media (max-width: 1099px) {
+    .toptabs a {
+      padding-left: 0.5rem;
+      padding-right: 0.5rem;
+    }
+    .toptabs .navitem > a {
+      padding-right: 1rem;
+    }
+    .toptabs .navcaret {
+      width: 0.95rem;
+      padding-right: 0.2rem;
+    }
+  }
   .toptabs .navcaret[aria-expanded="true"] {
     background: rgba(244, 242, 230, 0.18);
   }
