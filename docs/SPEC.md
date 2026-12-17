@@ -250,6 +250,17 @@ Orders and Packing have no print or download buttons. The "Spreadsheet grid" lay
 - Order sheets: the customer's sheet for that week has a box at the very top, "Requested, confirm on the call" (Product, Comes in, Requested with "asked Oct 22", How many, Note); those products aren't listed again below. The sheet for the week a line was moved from ends with "Moved to next week: 12 packs Front Shanks".
 - "Same as last week", "Last order", and "What they usually buy" use confirmed lines only.
 
+### 5.8d Kathy's Order Sheets (Lucas, 12/15/26; migration 20261223000100; revert in `supabase/rollback`)
+
+A shorter printout of the order sheets, so Kathy doesn't search several pages per store. **The full order sheets are unchanged.**
+
+- **Where:** Reports, This week tab, Orders card, right after Order sheets: "Kathy's Order Sheets" (`/orders/sheet/kathy`). Same week picker, Open, Print and "Print all customers"; same access (Orders at View). Every customer is chosen to start.
+- **Which products (`lib/calc/kathySheet.ts`):** a product shows if that location ordered it (more than zero) in the **12 packing weeks before the week printed**, or it's already on this week's order (so a partly entered order prints in full). Only weeks marked "ordered" count. Shorted lines count (the order line keeps what was ordered). Donations don't count. Requested lines not yet confirmed stay in their own box at the top and don't count toward the list.
+- **The setting:** Setup > Order sheets, "Weeks to look back" (`app_settings.order_sheet_weeks`, 1 to 26, default 12; admins change it). 26 is the most because the week data loads 26 weeks of past orders.
+- **Layout:** the same header, columns, product names, groups and order as the full sheet. A group heading is left out when none of its products show. After the products, "Something else" blank lines (same style and height) fill to the bottom of the page. The page measures itself on screen (the sheet is Letter width there too) and works out how many lines fit. A list too long for one page runs onto a second page, which is filled the same way. Fewer than 2 lines left at the bottom starts the next page instead. A location with no orders gets the header and a full page of lines.
+- **Telling them apart:** the page footer reads "INV# 3007 · Kathy's, page 1 of 2". The title is the same as the full sheet's.
+- **First week (packing Dec 14, 2026):** 23 sheets, 26 pages. About 16 products fit on one page. Issaquah (21), Redmond (17) and Bothell (17) run to two pages. The full order sheets for the same week are about 68 pages (3 per customer).
+
 ### 5.9 Customers
 
 List with type, call day, last contact, and open follow-ups. Customer page: contacts with tap-to-call and email, standing notes (edit, save), "Log a contact" form (kind, what was said, follow-up date and note), and a history timeline that merges contact log entries with weekly orders. Edit details: name, type, call day, parent customer, active, contacts (add, remove). Admins also get **"Import customers from a spreadsheet"**: upload a CSV with columns `name, type, call_day, parent, contact_name, contact_role, phone, email, notes`, preview the rows, then import. Kathy is emailing her customer list, so this is needed in Phase 2.
@@ -1109,3 +1120,12 @@ Lucas approved a mockup of Redmond's 3007 invoice (`backups/invoice-redesign-202
 - **Bottom:** Notes and Received by (if on) in two boxes side by side, then remit-to (if set), the footer note and the terms, centered.
 
 Nothing on the invoice was added or dropped: every required item from section 20 still prints. Week 3007: all 20 invoices fit one page in the PDF (Redmond 3007-PCC12 had run to two); printed from the browser, Redmond measures 9.4 in of a 10.2 in page.
+
+## 29. Navigation (Lucas, 12/15/26)
+
+- **One list:** the top tabs, their pages and each page's own tabs are defined once, in `TABS` in `lib/auth/roles.ts`. The Setup pages come from `lib/setupSections.ts` (`SETUP_SECTIONS`), and the Reports tabs from `REPORT_TABS`. The section links under the top bar, the Reports tabs, the Setup list, the phone bar, More and the desktop menus all read it, so the labels can't drift apart.
+- **Every tab has its own address:** pages by their path (`/setup/routes`). Reports tabs by `/print?tab=week|reports|setup`: clicking a tab changes the address without reloading, so refresh and Back keep the tab. Plain `/print` opens the last tab used on that device.
+- **Desktop menus (`components/NavMenu.tsx`):** only on wide screens (900 px and up) with a mouse or trackpad. Phones and touch screens keep the plain tabs, the bottom bar and More, unchanged. A top tab with more than one page gets a small arrow. Hovering opens its menu after about 150 ms and closes it about 300 ms after the mouse leaves, so moving down into the menu keeps it open. Clicking the tab name still opens its page. One menu at a time; Esc or a click elsewhere closes it. The menu is lined up with the tab's right edge when it would run off the screen. The current page and tab are highlighted.
+- **What's listed:** each tab's pages, with a page's own tabs in its place: Reports lists This week, Reports, Setup checks; Setup lists its pages, then Users. Orders has one page, so no menu. Left out (views and filters, not places): Packing's To pack / Done / All, Orders' One customer at a time / Spreadsheet grid, Customers' Active / Inactive / All, and the Prices views.
+- **Keyboard:** Tab reaches each tab name and then its arrow button. Down arrow on either opens the menu on its first item, and Enter or Space on the arrow does too. Up and Down move through it, Home and End jump, Enter opens a page, and Esc closes it and returns to the arrow. ARIA: the arrow is a button with `aria-haspopup="menu"` and `aria-expanded`; the list is `role="menu"` with `menuitem` links. Enter on a tab name opens its page, as before.
+- **Access:** a menu lists only what the person can open (`navFor`, `canSee`, P&L Trends through `withTrends`). Hiding a page in a menu isn't the lock: `proxy.ts` and the database still check every page.

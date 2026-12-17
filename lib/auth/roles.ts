@@ -3,6 +3,8 @@
 // the same levels (migration 20261014000100), so hiding a screen is never
 // the only lock.
 
+import { SETUP_SECTIONS } from "../setupSections";
+
 export type Role = "admin" | "office" | "packing" | "viewer" | "billing";
 
 export const ROLES: Role[] = ["admin", "office", "packing", "viewer", "billing"];
@@ -86,8 +88,31 @@ export function permsFrom(json: unknown): Perms {
   return out;
 }
 
-/** A page inside a tab: who may open it (an area at View, any of several areas, or admins only). */
-export type Section = { href: string; label: string; area?: Area; anyOf?: Area[]; adminOnly?: boolean };
+/**
+ * A page inside a tab: who may open it (an area at View, any of several areas,
+ * or admins only). tabs: the page's own sub-categories, each with its own
+ * address, listed in the desktop menu instead of the page (12/15/26).
+ */
+export type Section = { href: string; label: string; area?: Area; anyOf?: Area[]; adminOnly?: boolean; tabs?: Section[] };
+
+/** The tabs on the Reports page, opened with /print?tab=... (12/15/26: each has its own address). */
+export const REPORT_TABS = [
+  { key: "week", label: "This week" },
+  { key: "reports", label: "Reports" },
+  { key: "setup", label: "Setup checks" },
+] as const;
+export type ReportTab = (typeof REPORT_TABS)[number]["key"];
+
+export function isReportTab(v: unknown): v is ReportTab {
+  return REPORT_TABS.some((t) => t.key === v);
+}
+
+/** Setup's pages, each at /setup/<slug>, with the same access as the Setup list. */
+const SETUP_PAGES: Section[] = SETUP_SECTIONS.map((s) => ({
+  href: `/setup/${s.slug}`,
+  label: s.title,
+  ...("area" in s ? { area: s.area } : { adminOnly: true }),
+}));
 
 /** One of the six tabs (Lucas, 11/17/26). */
 export type NavItem = {
@@ -180,7 +205,14 @@ export const TABS: TabDef[] = [
     icon: "☰",
     bottom: true,
     sub: "Order sheets, labels, manifests and spreadsheets, to open or download",
-    sections: [{ href: "/print", label: "Reports", area: "downloads" }],
+    sections: [
+      {
+        href: "/print",
+        label: "Reports",
+        area: "downloads",
+        tabs: REPORT_TABS.map((t) => ({ href: `/print?tab=${t.key}`, label: t.label, area: "downloads" as Area })),
+      },
+    ],
   },
   {
     key: "setup",
@@ -190,7 +222,7 @@ export const TABS: TabDef[] = [
     bottom: false,
     sub: "Products, parts, prices, invoicing and users",
     sections: [
-      { href: "/setup", label: "Setup", anyOf: ["setup", "prices", "invoices"] },
+      { href: "/setup", label: "Setup", anyOf: ["setup", "prices", "invoices"], tabs: SETUP_PAGES },
       { href: "/users", label: "Users", adminOnly: true },
     ],
   },
@@ -214,7 +246,7 @@ const ROUTES: Section[] = [
   { href: "/setup/lamb-cost", label: "P&L Setup", adminOnly: true },
   { href: "/setup/records", label: "Your records", adminOnly: true },
   { href: "/customers/import", label: "Import customers", adminOnly: true },
-  ...["products", "boxes", "parts", "instructions", "sizes", "pallets", "routes", "gtins", "le-trim", "processor"].map((slug) => ({
+  ...["products", "boxes", "parts", "instructions", "sizes", "pallets", "routes", "gtins", "le-trim", "processor", "order-sheets"].map((slug) => ({
     href: `/setup/${slug}`,
     label: "Operations setup",
     area: "setup" as Area,
@@ -235,7 +267,11 @@ export function canSee(perms: Perms, role: Role, s: Section): boolean {
 
 /** The tabs someone can open, each with only the sections they can open. A tab with none doesn't show. */
 export function navFor(perms: Perms, role: Role): NavItem[] {
-  return TABS.map((t) => ({ ...t, sections: t.sections.filter((s) => canSee(perms, role, s)) }))
+  const open = (s: Section) => canSee(perms, role, s);
+  return TABS.map((t) => ({
+    ...t,
+    sections: t.sections.filter(open).map((s) => (s.tabs ? { ...s, tabs: s.tabs.filter(open) } : s)),
+  }))
     .filter((t) => t.sections.length > 0)
     .map((t) => ({ ...t, href: t.sections[0].href }));
 }
@@ -318,4 +354,31 @@ export function withTrends(nav: NavItem[], on: boolean): NavItem[] {
 export function currentSection(sections: Section[], pathname: string): string | null {
   const hits = sections.filter((s) => under(pathname, s.href) || (s.href === "/carcass-weights" && under(pathname, "/weigh-sheets")));
   return hits.sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+}
+
+/**
+ * The desktop drop-down under a tab (12/15/26): its pages, with a page's own
+ * tabs listed in its place (Reports' tabs, Setup's pages). Only what the
+ * person can open (navFor has filtered it). A tab with one page and no
+ * sub-categories (Orders) gets no menu: an empty list.
+ */
+export function menuFor(item: NavItem): Section[] {
+  const items = item.sections.flatMap((s) => (s.tabs?.length ? s.tabs : [s]));
+  return items.length > 1 ? items : [];
+}
+
+/** The menu item for the page being shown ("/print" with tab "reports" is Reports > Reports), or null. */
+export function currentMenuItem(items: Section[], pathname: string, tab: string | null): string | null {
+  let best: string | null = null;
+  let bestLen = -1;
+  for (const it of items) {
+    const [path, query] = it.href.split("?");
+    const want = query ? new URLSearchParams(query).get("tab") : null;
+    const hit = want != null ? pathname === path && tab === want : under(pathname, path) || (path === "/carcass-weights" && under(pathname, "/weigh-sheets"));
+    if (hit && path.length > bestLen) {
+      best = it.href;
+      bestLen = path.length;
+    }
+  }
+  return best;
 }

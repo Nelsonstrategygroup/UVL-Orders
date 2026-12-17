@@ -3,6 +3,7 @@ import type { BoxSetup } from "../calc/boxes";
 
 import type { Part, Product, Qty, OrderStatus, HalfWholeOrder, FreezerEntry, OrderUnit, Units } from "../calc/types";
 import type { LastOrder } from "../calc/lastOrder";
+import type { RecentOrder } from "../calc/kathySheet";
 import type { CustomerType } from "../import/customers";
 import type { ContactRole } from "../calc/contacts";
 
@@ -38,6 +39,8 @@ export type AppSettings = {
   contact2_name?: string;
   contact2_phone?: string;
   contact2_email?: string;
+  /** Kathy's Order Sheets look back this many packing weeks (Setup > Order sheets; 12/15/26). */
+  order_sheet_weeks?: number;
 };
 
 /** A week's saved Le Trim plan (change request 10/25/26). */
@@ -230,6 +233,8 @@ export type WeekData = {
   lastWeek: Map<string, Order>;
   /** customer id -> their most recent order before this week ("Last order"); never ordered: missing. */
   lastOrder: Map<string, LastOrder>;
+  /** Orders marked "ordered" in the 26 weeks before this week, for Kathy's Order Sheets (lib/calc/kathySheet.ts). */
+  recent?: RecentOrder[];
   /** customer id -> lines requested for this week, not confirmed yet. */
   requests: Map<string, OrderRequest[]>;
   /** customer id -> lines moved from this week to next week ("Moved to next week: ..."). */
