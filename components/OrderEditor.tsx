@@ -29,6 +29,7 @@ import {
   qtyText,
   snapshot,
   STATUSES,
+  stepIn,
   stepNote,
   STATUS_LABEL,
   statusAfterLines,
@@ -299,7 +300,7 @@ export default function OrderEditor(props: OrderEditorProps) {
   /** Picked from "Add a product": put it with their usual cuts and start it at one step. */
   function pick(p: CatalogProduct) {
     setAdded((a) => (a.includes(p.id) ? a : [...a, p.id]));
-    if (!(lines[p.id] ?? 0)) setQty(p.id, p.order_step || 1);
+    if (!(lines[p.id] ?? 0)) setQty(p.id, stepIn(p, lineUnit(p.id, p, units)));
     setSearch("");
     // Bring the new line into view so they can change the amount.
     setTimeout(() => document.getElementById(`qty-${p.id}`)?.focus(), 50);
@@ -318,7 +319,7 @@ export default function OrderEditor(props: OrderEditorProps) {
   const row = (p: CatalogProduct) => {
     const shown = typing[p.id] ?? (lines[p.id] ? fmt(lines[p.id]) : "");
     const unit = lineUnit(p.id, p, units);
-    const step = p.order_step || 1;
+    const step = stepIn(p, unit);
     return (
       <div key={p.id}>
         <div className="step">

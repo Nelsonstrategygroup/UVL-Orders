@@ -26,6 +26,8 @@ export type PackProduct = {
   unit: string;
   sort: number;
   lb_per_unit: number | null;
+  /** A remainder up to this many lb goes in the last full box (Le Trim). Missing on a copy kept before 12/21/26. */
+  fold_in_lb?: number | null;
   /** Pieces in a pack (shanks: 2), so packs and pieces convert (11/10/26). Missing on a copy kept before then. */
   pieces_per_pack?: number | null;
   /** How many fit in one box; null if not known yet. */
@@ -498,6 +500,7 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
   const prods = ((must(products) as PackProduct[]) ?? []).map((x) => ({
     ...x,
     lb_per_unit: x.lb_per_unit == null ? null : num(x.lb_per_unit),
+    fold_in_lb: x.fold_in_lb == null ? null : num(x.fold_in_lb),
     pieces_per_pack: x.pieces_per_pack == null ? null : num(x.pieces_per_pack),
     per_box: x.per_box == null ? null : num(x.per_box),
     box_lb_min: x.box_lb_min == null ? null : num(x.box_lb_min),

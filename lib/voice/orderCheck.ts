@@ -4,14 +4,15 @@
 // the spoken names (product_aliases) and the location's recent orders.
 //
 // Problems (block saving): a product that can't be matched, a unit it isn't
-// sold in, an amount that isn't a positive number, a part pack or piece, or
-// an amount off the product's step (Le Trim: 10 lb steps).
-// Questions (ask first, don't block): several products fit, an amount far from
+// sold in, an amount that isn't a positive number, or a part pack or piece.
+// Questions (ask first, don't block): several products fit, an amount off the
+// product's step (Le Trim: 10 lb steps; since 12/21/26), an amount far from
 // what they usually order (more than 3 times, or under a third), an amount
 // that could be misheard (fifteen / fifty), single pieces of a pack product,
 // the same product twice, a location with no orders before, a customer whose
 // voice orders are checked with Kathy (customers.voice_check).
 
+import { stepIn } from "../orders";
 import { numberWords } from "./words";
 
 export type CatalogProduct = {
@@ -213,15 +214,15 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
       problems.push(`${name}: whole ${unit === "each" ? "pieces" : (UNIT_SAY[unit]?.[1] ?? unit)} only, not ${qty}.`);
       continue;
     }
-    const step = p.order_step && p.order_step > 1 ? p.order_step : null;
-    if (step && unit === p.unit && Math.abs(qty / step - Math.round(qty / step)) > 1e-9) {
+    // Off the product's step: asked about, never refused (Lucas, 12/21/26: other weights aren't blocked; 45 lb of Le Trim is one box).
+    const step = stepIn(p, unit);
+    if (step > 1 && Math.abs(qty / step - Math.round(qty / step)) > 1e-9) {
       const lo = Math.floor(qty / step) * step;
       const hi = lo + step;
       const plural = UNIT_SAY[unit]?.[1] ?? "";
-      problems.push(
-        `${name} comes in ${numberWords(step)}-${UNIT_SAY[unit]?.[0] ?? unit} steps. ${cap(`${lo > 0 ? `${numberWords(lo)} or ` : ""}${numberWords(hi)} ${plural}`.trim())}?`,
+      questions.push(
+        `${name} usually comes in ${numberWords(step)}-${UNIT_SAY[unit]?.[0] ?? unit} steps. ${cap(`${lo > 0 ? `${numberWords(lo)} or ` : ""}${numberWords(hi)} ${plural}`.trim())}, or is ${numberWords(qty)} right?`,
       );
-      continue;
     }
 
     const dup = lines.find((l) => l.product_id === p.id);

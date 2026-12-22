@@ -53,7 +53,7 @@ export async function loadCatalog(db: SupabaseClient): Promise<Catalog> {
     db
       .from("products")
       .select(
-        "id, name, short_name, unit, group_name, cut_spec_id, fresh_only, active, sort, note, alt_unit, lb_per_unit, pieces_per_pack, order_step, price_unit, bill_by_pack_size, packed_with, draws_from, fills_product_id, counts_toward_lambs, not_lamb, confirmed, per_box, fill_note, carcass, mohawk_item_no, label_name, spoken_name, box_lb_min, box_lb_max, pack_blanks, product_cut_specs(cut_spec_id, units_per_cut, sort)",
+        "id, name, short_name, unit, group_name, cut_spec_id, fresh_only, active, sort, note, alt_unit, lb_per_unit, fold_in_lb, pieces_per_pack, order_step, price_unit, bill_by_pack_size, packed_with, draws_from, fills_product_id, counts_toward_lambs, not_lamb, confirmed, per_box, fill_note, carcass, mohawk_item_no, label_name, spoken_name, box_lb_min, box_lb_max, pack_blanks, product_cut_specs(cut_spec_id, units_per_cut, sort)",
       )
       .order("sort")
       .order("name"),
@@ -77,6 +77,7 @@ export async function loadCatalog(db: SupabaseClient): Promise<Catalog> {
   const prodList: CatalogProduct[] = (must(products) as ProductRow[]).map(({ product_cut_specs, ...p }) => ({
     ...p,
     lb_per_unit: p.lb_per_unit == null ? null : num(p.lb_per_unit),
+    fold_in_lb: p.fold_in_lb == null ? null : num(p.fold_in_lb),
     pieces_per_pack: p.pieces_per_pack == null ? null : num(p.pieces_per_pack),
     order_step: num(p.order_step) || 1,
     per_box: p.per_box == null ? null : num(p.per_box),

@@ -69,6 +69,16 @@ export function typeQty(keys: string, start = ""): { text: string; qty: number }
 }
 
 /**
+ * What + and - go up by, in the unit the line is taken in: 6 packs of 5 lb
+ * ground lamb is 30 when it's entered in pounds.
+ */
+export function stepIn(p: { unit: string; order_step?: number | null; lb_per_unit?: number | null }, unit: string): number {
+  const step = p.order_step || 1;
+  if (step === 1 || unit === p.unit) return step;
+  return unit === "lb" && p.lb_per_unit ? step * p.lb_per_unit : 1;
+}
+
+/**
  * A gentle note when an amount isn't in the product's steps, instead of
  * changing what was typed: "Le Trim goes in 10 lb steps. Did you mean 80?"
  */

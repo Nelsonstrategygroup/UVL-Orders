@@ -500,7 +500,19 @@ Five types, largest first: MVM, Roll Stock, Jerky, White, Baby. White and Baby a
 - For products ordered in pieces or packs, `lb_per_unit` checks the cap. If `lb_per_unit` is blank, the box math still runs on the count, but the line shows "can't check weight".
 - A box's limit is the lowest of: its max count, what fits under its max lb, and what fits under the cap.
 - Products never share a box. For each order line: the smallest box that holds it all; if it takes more than one box, full boxes of the largest type the product fits in, then the smallest box that holds the rest.
+- **A small remainder goes in the last box (Lucas, 12/21/26):** `products.fold_in_lb`, 5 for Le Trim, blank for everything else (Setup > Products, "Extra lb the last box can take"). When what's left after the full boxes is that much or less, it goes in the last full box, as long as the box stays under the cap. Le Trim: 40 = one box, 45 = one box, 60 = 40 + 20, 70 = 40 + 30, 80 = 40 + 40, 85 = 40 + 45. Other weights are never blocked.
 - Required tests: 8 BNLS legs = MVM 6 + White 2; 12 cap-on racks = MVM 10 + White 2; Trim 6 lb packs never go over 45 lb in an MVM box.
+
+**Fixed box sizes (Lucas, 12/21/26; migration 20261225000100; revert in `supabase/rollback`).** Set in Setup > Boxes like any other limit:
+
+| Product | Box sizes | + and - go up by |
+|---|---|---|
+| Le Trim | 40 lb at most (45 with the remainder rule) | 10 lb |
+| Stew Meat | 10 lb only: 30 lb is 3 boxes and 3 labels | 10 lb |
+| Ground Lamb 5 lb | 30 lb (6 packs) to the case, any multiple; never an MVM box | 6 packs, or 30 lb when entered in pounds |
+| Ground Lamb 1 lb | 36 or 18 packs to the case (18 for smaller stores and restaurants) | 1 pack |
+
+An amount that isn't whole boxes is allowed. The order screen says so and suggests the nearest ("Stew Meat goes in 10 lb steps. Did you mean 20 or 30?"), and what's left over gets a smaller box. The + and - step follows the unit the line is entered in (`stepIn`). The 40 lb limit is Le Trim's only: Trim 5, 6 and 10 lb, Chops, Liver and Bones keep their own.
 
 ### 12.4 Shanks in packs
 
@@ -1031,8 +1043,8 @@ The staff voice agent can look up a store, read back its order, check a new one 
 
 **Products as they're said** (`lib/voice/orderCheck.ts`). A product matches by its name, short name, or another name in Setup > a product > "Other names people say" (`product_aliases`; one product per name; admins change them). Bone-in / BI, boneless / BLS / BNLS, cap-on and plurals are understood. The migration adds the prompt's names: bone-in legs, BLS / boneless legs, bone-in loin (Short Loin), cap-on racks, BLS / boneless shoulder, BLS / boneless loins, lean trim. "HLK" on its own is asked about (Heart, Liver or Kidney). When several products fit ("shanks", "trim", "ground lamb") the agent asks which.
 
-**Problems** (can't save): a product that can't be matched, a unit the product isn't sold in, an amount that isn't a positive number, part packs or pieces, an amount off the product's step (Le Trim: 10 lb steps, so 25 lb asks "twenty or thirty pounds?"), the same product twice in different units.
-**Questions** (ask, then save): the other of a teen / tens pair (15 or 50) when that one is nearer what they usually order; more than 3 times or under a third of what they usually order (the median of the store's last 8 orders in the past 26 weeks); single pieces of a pack product; a store with no orders before; a customer whose voice orders Kathy checks herself.
+**Problems** (can't save): a product that can't be matched, a unit the product isn't sold in, an amount that isn't a positive number, part packs or pieces, the same product twice in different units.
+**Questions** (ask, then save): an amount off the product's step (Le Trim: 10 lb steps, so 25 lb asks "twenty or thirty pounds, or is twenty-five right?"; it couldn't be saved until 12/21/26, when Lucas said other weights aren't blocked); the other of a teen / tens pair (15 or 50) when that one is nearer what they usually order; more than 3 times or under a third of what they usually order (the median of the store's last 8 orders in the past 26 weeks); single pieces of a pack product; a store with no orders before; a customer whose voice orders Kathy checks herself.
 
 **Customer setting: "voice orders: check with Kathy"** (`customers.voice_check`; on for Emerson). The agent tells the caller Kathy will check it and leaves her a note.
 

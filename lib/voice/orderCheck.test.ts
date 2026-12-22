@@ -85,8 +85,9 @@ describe("check_order", () => {
 
   it("Le Trim of 25 lb is flagged; 20 lb is fine (12/5 test 3)", () => {
     const bad = checkOrder([{ product: "le trim", quantity: 25, unit: "lb" }], CATALOG, ALIASES, ctx());
-    expect(bad.ok).toBe(false);
-    expect(bad.problems[0]).toMatch(/ten-pound steps\. Twenty or thirty pounds\?/);
+    // Asked about, not refused (12/21/26).
+    expect(bad.ok).toBe(true);
+    expect(bad.questions[0]).toMatch(/ten-pound steps\. Twenty or thirty pounds, or is twenty-five right\?/);
     expect(checkOrder([{ product: "le trim", quantity: 20, unit: "lb" }], CATALOG, ALIASES, ctx()).ok).toBe(true);
   });
 

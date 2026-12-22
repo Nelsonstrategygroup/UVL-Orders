@@ -191,6 +191,8 @@ export type ProductInput = {
   alt_unit: string | null;
   group_name: string;
   lb_per_unit: number | null;
+  /** Left out: unchanged. */
+  fold_in_lb?: number | null;
   pieces_per_pack: number | null;
   order_step: number;
   per_box: number | null;
@@ -262,6 +264,7 @@ export async function saveProduct(db: SupabaseClient, p: ProductInput): Promise<
     lb_per_unit: p.lb_per_unit,
     pieces_per_pack: p.pieces_per_pack,
     order_step: p.order_step,
+    ...(p.fold_in_lb !== undefined ? { fold_in_lb: p.fold_in_lb } : {}),
     per_box: p.per_box,
     mohawk_item_no: p.mohawk_item_no,
     label_name: p.label_name,

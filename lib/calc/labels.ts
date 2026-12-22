@@ -19,6 +19,8 @@ export type LabelProduct = {
   label_name?: string | null;
   unit: string;
   lb_per_unit?: number | null;
+  /** A remainder up to this many lb goes in the last full box (Le Trim). */
+  fold_in_lb?: number | null;
   group_name: string;
   sort: number;
   /** Packed in one box with the products of the same name (Organs); blank: on its own. */
