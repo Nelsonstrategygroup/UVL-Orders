@@ -160,20 +160,21 @@ export async function setWeekRoute(
 // ---------------------------------------------------------------------------
 // Who gets which shipping documents (party_documents, 12/8/26)
 // ---------------------------------------------------------------------------
-export type PartyDocRow = { id: string; party_id: string | null; customer_id: string | null; kind: DocTick; gets: boolean; reason: string };
+export type PartyDocRow = { id: string; party_id: string | null; customer_id: string | null; kind: DocTick; gets: boolean; reason: string; /** Only this customer (a chain: its stores). */ only_customer_id?: string | null };
 
 export async function loadPartyDocuments(db: SupabaseClient): Promise<PartyDocRow[]> {
-  const { data, error } = await db.from("party_documents").select("id, party_id, customer_id, kind, gets, reason");
+  const { data, error } = await db.from("party_documents").select("*");
   if (error) throw new Error(error.message);
   return (data ?? []) as PartyDocRow[];
 }
 
-/** Tick or untick a document for a party. Invoices need a reason (the price rule). */
-export async function setPartyDocument(db: SupabaseClient, partyId: string, kind: DocTick, gets: boolean, reason = ""): Promise<string | null> {
+/** Tick or untick a document for a party. Invoices need a reason (the price rule); a weight summary needs its customer. */
+export async function setPartyDocument(db: SupabaseClient, partyId: string, kind: DocTick, gets: boolean, reason = "", onlyCustomerId: string | null = null): Promise<string | null> {
   if (kind === "invoices" && gets && !reason.trim()) return "Say why this company gets invoices (prices) first.";
+  if (kind === "weight_summary" && gets && !onlyCustomerId) return "Pick whose weights to show first.";
   const found = await db.from("party_documents").select("id").eq("party_id", partyId).eq("kind", kind).maybeSingle();
   if (found.error) return msg(found.error);
-  const row = { gets, reason: reason.trim() };
+  const row = { gets, reason: reason.trim(), only_customer_id: gets ? onlyCustomerId : null };
   if (found.data) return msg((await db.from("party_documents").update(row).eq("id", (found.data as { id: string }).id)).error);
   return msg((await db.from("party_documents").insert({ party_id: partyId, kind, ...row })).error);
 }

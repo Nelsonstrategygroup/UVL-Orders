@@ -4,7 +4,7 @@
 //
 //   ?week=2026-12-07&to=party:<id>      one party's package (Save PDF)
 //   ?week=2026-12-07&to=location:<id>   one location's package
-//   ?week=2026-12-07&doc=<key>          one document (bol:..., labels:..., pl:..., inv:...)
+//   ?week=2026-12-07&doc=<key>          one document (bol:..., ws:..., labels:..., pl:..., inv:...)
 //   ?week=2026-12-07&all=1              Save all PDFs: a ZIP, one PDF per party and location
 //   ?week=2026-12-07&all=1&as=pdf       Print all: every package one after another, in one PDF
 //   &inline=1                           open in the browser (to print) instead of downloading
@@ -94,7 +94,7 @@ export async function GET(request: Request) {
     wanted = [pkg];
   } else if (docKey) {
     const d = weekDocs(w.input);
-    single = [...d.bols, ...d.labels, ...d.lists, ...d.invoices].find((x) => x.key === docKey) ?? null;
+    single = [...d.bols, ...d.summaries, ...d.labels, ...d.lists, ...d.invoices].find((x) => x.key === docKey) ?? null;
     if (!single) return text("That document isn't in this week.", 404);
     if (single.kind === "invoice" && !access.invoices) return text("Only people who can see invoices can open an invoice.", 403);
   } else return text("Say which documents: to, doc or all.", 400);

@@ -50,8 +50,8 @@ function week(boxes?: SdBox[]): ShippingWeek {
     routes: ROUTES,
     parties: new Map([party("HER", "Heritage"), party("PET", "Peterson"), party("PLY", "Plymouth Poultry"), party("COR", "Corfini Gourmet")]),
     locations: [
-      { id: "s2", name: "PCC #02 Kirkland", labelName: "PCC", labelLocation: "#02 Kirkland", routeId: "PP", deliveryDay: "Saturday" },
-      { id: "s10", name: "PCC #10 Issaquah", labelName: "PCC", labelLocation: "#10 Issaquah", routeId: "PP", deliveryDay: "Saturday" },
+      { id: "s2", name: "PCC #02 Kirkland", labelName: "PCC", labelLocation: "#02 Kirkland", chainId: "PCC", routeId: "PP", deliveryDay: "Saturday" },
+      { id: "s10", name: "PCC #10 Issaquah", labelName: "PCC", labelLocation: "#10 Issaquah", chainId: "PCC", routeId: "PP", deliveryDay: "Saturday" },
       { id: "kc", name: "Key City", labelName: "Key City", labelLocation: "", routeId: "PP", deliveryDay: "Saturday" },
       { id: "nw", name: "Newport Ave", labelName: "Newport Ave", labelLocation: "", routeId: "CG", deliveryDay: "Thursday" },
       { id: "em", name: "Emerson", labelName: "Emerson", labelLocation: "", routeId: null, deliveryDay: null },
@@ -264,5 +264,28 @@ describe("saved copies: the fingerprint (stage D)", () => {
     w2.input.boxes = w2.input.boxes.slice(1);
     const c = await pagesHash((await shippingPdf("Plymouth", pkgOf(w2, "PLY").docs, w2, new Map())).pages);
     expect(c).not.toBe(a);
+  });
+});
+
+describe("the weight summary page (12/21/26)", () => {
+  const withSummary = (w: ShippingWeek) => {
+    w.input.choices.push({ partyId: "PLY", customerId: null, kind: "weight_summary", gets: true, reason: "", onlyCustomerId: "PCC" });
+    return w;
+  };
+  test("page 2 of Plymouth's PDF, one page, no products or prices", async () => {
+    const w = withSummary(week());
+    const pages = all((await shippingPdf("Plymouth", pkgOf(w, "PLY").docs, w, new Map())).pages);
+    expect(pages[0]).toContain("BILL OF LADING");
+    expect(pages[1]).toContain("PCC weight summary - Inv 3006 - 2026-12-08");
+    expect(pages[1]).toContain("Page 1 of 1");
+    expect(pages[1]).toContain("(not included)");
+    expect(pages[1].match(/111\.50/g)).toHaveLength(2);
+    expect(pages[1]).not.toMatch(/\$|Racks|Legs|Key City|Totals don't match/);
+  });
+  test("a mismatch is on the page", async () => {
+    const w = withSummary(week());
+    w.input.boxes.push(box("s2", null, 5.5));
+    const pages = all((await shippingPdf("Plymouth", pkgOf(w, "PLY").docs, w, new Map())).pages);
+    expect(pages[1]).toContain("Totals don't match by 5.50 lb (1 case)");
   });
 });

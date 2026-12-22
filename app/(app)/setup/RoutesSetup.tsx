@@ -267,7 +267,7 @@ export default function RoutesSetup({ canEdit, isAdmin }: { canEdit: boolean; is
         </form>
       )}
 
-      <Parties parties={data.parties} canEdit={canEdit} after={after} routes={data.routes} docs={data.docs} />
+      <Parties parties={data.parties} canEdit={canEdit} after={after} routes={data.routes} docs={data.docs} locs={data.locs} />
 
       {data.changes && (
         <section className="mt-5">
@@ -665,12 +665,14 @@ function Parties({
   after,
   routes,
   docs,
+  locs,
 }: {
   parties: Party[];
   canEdit: boolean;
   after: (ok: string) => (err: string | null) => void;
   routes: Route[];
   docs: PartyDocRow[];
+  locs: Loc[];
 }) {
   const db = getDb();
   const [name, setName] = useState("");
@@ -694,7 +696,7 @@ function Parties({
         {[...shown]
           .sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name))
           .map((p) => (
-            <PartyRow key={p.id} p={p} canEdit={canEdit} after={after} routesOn={onRoute(p.id)} routes={routes} docs={docs} />
+            <PartyRow key={p.id} p={p} canEdit={canEdit} after={after} routesOn={onRoute(p.id)} routes={routes} docs={docs} locs={locs} />
           ))}
       </ul>
       {canEdit && (
@@ -733,6 +735,7 @@ function PartyRow({
   routesOn,
   routes,
   docs,
+  locs,
 }: {
   p: Party;
   canEdit: boolean;
@@ -740,6 +743,7 @@ function PartyRow({
   routesOn: string[];
   routes: Route[];
   docs: PartyDocRow[];
+  locs: Loc[];
 }) {
   const db = getDb();
   const save = (patch: Parameters<typeof updateParty>[2]) => void updateParty(db, p.id, patch).then(after("Saved"));
@@ -845,7 +849,7 @@ function PartyRow({
               />
             </label>
           </div>
-          <PartyDocs partyId={p.id} canEdit={canEdit} after={after} routes={routes} docs={docs} />
+          <PartyDocs partyId={p.id} canEdit={canEdit} after={after} routes={routes} docs={docs} locs={locs} />
           <div>
             <span className="lbl">Contacts</span>
             {p.contacts.length === 0 && <p className="small muted m-0">None yet.</p>}
@@ -885,7 +889,10 @@ function PartyRow({
 /**
  * The shipping documents a company gets (Office > Shipping documents), each
  * ticked by default as usual for its place on the routes. Invoices show
- * prices: ticking them asks why, and the reason is kept (12/2/26 price rule).
+ * prices: ticking them asks why, and the reason is kept (12/2/26 price rule),
+ * and whose, so one chain's invoices can go without everyone else's on the
+ * route. The weight summary is always one customer's, and is offered only for
+ * the last stop of a route (12/21/26).
  */
 function PartyDocs({
   partyId,
@@ -893,34 +900,51 @@ function PartyDocs({
   after,
   routes,
   docs,
+  locs,
 }: {
   partyId: string;
   canEdit: boolean;
   after: (ok: string) => (err: string | null) => void;
   routes: Route[];
   docs: PartyDocRow[];
+  locs: Loc[];
 }) {
   const db = getDb();
-  const choices = docs.map((d) => ({ partyId: d.party_id, customerId: d.customer_id, kind: d.kind, gets: d.gets, reason: d.reason }));
-  const [asking, setAsking] = useState(false);
+  const choices = docs.map((d) => ({ partyId: d.party_id, customerId: d.customer_id, kind: d.kind, gets: d.gets, reason: d.reason, onlyCustomerId: d.only_customer_id ?? null }));
+  const [asking, setAsking] = useState<"invoices" | "weight_summary" | null>(null);
   const [reason, setReason] = useState("");
+  const [whose, setWhose] = useState("");
   const state = (k: DocTick) => partyGets(partyId, k, { choices, routes });
   const invoices = state("invoices");
-  const save = (k: DocTick, gets: boolean, why = "") => void setPartyDocument(db, partyId, k, gets, why).then(after("Saved"));
+  const summary = state("weight_summary");
+  const save = (k: DocTick, gets: boolean, why = "", only: string | null = null) => void setPartyDocument(db, partyId, k, gets, why, only).then(after("Saved"));
+  // The customers on its routes: a chain once, for all its stores.
+  const mine = routes.filter((r) => r.active && r.legs.some((l) => l.to_party_id === partyId));
+  const isLast = mine.some((r) => r.legs.reduce((a, b) => (b.leg_no > a.leg_no ? b : a)).to_party_id === partyId);
+  const nameOf = (id: string | null) => locs.find((l) => l.id === id)?.name ?? "";
+  const customers = [...new Set(locs.filter((l) => l.active && mine.some((r) => r.id === l.route_id)).map((l) => l.parent_customer_id ?? l.id))]
+    .map((id) => ({ id, name: nameOf(id) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const ready = !!whose && (asking !== "invoices" || !!reason.trim());
+  const close = () => {
+    setAsking(null);
+    setReason("");
+    setWhose("");
+  };
   return (
     <div>
       <span className="lbl">Shipping documents they get</span>
       <div className="flex flex-wrap gap-x-4">
-        {DOC_TICKS.map((k) => (
+        {DOC_TICKS.filter((k) => k !== "weight_summary" || isLast || summary.gets).map((k) => (
           <label key={k} className="flex min-h-[44px] items-center gap-2">
             <input
               type="checkbox"
-              checked={k === "invoices" ? invoices.gets || asking : state(k).gets}
+              checked={state(k).gets || asking === k}
               disabled={!canEdit}
               onChange={(e) => {
-                if (k !== "invoices") return save(k, e.target.checked);
-                if (e.target.checked) return setAsking(true);
-                setAsking(false);
+                if (k !== "invoices" && k !== "weight_summary") return save(k, e.target.checked);
+                close();
+                if (e.target.checked) return setAsking(k);
                 save(k, false);
               }}
             />
@@ -928,26 +952,44 @@ function PartyDocs({
           </label>
         ))}
       </div>
-      {invoices.gets && !asking && <p className="small muted m-0">Gets invoices because: {invoices.reason}</p>}
+      {invoices.gets && asking !== "invoices" && (
+        <p className="small muted m-0">
+          Gets {invoices.onlyCustomerId ? `only ${nameOf(invoices.onlyCustomerId)}` : "every location's"} invoices because: {invoices.reason}
+        </p>
+      )}
+      {summary.gets && asking !== "weight_summary" && <p className="small muted m-0">Weight summary for: {nameOf(summary.onlyCustomerId)}</p>}
       {asking && (
         <form
           className="mt-1 flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!reason.trim()) return;
-            setAsking(false);
-            save("invoices", true, reason);
-            setReason("");
+            if (!ready) return;
+            save(asking, true, asking === "invoices" ? reason : "", whose === "all" ? null : whose);
+            close();
           }}
         >
           <label className="grid gap-1">
-            <span className="lbl m-0">Invoices show prices. Why does this company get them?</span>
-            <input className="field w-96!" value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
+            <span className="lbl m-0">{asking === "invoices" ? "Whose invoices?" : "Whose weights?"}</span>
+            <select className="field w-auto!" value={whose} onChange={(e) => setWhose(e.target.value)} autoFocus>
+              <option value="">Choose</option>
+              {customers.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+              {asking === "invoices" && <option value="all">Every location on its routes</option>}
+            </select>
           </label>
-          <button type="submit" className="btn" disabled={!reason.trim()}>
+          {asking === "invoices" && (
+            <label className="grid gap-1">
+              <span className="lbl m-0">Invoices show prices. Why does this company get them?</span>
+              <input className="field w-96!" value={reason} onChange={(e) => setReason(e.target.value)} />
+            </label>
+          )}
+          <button type="submit" className="btn" disabled={!ready}>
             Save
           </button>
-          <button type="button" className="btn ghost" onClick={() => (setAsking(false), setReason(""))}>
+          <button type="button" className="btn ghost" onClick={close}>
             Cancel
           </button>
         </form>

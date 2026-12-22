@@ -1,6 +1,7 @@
 // Who gets which shipping documents (migration 20261208000100), on a local
 // Postgres with every migration applied (PGlite).
 
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedDb } from "../ai/testing/migratedDb";
@@ -66,5 +67,22 @@ describe("party_documents", () => {
   test("changes are in the audit log", async () => {
     const r = await db.query<{ n: number }>(`select count(*)::int as n from public.audit_log where table_name = 'party_documents'`);
     expect(r.rows[0].n).toBeGreaterThan(0);
+  });
+});
+
+describe("the Plymouth package (20261224000100)", () => {
+  const PCC = "00000000-0000-4000-8000-0000000fd099";
+  test("invoices can be one customer's; a weight summary must name its customer", async () => {
+    expect(await as(ADMIN, `update public.party_documents set only_customer_id = '${PCC}' where party_id = '${PARTY}' and kind = 'invoices'`)).toBeNull();
+    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets) values ('${PARTY}', 'weight_summary', true)`)).toMatch(/check/);
+    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets, only_customer_id) values ('${PARTY}', 'weight_summary', true, '${PCC}')`)).toBeNull();
+  });
+  test("other documents can't be limited", async () => {
+    expect(await as(ADMIN, `update public.party_documents set only_customer_id = '${PCC}' where party_id = '${PARTY}' and kind = 'pallet_labels'`)).toMatch(/check/);
+  });
+  test("the undo turns a limited party's invoices off, never on for everyone", async () => {
+    await db.exec(readFileSync("supabase/rollback/20261224000100_revert.sql", "utf8"));
+    const r = await db.query<{ kind: string; gets: boolean }>(`select kind, gets from public.party_documents where party_id = '${PARTY}' and kind in ('invoices', 'weight_summary')`);
+    expect(r.rows).toEqual([{ kind: "invoices", gets: false }]);
   });
 });

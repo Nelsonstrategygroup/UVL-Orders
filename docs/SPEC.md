@@ -1129,3 +1129,23 @@ Nothing on the invoice was added or dropped: every required item from section 20
 - **What's listed:** each tab's pages, with a page's own tabs in its place: Reports lists This week, Reports, Setup checks; Setup lists its pages, then Users. Orders has one page, so no menu. Left out (views and filters, not places): Packing's To pack / Done / All, Orders' One customer at a time / Spreadsheet grid, Customers' Active / Inactive / All, and the Prices views.
 - **Keyboard:** Tab reaches each tab name and then its arrow button. Down arrow on either opens the menu on its first item, and Enter or Space on the arrow does too. Up and Down move through it, Home and End jump, Enter opens a page, and Esc closes it and returns to the arrow. ARIA: the arrow is a button with `aria-haspopup="menu"` and `aria-expanded`; the list is `role="menu"` with `menuitem` links. Enter on a tab name opens its page, as before.
 - **Access:** a menu lists only what the person can open (`navFor`, `canSee`, P&L Trends through `withTrends`). Hiding a page in a menu isn't the lock: `proxy.ts` and the database still check every page.
+
+## 30. The Plymouth Poultry package: PCC's invoices and weight summary (Lucas, 12/21/26; migration 20261224000100; revert in `supabase/rollback`)
+
+What Plymouth Poultry's shipping documents hold, in this order, however they come out (Print package, Save PDF, Print all, Save all PDFs):
+
+1. The bill of lading from Peterson.
+2. The PCC weight summary, always page 2.
+3. Each location on the route in pallet order: its packing list, then its full invoice. Key City and Port Townsend get a packing list only.
+
+**The price rule still holds.** Heritage, Peterson and Corfini never get an invoice or a price. Plymouth is the one exception, for PCC only, with the reason kept: "PCC requested full invoices with deliveries (12/21/26)". It is an approved, standing choice, so nothing warns about it each week.
+
+- **Whose invoices** (`party_documents.only_customer_id`): a company's invoices can be limited to one customer; a chain covers all its stores. Empty means every location on its routes. Setup > Routes asks whose and why before invoices can be ticked. The column is not a foreign key on purpose (a second link to `customers` breaks API embeds).
+- **Undo:** the rollback turns a limited company's invoices off. It never widens them to everyone.
+
+**The weight summary** (`weight_summary` in `party_documents`): one customer's cases and weight on a route, on one page. It names its customer, is offered only for the last company on a route, and has its own PDF link in the list. No products, no prices.
+
+- **By pallet:** each pallet with that customer's boxes, as named on the bill of lading ("Plymouth 3 of 3", P3), its stores, cases and weight. Other customers' boxes are never counted; a mixed pallet says "Non-PCC boxes on this pallet: 12 cases, 284.00 lb (not included)".
+- **By delivery:** each store on the route that week, in packing list order: store number, delivery date, pallet, cases, weight. Subtotals by date only when the dates differ. A store moved for one week moves on or off, as its packing list does.
+- **Weights** are the net box weights the bill of lading and packing lists use.
+- **The two totals must match.** If not, the page says "Totals don't match by X lb" in red, and Office > Shipping documents warns before printing. The usual cause is a box on no pallet. Boxes with no weight are warned about too.

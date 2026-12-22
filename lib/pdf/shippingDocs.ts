@@ -13,7 +13,7 @@ import type { InvoiceSheetProps } from "@/app/(app)/invoices/InvoiceSheet";
 
 import { lbWords } from "../calc/paperwork";
 import { sortLegs, type Route } from "../calc/routes";
-import { DOC_WORDS, type BolDoc, type PackingListDoc, type PalletLabelsDoc, type RouteStop, type SdContact, type ShipDoc } from "../calc/shippingDocs";
+import { DOC_WORDS, lbNumber, type BolDoc, type PackingListDoc, type PalletLabelsDoc, type RouteStop, type SdContact, type ShipDoc, type WeightSummaryDoc } from "../calc/shippingDocs";
 import { longDate, niceDate } from "../dates";
 import type { ShippingWeek } from "../db/shippingDocs";
 import { BLACK, GREY, hex, IN, WHITE, type PageText, PdfWriter } from "./layout";
@@ -51,6 +51,7 @@ export async function shippingPdf(
   const d = new Drawer(pdf, w);
   for (const doc of docs) {
     if (doc.kind === "bol") d.bol(doc);
+    else if (doc.kind === "weight_summary") d.weightSummary(doc);
     else if (doc.kind === "pallet_labels") d.labels(doc, opts.labelCopies ?? LABEL_COPIES);
     else if (doc.kind === "packing_list") d.packingList(doc);
     else {
@@ -235,6 +236,79 @@ class Drawer {
   }
 
   // -------------------------------------------------------------------------
+  // Weight summary (12/21/26): one chain's cases and weight by pallet and by
+  // delivery, on one page. No product, no prices.
+  // -------------------------------------------------------------------------
+  weightSummary(doc: WeightSummaryDoc) {
+    const p = this.pdf;
+    const color = this.route(doc.routeId)?.color;
+    const title = `${doc.chain} weight summary - ${inv(this.w.ctx.inv)} - ${doc.shipDate}`;
+    const head = () => this.band(color, title, "");
+    const onNew = () => {
+      head();
+      this.more(title);
+    };
+    p.startDoc(title);
+    p.addPage();
+    head();
+    p.write(`Route: ${doc.stops.map((s) => s.name).join(" > ")}`, { size: 10, gap: 8 });
+    if (doc.mismatch) p.write(doc.mismatch, { size: 13, bold: true, color: hex("#B00020"), gap: 6 });
+    if (doc.missing) p.write(`${plural(doc.missing, "box has", "boxes have")} no weight and ${doc.missing === 1 ? "isn't" : "aren't"} in the pounds.`, { size: 10, bold: true, gap: 6 });
+
+    p.write("By pallet", { size: 12, bold: true, gap: 3 });
+    p.table(
+      [
+        { label: "Pallet", width: 0.24 },
+        { label: "No.", width: 0.08 },
+        { label: `${doc.chain} stores`, width: 0.4 },
+        { label: "Cases", width: 0.1, align: "right" },
+        { label: "Weight (lb)", width: 0.18, align: "right" },
+      ],
+      [
+        ...doc.pallets.map((x) => ({
+          cells: [
+            `${x.name} of ${x.of}`,
+            x.tag,
+            x.otherCases ? `${x.stores}\nNon-${doc.chain} boxes on this pallet: ${plural(x.otherCases, "case")}, ${lbNumber(x.otherLb)} lb (not included)` : x.stores,
+            String(x.cases),
+            lbNumber(x.lb),
+          ],
+        })),
+        { cells: ["Total", "", plural(doc.pallets.length, "pallet"), String(doc.palletCases), lbNumber(doc.palletLb)], bold: true, shade: true },
+      ],
+      { onNew },
+    );
+    p.y += 14;
+
+    p.write("By delivery", { size: 12, bold: true, gap: 3 });
+    const dates = [...new Set(doc.stores.map((s) => s.deliveryDate ?? ""))].sort();
+    const row = (s: WeightSummaryDoc["stores"][number]) => ({
+      cells: [s.customer, s.storeNumber, s.deliveryDate ? longDate(s.deliveryDate) : "", s.pallets, String(s.cases), lbNumber(s.lb)],
+    });
+    // Subtotals only when the stores have different delivery dates.
+    const rows =
+      dates.length < 2
+        ? doc.stores.map(row)
+        : dates.flatMap((d) => {
+            const on = doc.stores.filter((s) => (s.deliveryDate ?? "") === d);
+            const lb = on.reduce((t, s) => t + s.lb, 0);
+            return [...on.map(row), { cells: [d ? longDate(d) : "No delivery date", "", "", "", String(on.reduce((t, s) => t + s.cases, 0)), lbNumber(lb)], bold: true }];
+          });
+    p.table(
+      [
+        { label: "Location", width: 0.31 },
+        { label: "Store no.", width: 0.1 },
+        { label: "Delivery", width: 0.2 },
+        { label: "Pallet", width: 0.13 },
+        { label: "Cases", width: 0.09, align: "right" },
+        { label: "Weight (lb)", width: 0.17, align: "right" },
+      ],
+      [...rows, { cells: ["Total", "", plural(doc.stores.length, "store"), "", String(doc.storeCases), lbNumber(doc.storeLb)], bold: true, shade: true }],
+      { onNew },
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Pallet labels: Letter landscape, one per pallet side (as Reports > Shipping).
   // -------------------------------------------------------------------------
   labels(doc: PalletLabelsDoc, copies: number) {
@@ -365,6 +439,8 @@ export function docTitle(doc: ShipDoc, invNo: string | null): string {
   const what =
     doc.kind === "bol"
       ? `${DOC_WORDS.bol} ${doc.number}`
+      : doc.kind === "weight_summary"
+        ? `${doc.chain} weight summary, ${doc.shipDate}`
       : doc.kind === "pallet_labels"
         ? `${doc.routeName} ${DOC_WORDS.pallet_labels.toLowerCase()}`
         : doc.kind === "packing_list"
