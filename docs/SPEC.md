@@ -1197,6 +1197,8 @@ What Plymouth Poultry's shipping documents hold, in this order, however they com
 - **Weights** are the net box weights the bill of lading and packing lists use.
 - **The two totals must match.** If not, the page says "Totals don't match by X lb" in red, and Office > Shipping documents warns before printing. The usual cause is a box on no pallet. Boxes with no weight are warned about too.
 
+**Who a bill of lading is for** (Lucas, 12/22/26): the company it ships to runs across the top at up to 48 pt, the biggest thing on the page, with who it ships from beside the address. The cross dock sheet prints the distributor, carrier and cross dock names large too.
+
 ## 31. The PCC check-off sheet, and invoices for Plymouth (Lucas, 12/22/26; migration 20261229000100; revert in `supabase/rollback`)
 
 Plymouth Poultry asked for one sheet listing every PCC case, so they can tick each one off by the weight on its label, and for the invoices, not the packing lists. Their shipping documents are now, in this order, however they come out (Print package, Save PDF, Print all, Save all PDFs):

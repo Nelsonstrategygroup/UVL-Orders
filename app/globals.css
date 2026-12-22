@@ -3290,6 +3290,12 @@ tr.zebra td,
   font-size: 13pt;
   line-height: 1.5;
 }
+/* The carrier's and cross dock's names, to read across a dock (Lucas, 12/22/26). */
+.cd-who {
+  font-size: 28pt;
+  font-weight: 800;
+  line-height: 1.15;
+}
 .cd-inv,
 .cm-inv {
   font-size: 22pt;

@@ -48,10 +48,10 @@ export function CrossDockSheet({ group, ctx }: { group: CrossDockGroup; ctx: Pap
       <div className="cd-meta">
         <div className="cd-meta-left">
           <div>
-            <b>Carrier:</b> {p.carrier || <span className="pw-line" />}
+            <b>Carrier:</b> {p.carrier ? <span className="cd-who">{p.carrier}</span> : <span className="pw-line" />}
           </div>
           <div>
-            <b>Cross dock:</b> {p.crossDock || <span className="pw-line" />}
+            <b>Cross dock:</b> {p.crossDock ? <span className="cd-who">{p.crossDock}</span> : <span className="pw-line" />}
           </div>
           <div>
             <b>Ship date:</b> {longDate(group.shipDate ?? shipDay(ctx.week))}
