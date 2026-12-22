@@ -199,6 +199,11 @@ function PackageRow({
               <a className="copy" href={docsUrl(week, { doc: d.key })} download>
                 PDF
               </a>
+              {d.kind === "check_off" && (
+                <a className="copy" href={docsUrl(week, { doc: d.key, asExcel: true })} download>
+                  Excel
+                </a>
+              )}
             </span>
           </li>
         ))}

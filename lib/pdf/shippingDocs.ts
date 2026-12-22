@@ -17,6 +17,7 @@ import { DOC_WORDS, lbNumber, type BolDoc, type PackingListDoc, type PalletLabel
 import { longDate, niceDate } from "../dates";
 import type { ShippingWeek } from "../db/shippingDocs";
 import { BLACK, GREY, hex, IN, WHITE, type PageText, PdfWriter } from "./layout";
+import { drawCheckOff } from "./checkOff";
 import { InvoiceDrawer } from "./invoice";
 
 export type InvoiceSheets = Map<string, InvoiceSheetProps>;
@@ -51,6 +52,7 @@ export async function shippingPdf(
   const d = new Drawer(pdf, w);
   for (const doc of docs) {
     if (doc.kind === "bol") d.bol(doc);
+    else if (doc.kind === "check_off") drawCheckOff(pdf, doc, w.ctx);
     else if (doc.kind === "weight_summary") d.weightSummary(doc);
     else if (doc.kind === "pallet_labels") d.labels(doc, opts.labelCopies ?? LABEL_COPIES);
     else if (doc.kind === "packing_list") d.packingList(doc);
@@ -439,6 +441,8 @@ export function docTitle(doc: ShipDoc, invNo: string | null): string {
   const what =
     doc.kind === "bol"
       ? `${DOC_WORDS.bol} ${doc.number}`
+      : doc.kind === "check_off"
+        ? `${doc.chain} check-off sheet, ${doc.shipDate}`
       : doc.kind === "weight_summary"
         ? `${doc.chain} weight summary, ${doc.shipDate}`
       : doc.kind === "pallet_labels"

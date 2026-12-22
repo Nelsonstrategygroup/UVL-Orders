@@ -4,7 +4,8 @@
 //
 //   ?week=2026-12-07&to=party:<id>      one party's package (Save PDF)
 //   ?week=2026-12-07&to=location:<id>   one location's package
-//   ?week=2026-12-07&doc=<key>          one document (bol:..., ws:..., labels:..., pl:..., inv:...)
+//   ?week=2026-12-07&doc=<key>          one document (bol:..., co:..., ws:..., labels:..., pl:..., inv:...)
+//   ?week=2026-12-07&doc=co:...&as=xlsx a check-off sheet as an Excel file
 //   ?week=2026-12-07&all=1              Save all PDFs: a ZIP, one PDF per party and location
 //   ?week=2026-12-07&all=1&as=pdf       Print all: every package one after another, in one PDF
 //   &inline=1                           open in the browser (to print) instead of downloading
@@ -28,6 +29,8 @@ import { sheetFor } from "@/app/(app)/invoices/sheet";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { shippingDocsAccess } from "@/lib/auth/roles";
 import { docFileName, packageFileName, packageSummary, priceProblems, shippingPackages, weekDocs, type ShipDoc, type ShipPackage } from "@/lib/calc/shippingDocs";
+import { checkOffExcelName, checkOffXlsx } from "@/lib/checkOffXlsx";
+import { XLSX_TYPE } from "@/lib/xlsx";
 import { keepCopy, loadSavedFile, pagesHash, versionFor } from "@/lib/db/documentPackages";
 import { loadInvoiceWeek } from "@/lib/db/invoiceWeek";
 import { loadCatalog, loadCustomers } from "@/lib/db/load";
@@ -94,7 +97,7 @@ export async function GET(request: Request) {
     wanted = [pkg];
   } else if (docKey) {
     const d = weekDocs(w.input);
-    single = [...d.bols, ...d.summaries, ...d.labels, ...d.lists, ...d.invoices].find((x) => x.key === docKey) ?? null;
+    single = [...d.bols, ...d.checkOffs, ...d.summaries, ...d.labels, ...d.lists, ...d.invoices].find((x) => x.key === docKey) ?? null;
     if (!single) return text("That document isn't in this week.", 404);
     if (single.kind === "invoice" && !access.invoices) return text("Only people who can see invoices can open an invoice.", 403);
   } else return text("Say which documents: to, doc or all.", 400);
@@ -121,6 +124,10 @@ export async function GET(request: Request) {
     "Cache-Control": "no-store",
   });
 
+  if (single && url.searchParams.get("as") === "xlsx") {
+    if (single.kind !== "check_off") return text("Only the check-off sheet comes as an Excel file.", 400);
+    return new Response((await checkOffXlsx(single, w.ctx)) as unknown as BodyInit, { headers: headers(XLSX_TYPE, checkOffExcelName(w.ctx.inv, single)) });
+  }
   if (single) {
     const out = await shippingPdf(docTitle(single, w.ctx.inv), [single], w, sheets, { labelCopies: copies });
     return new Response(out.bytes as unknown as BodyInit, { headers: headers("application/pdf", docFileName(w.ctx.inv, single)) });

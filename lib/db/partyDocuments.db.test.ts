@@ -70,6 +70,55 @@ describe("party_documents", () => {
   });
 });
 
+describe("the PCC check-off sheet (20261229000100)", () => {
+  const PCC = "00000000-0000-4000-8000-0000000fd098";
+  const PLY = "00000000-0000-4000-8000-0000000fd097";
+  const WHY = "Plymouth requested invoices, 12/22/26 (Lucas)";
+  type Row = { kind: string; gets: boolean; reason: string; whose: string | null };
+  const rows = async () => {
+    const r = await db.query<Row>(
+      `select d.kind, d.gets, d.reason, c.name as whose from public.party_documents d join public.parties p on p.id = d.party_id left join public.customers c on c.id = d.only_customer_id
+       where p.name = 'Plymouth Poultry' and d.kind <> 'bol' order by d.kind`,
+    );
+    return r.rows;
+  };
+  const others = async () => (await db.query(`select * from public.party_documents where party_id = '${PARTY}' order by id`)).rows;
+  const settings = () => /do \$\$[\s\S]*?end \$\$;/.exec(readFileSync("supabase/migrations/20261229000100_pcc_check_off.sql", "utf8"))![0];
+
+  test("a check-off sheet must name its customer", async () => {
+    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets) values ('${PARTY}', 'check_off', true)`)).toMatch(/check/);
+    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets, only_customer_id) values ('${PARTY}', 'check_off', true, '${PCC}')`)).toBeNull();
+    expect(await as(ADMIN, `delete from public.party_documents where party_id = '${PARTY}' and kind = 'check_off'`)).toBeNull();
+  });
+
+  test("Plymouth's settings, with the reason in the audit log; no other company's change", async () => {
+    await db.exec(`
+      insert into public.parties (id, name, code) select '${PLY}', 'Plymouth Poultry', 'PP' where not exists (select 1 from public.parties where name = 'Plymouth Poultry');
+      insert into public.customers (id, name) select '${PCC}', 'PCC' where not exists (select 1 from public.customers where name = 'PCC');
+    `);
+    const before = await others();
+    await db.exec(settings());
+    expect(await rows()).toEqual([
+      { kind: "check_off", gets: true, reason: "", whose: "PCC" },
+      { kind: "invoices", gets: true, reason: WHY, whose: null },
+      { kind: "packing_lists", gets: false, reason: WHY, whose: null },
+      { kind: "weight_summary", gets: false, reason: "", whose: null },
+    ]);
+    expect(await others()).toEqual(before);
+    const log = await db.query<{ n: number }>(`select count(*)::int as n from public.audit_log where table_name = 'party_documents' and new_data->>'kind' = 'invoices' and new_data->>'reason' = '${WHY}'`);
+    expect(log.rows[0].n).toBeGreaterThan(0);
+  });
+
+  test("the undo puts the 12/21 package back: PCC's invoices only", async () => {
+    await db.exec(readFileSync("supabase/rollback/20261229000100_revert.sql", "utf8"));
+    expect(await rows()).toEqual([
+      { kind: "invoices", gets: true, reason: "PCC requested full invoices with deliveries (12/21/26)", whose: "PCC" },
+      { kind: "packing_lists", gets: true, reason: "", whose: null },
+      { kind: "weight_summary", gets: true, reason: "", whose: "PCC" },
+    ]);
+  });
+});
+
 describe("the Plymouth package (20261224000100)", () => {
   const PCC = "00000000-0000-4000-8000-0000000fd099";
   test("invoices can be one customer's; a weight summary must name its customer", async () => {
