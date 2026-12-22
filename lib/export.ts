@@ -30,6 +30,7 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "user_permissions", order: ["user_id", "area"] },
   { table: "pallet_groups", order: ["id"] },
   { table: "lots", order: ["id"] },
+  { table: "day_lots", order: ["id"] },
   { table: "pallets", order: ["id"] },
   { table: "box_types", order: ["id"] },
   { table: "box_labels", order: ["week_id", "number"] },

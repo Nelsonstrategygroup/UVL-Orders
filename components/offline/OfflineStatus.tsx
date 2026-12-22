@@ -4,6 +4,7 @@
 // and Scan boxes (SPEC 11.7), when the data was last loaded with signal, and
 // anything the server refused (kept, with Try again or Remove).
 
+import { niceDate } from "@/lib/dates";
 import { formatWhen } from "@/lib/format";
 import { statusLine, type Queued } from "@/lib/offline/outbox";
 import { useOutbox } from "./OutboxProvider";
@@ -31,6 +32,8 @@ function describe(q: Queued): string {
       return `Pallet note "${a.pallet}"`;
     case "box":
       return `A box, ${a.box.weight} lb, lot ${a.box.lot}${a.box.serial ? `, serial ${a.box.serial}` : ""}`;
+    case "day-lot":
+      return `The lot for ${niceDate(a.day)}, ${a.lot}`;
     case "gtin-map":
       return `GTIN ${a.gtin}`;
     case "pallet-add":

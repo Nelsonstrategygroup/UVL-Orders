@@ -4,6 +4,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanFreezerBox } from "../calc/freezerOut";
 import type { DuplicateScanRow } from "../calc/notSaved";
+import type { DayLotRow } from "../scan/dayLot";
+import { addDays, todayISO } from "../dates";
 import { withSource } from "./source";
 
 export type GtinRow = { gtin: string; product_id: string; note: string; created_at: string };
@@ -32,6 +34,20 @@ export async function loadLots(db: SupabaseClient): Promise<LotRow[]> {
   const { data, error } = await db.from("lots").select("gtin, pack_date, lot").order("pack_date", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as LotRow[];
+}
+
+/** The day's lot, each time it was set or changed (12/21/26): today and the last few days. */
+export async function loadDayLots(db: SupabaseClient): Promise<DayLotRow[]> {
+  const { data, error } = await db
+    .from("day_lots")
+    .select("id, day, lot, old_lot, set_at, profiles(display_name)")
+    .gte("day", addDays(todayISO(), -7))
+    .order("set_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as unknown as (Omit<DayLotRow, "by"> & { profiles: { display_name: string } | null })[]).map(({ profiles, ...r }) => ({
+    ...r,
+    by: profiles?.display_name ?? "Someone",
+  }));
 }
 
 /** A pallet this week (scan-to-pallet routing, change request 10/26/26). */

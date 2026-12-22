@@ -15,7 +15,8 @@ import { loadPacking, type PackingData } from "@/lib/db/packing";
 import { normalizeShipKey } from "@/lib/calc/routes";
 import type { BoxSetup } from "@/lib/calc/boxes";
 import { loadBoxSetup } from "@/lib/db/boxes";
-import { loadEarlierBoxes, loadGtins, loadLots, loadPallets, loadRefusedScans, loadScanFreezerBoxes, type EarlierBox, type GtinRow, type LotRow, type PalletRow } from "@/lib/db/scanning";
+import type { DayLotRow } from "@/lib/scan/dayLot";
+import { loadDayLots, loadEarlierBoxes, loadGtins, loadLots, loadPallets, loadRefusedScans, loadScanFreezerBoxes, type EarlierBox, type GtinRow, type LotRow, type PalletRow } from "@/lib/db/scanning";
 import type { ScanFreezerBox } from "@/lib/calc/freezerOut";
 import type { DuplicateScanRow } from "@/lib/calc/notSaved";
 import { useOutbox } from "./OutboxProvider";
@@ -31,13 +32,15 @@ export type PackingBundle = {
   refusedScans: DuplicateScanRow[];
   /** Boxes in the freezer: one scanned on Scan boxes comes out of the freezer (11/30/26). */
   freezerBoxes: ScanFreezerBox[];
+  /** The day's lot, each time it was set or changed (12/21/26). */
+  dayLots: DayLotRow[];
 };
 
 const TIMEOUT_MS = 10000;
 // Only tables the database sends live changes for (supabase_realtime): naming
 // one it doesn't made the whole subscription fail, so Packing stopped updating
 // live (found 10/23/26).
-const LIVE = ["orders", "order_lines", "packing_lines", "packing_weights", "packing_orders", "packing_conflicts", "pallets", "pallet_shipments", "pallet_plan_lines", "pallet_customers", "freezer_boxes"];
+const LIVE = ["orders", "order_lines", "packing_lines", "packing_weights", "packing_orders", "packing_conflicts", "pallets", "pallet_shipments", "pallet_plan_lines", "pallet_customers", "freezer_boxes", "day_lots"];
 
 function timeout<T>(p: Promise<T>): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("The request timed out")), TIMEOUT_MS))]);
@@ -52,9 +55,9 @@ export function usePackingBundle(week: string) {
   const load = useCallback(
     async (d: SupabaseClient) => {
       try {
-        // The last two are safety checks: if one can't load, Packing still opens, with the phone's last copy of it.
+        // The last few are safety checks: if one can't load, Packing still opens, with the phone's last copy of it.
         const kept = await snapshotGet<PackingBundle>(key).catch(() => null);
-        const [packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes] = await timeout(
+        const [packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes, dayLots] = await timeout(
           Promise.all([
             loadPacking(d, week),
             loadGtins(d),
@@ -64,9 +67,10 @@ export function usePackingBundle(week: string) {
             loadEarlierBoxes(d, week).catch(() => kept?.value.earlierBoxes ?? []),
             loadRefusedScans(d).catch(() => kept?.value.refusedScans ?? []),
             loadScanFreezerBoxes(d).catch(() => kept?.value.freezerBoxes ?? []),
+            loadDayLots(d).catch(() => kept?.value.dayLots ?? []),
           ]),
         );
-        const bundle: PackingBundle = { packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes };
+        const bundle: PackingBundle = { packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes, dayLots };
         await snapshotSave(key, bundle).catch(() => undefined);
         reportOnline(true);
         return { bundle, savedAt: new Date().toISOString(), fromPhone: false };
@@ -86,6 +90,8 @@ export function usePackingBundle(week: string) {
           refusedScans: snap.value.refusedScans ?? [],
           // A copy kept before 11/30/26.
           freezerBoxes: snap.value.freezerBoxes ?? [],
+          // A copy kept before 12/21/26.
+          dayLots: snap.value.dayLots ?? [],
           // A copy kept before box weights (10/26/26).
           packing: {
             ...snap.value.packing,
@@ -167,6 +173,15 @@ export function usePackingBundle(week: string) {
         const bx = q.action.box;
         if (!lots.some((l) => l.gtin === bx.gtin && l.pack_date === bx.pack_date)) lots.push({ gtin: bx.gtin!, pack_date: bx.pack_date!, lot: bx.lot });
       }
+    // The day's lot set on this phone counts straight away.
+    const dayLots = [...(b.dayLots ?? [])];
+    for (const q of waiting)
+      if (q.action.type === "day-lot") {
+        const { type: _t, via: _v, ...row } = q.action;
+        void _t;
+        void _v;
+        dayLots.push({ ...row, by: null });
+      }
     // A freezer box matched to a label on this phone has that label until it uploads.
     const freezerBoxes = (b.freezerBoxes ?? []).map((fb) => {
       const q = waiting.find((x) => x.action.type === "freezer-label" && x.action.box_id === fb.id);
@@ -181,6 +196,7 @@ export function usePackingBundle(week: string) {
       earlierBoxes: b.earlierBoxes,
       refusedScans: b.refusedScans,
       freezerBoxes,
+      dayLots,
     } satisfies PackingBundle;
   }, [live.data, outbox.queue]);
 
