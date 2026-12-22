@@ -106,6 +106,7 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "freight_charges", order: ["id"] },
   { table: "freezer_takes", order: ["id"] },
   { table: "freezer_pulls", order: ["id"] },
+  { table: "box_returns", order: ["id"] },
   { table: "freezer_log", order: ["id"] },
   { table: "route_legs", order: ["id"] },
   { table: "week_routes", order: ["id"] },

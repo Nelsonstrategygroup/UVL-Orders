@@ -3,6 +3,7 @@
 
 import type { CountItem } from "../calc/freezer";
 import type { FreezerBoxRow, FreezerBundle } from "../db/freezer";
+import { pacificDate } from "../dates";
 import type { Queued } from "./outbox";
 
 export const isLocalBox = (b: Pick<FreezerBoxRow, "id">) => b.id.startsWith("local:");
@@ -12,6 +13,7 @@ export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBun
   const boxes = [...b.boxes];
   const onHand = { ...b.onHand };
   const gtins = [...b.gtins];
+  const held = [...b.held];
   let count = b.count;
   const items: CountItem[] = [...b.items];
   let waitingCount = 0;
@@ -47,6 +49,37 @@ export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBun
         count_in_box: x.count_in_box ?? null,
       });
       onHand[x.product_id] = (onHand[x.product_id] ?? 0) + x.qty;
+    } else if (a.type === "box-return") {
+      // Back in stock straight away, and no longer packed for the customer.
+      waitingAdds++;
+      const i = held.findIndex((h) => h.weightId === a.box.weightId);
+      if (i >= 0) held.splice(i, 1);
+      if (boxes.some((x) => x.client_id === a.client_id)) continue;
+      boxes.push({
+        id: `local:${a.client_id}`,
+        client_id: a.client_id,
+        product_id: a.box.productId,
+        qty: a.qty,
+        qty_left: a.qty,
+        weight_lb: a.box.weight,
+        gtin: a.box.gtin,
+        serial: a.box.serial,
+        serial_date: null,
+        case_no: null,
+        pack_date: a.box.packDate,
+        lot: a.box.lot,
+        product_confirmed: true,
+        source: "scan",
+        reason: "returned",
+        note: `From ${a.box.customer}`,
+        added_on: pacificDate(a.at),
+        week_id: "",
+        counts_as_income: false,
+        created_by: null,
+        created_at: a.at,
+        count_in_box: a.count_in_box,
+      });
+      onHand[a.box.productId] = (onHand[a.box.productId] ?? 0) + a.qty;
     } else if (a.type === "freezer-remove") {
       const i = boxes.findIndex((x) => x.client_id === a.client_id);
       if (i >= 0) {
@@ -99,5 +132,5 @@ export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBun
   }
   // Items of a count that's no longer the open one (another phone applied it) aren't shown.
   const shownItems = count ? items : [];
-  return { ...b, boxes, onHand, gtins, count, items: shownItems, waitingCount, waitingAdds };
+  return { ...b, boxes, onHand, gtins, held, count, items: shownItems, waitingCount, waitingAdds };
 }

@@ -15,7 +15,7 @@ import { byOldest, countWord, HOW_WORD } from "@/lib/calc/freezerView";
 import { fmt } from "@/lib/calc/num";
 import { centsText } from "@/lib/calc/prices";
 import { cents } from "@/lib/calc/pnl";
-import { niceDate } from "@/lib/dates";
+import { niceDate, pacificDate, weekName } from "@/lib/dates";
 import { confirmFreezerBox, setFreezerIncome, type FreezerScreenData } from "@/lib/db/freezer";
 
 type Box = FreezerScreenData["boxes"][number];
@@ -148,6 +148,7 @@ export function FreezerExtras({
                               type="checkbox"
                               className="h-5 w-5"
                               checked={b.counts_as_income}
+                              disabled={b.reason === "returned"}
                               onChange={(e) => void run(setFreezerIncome(db, b.id, e.target.checked), e.target.checked ? "Counts as freezer income" : "Doesn't count as freezer income")}
                             />
                             <span className="small">Week of {niceDate(b.week_id)}</span>
@@ -179,6 +180,58 @@ export function FreezerExtras({
           ) : (
             <div className="empty">No boxes recorded yet. Use Add to freezer or a freezer count.</div>
           )}
+        </section>
+      )}
+
+      {data.returns.length > 0 && (
+        <section className="panel mt-4">
+          <h3>Returned to inventory</h3>
+          <p className="small muted mt-0">Boxes that shipped and came back. The order and invoice they came from didn&apos;t change.</p>
+          <div className="overflow-x-auto">
+            <table className="simple">
+              <thead>
+                <tr>
+                  <th>Product</th>
+                  <th className="num">Lb</th>
+                  <th>Lot</th>
+                  <th>Packed</th>
+                  <th>From</th>
+                  <th>Returned</th>
+                  <th>Now</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.returns.map((r) => {
+                  const box = data.boxes.find((b) => b.id === r.freezer_box_id);
+                  const out = data.takes.filter((t) => t.box_id === r.freezer_box_id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        {nameOf(r.product_id)}
+                        <span className="small muted block">Serial {r.serial}</span>
+                      </td>
+                      <td className="num">{r.weight_lb ?? ""}</td>
+                      <td>{r.lot ?? ""}</td>
+                      <td className="small">{r.pack_date ? niceDate(r.pack_date) : ""}</td>
+                      <td>
+                        {r.customer_name}
+                        <span className="small muted block">
+                          {[r.invoice_number ? `INV ${r.invoice_number}` : "", `packing ${weekName(r.week_id)}`, r.pallet_tag ? `pallet ${r.pallet_tag}` : ""].filter(Boolean).join(" · ")}
+                        </span>
+                      </td>
+                      <td className="small">
+                        {niceDate(pacificDate(r.returned_at))}
+                        <span className="muted block">{r.returned_by_name}</span>
+                      </td>
+                      <td className="small">
+                        {box && box.qty_left > 0 ? "In the freezer" : out?.reason === "packed" ? `Shipped again ${niceDate(out.taken_on)}` : out ? `Taken out ${niceDate(out.taken_on)}` : ""}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </section>
       )}
 

@@ -55,7 +55,9 @@ import {
 } from "@/lib/calc/routing";
 import { shipToFor } from "@/lib/calc/routes";
 import { isLocal } from "@/lib/offline/outbox";
-import { boxName, onOrderAs, productsOnOrder } from "@/lib/calc/packTogether";
+import { hasShipped, type ReturnableBox } from "@/lib/calc/boxReturn";
+import ReturnBox, { sendReturn } from "@/components/freezer/ReturnBox";
+import { boxLabelProduct, boxName, onOrderAs, productsOnOrder } from "@/lib/calc/packTogether";
 import { notAssignedBoxes } from "@/lib/calc/notAssigned";
 import { planBoxes, type BoxSetup } from "@/lib/calc/boxes";
 import {
@@ -205,6 +207,8 @@ export default function ScanScreen() {
   const [fifoAsk, setFifoAsk] = useState<{ p: Pending; box: PullBox } | null>(null);
   // A box scanned again: shown as recorded, with That's right / Wrong store / Wrong pallet / Remove scan.
   const [dup, setDup] = useState<FoundBox | null>(null);
+  /** The box on the duplicate card is being returned to inventory (12/22/26). */
+  const [returning, setReturning] = useState(false);
   // Move a box: to another store and its pallet, or another pallet (opened with that choice first).
   const [moving, setMoving] = useState<{
     box: FoundBox;
@@ -272,7 +276,8 @@ export default function ScanScreen() {
     const known = new Map<string, string>(savedHere.current);
     for (const o of data.packing.orders)
       for (const w of o.weights)
-        if (w.gtin && w.serial)
+        // A box that came back isn't with that store any more: it's a freezer box now (12/22/26).
+        if (w.gtin && w.serial && !data.returned.has(w.id))
           known.set(`${w.gtin}:${w.serial}`, o.customerName);
     for (const w of data.packing.unassigned)
       if (w.gtin && w.serial)
@@ -637,6 +642,46 @@ export default function ScanScreen() {
     });
   }
 
+  /** A scanned-again box as Return to inventory needs it; null when it hasn't shipped, or has no store. */
+  function returnable(b: FoundBox): ReturnableBox | null {
+    if (!data || isLocal(b.w) || !b.w.gtin || !b.w.serial || !hasShipped(b.w.at, todayISO())) return null;
+    const o = b.orderId ? data.packing.orders.find((x) => x.id === b.orderId) : undefined;
+    const customer = b.earlier ? b.earlier.customer : o?.labelCustomer;
+    if (!customer) return null;
+    return {
+      weightId: b.w.id,
+      productId: data.packing.products.get(b.w.product_id)?.case_of ? b.w.product_id : boxLabelProduct(b.w),
+      gtin: b.w.gtin,
+      serial: b.w.serial,
+      weight: b.w.weight,
+      lot: b.w.lot,
+      packDate: b.earlier?.packDate ?? null,
+      customer,
+      week: b.earlier?.week ?? week,
+      at: b.w.at,
+    };
+  }
+
+  async function returnBox(b: ReturnableBox, count: number | null) {
+    const p = data?.packing.products.get(b.productId);
+    try {
+      await sendReturn(enqueue, b, p, count, "Scan boxes");
+    } catch {
+      setReturning(false);
+      return toast("Couldn't save on this phone. Try again.");
+    }
+    savedHere.current.delete(`${b.gtin}:${b.serial}`);
+    setReturning(false);
+    setDup(null);
+    goodScan();
+    show({
+      ok: true,
+      title: `${p?.name ?? "Box"} · ${fmt(b.weight)} lb`,
+      big: "In the freezer",
+      detail: `Returned from ${b.customer}. Lot ${b.lot ?? "not recorded"}. Their order and invoice didn't change.`,
+    });
+  }
+
   const onRead = (text: string) => {
     if (busy.current || question || manual || pending || dup || moving) return;
     busy.current = true;
@@ -860,8 +905,18 @@ export default function ScanScreen() {
           </div>
         )}
 
-        {dup?.earlier && !moving && (
+        {dup && returning && returnable(dup) && (
+          <ReturnBox
+            b={returnable(dup)!}
+            product={products.get(returnable(dup)!.productId)}
+            onReturn={(count) => void returnBox(returnable(dup)!, count)}
+            onCancel={() => setReturning(false)}
+          />
+        )}
+
+        {dup?.earlier && !moving && !returning && (
           <EarlierCard
+            onReturn={canPack && returnable(dup) ? () => setReturning(true) : undefined}
             b={dup}
             products={products}
             canPack={canPack}
@@ -870,8 +925,9 @@ export default function ScanScreen() {
           />
         )}
 
-        {dup && !dup.earlier && !moving && (
+        {dup && !dup.earlier && !moving && !returning && (
           <DupCard
+            onReturn={canPack && returnable(dup) ? () => setReturning(true) : undefined}
             b={dup}
             data={data}
             canPack={canPack}
@@ -1694,12 +1750,15 @@ function EarlierCard({
   b,
   products,
   canPack,
+  onReturn,
   onMove,
   onClose,
 }: {
   b: FoundBox;
   products: Map<string, PackProduct>;
   canPack: boolean;
+  /** It shipped to a store and can come back (12/22/26). */
+  onReturn?: () => void;
   onMove: () => void;
   onClose: () => void;
 }) {
@@ -1728,12 +1787,22 @@ function EarlierCard({
         <button type="button" className="bigbtn mt-0!" disabled={!canPack} onClick={onMove}>
           Move it to this week
         </button>
+        {onReturn && <ReturnButton onClick={onReturn} />}
         <button type="button" className="bigbtn alt mt-0!" onClick={onClose}>
           It&apos;s a different box
         </button>
       </div>
       <p className="small mt-2 mb-0">A different box has the wrong label. Type it in with Label won&apos;t scan.</p>
     </div>
+  );
+}
+
+function ReturnButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="bigbtn alt mt-0!" onClick={onClick}>
+      Return to inventory
+      <span className="block text-[0.9rem] font-normal">It shipped and came back</span>
+    </button>
   );
 }
 
@@ -1746,10 +1815,13 @@ function DupCard({
   onStore,
   onPallet,
   onRemove,
+  onReturn,
 }: {
   b: FoundBox;
   data: PackingBundle;
   canPack: boolean;
+  /** It shipped to a store and can come back (12/22/26). */
+  onReturn?: () => void;
   onRight: () => void;
   onStore: () => void;
   onPallet: () => void;
@@ -1815,6 +1887,7 @@ function DupCard({
         >
           Remove scan
         </button>
+        {onReturn && <ReturnButton onClick={onReturn} />}
       </div>
     </div>
   );

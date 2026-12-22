@@ -19,6 +19,8 @@ import type { DayLotRow } from "@/lib/scan/dayLot";
 import { loadDayLots, loadEarlierBoxes, loadGtins, loadLots, loadPallets, loadRefusedScans, loadScanFreezerBoxes, type EarlierBox, type GtinRow, type LotRow, type PalletRow } from "@/lib/db/scanning";
 import type { ScanFreezerBox } from "@/lib/calc/freezerOut";
 import type { DuplicateScanRow } from "@/lib/calc/notSaved";
+import { loadReturnedIds } from "@/lib/db/freezer";
+import { pacificDate } from "@/lib/dates";
 import { useOutbox } from "./OutboxProvider";
 
 export type PackingBundle = {
@@ -32,6 +34,8 @@ export type PackingBundle = {
   refusedScans: DuplicateScanRow[];
   /** Boxes in the freezer: one scanned on Scan boxes comes out of the freezer (11/30/26). */
   freezerBoxes: ScanFreezerBox[];
+  /** Packing rows whose box came back to inventory (12/22/26): scanning it again is a freezer box, not a double scan. */
+  returned: Set<string>;
   /** The day's lot, each time it was set or changed (12/21/26). */
   dayLots: DayLotRow[];
 };
@@ -57,7 +61,7 @@ export function usePackingBundle(week: string) {
       try {
         // The last few are safety checks: if one can't load, Packing still opens, with the phone's last copy of it.
         const kept = await snapshotGet<PackingBundle>(key).catch(() => null);
-        const [packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes, dayLots] = await timeout(
+        const [packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes, dayLots, returnedIds] = await timeout(
           Promise.all([
             loadPacking(d, week),
             loadGtins(d),
@@ -68,9 +72,10 @@ export function usePackingBundle(week: string) {
             loadRefusedScans(d).catch(() => kept?.value.refusedScans ?? []),
             loadScanFreezerBoxes(d).catch(() => kept?.value.freezerBoxes ?? []),
             loadDayLots(d).catch(() => kept?.value.dayLots ?? []),
+            loadReturnedIds(d).catch(() => [...(kept?.value.returned ?? [])]),
           ]),
         );
-        const bundle: PackingBundle = { packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes, dayLots };
+        const bundle: PackingBundle = { packing, gtins, lots, pallets, boxes, earlierBoxes, refusedScans, freezerBoxes, dayLots, returned: new Set(returnedIds) };
         await snapshotSave(key, bundle).catch(() => undefined);
         reportOnline(true);
         return { bundle, savedAt: new Date().toISOString(), fromPhone: false };
@@ -92,6 +97,8 @@ export function usePackingBundle(week: string) {
           freezerBoxes: snap.value.freezerBoxes ?? [],
           // A copy kept before 12/21/26.
           dayLots: snap.value.dayLots ?? [],
+          // A copy kept before 12/22/26.
+          returned: snap.value.returned ?? new Set<string>(),
           // A copy kept before box weights (10/26/26).
           packing: {
             ...snap.value.packing,
@@ -187,13 +194,32 @@ export function usePackingBundle(week: string) {
       const q = waiting.find((x) => x.action.type === "freezer-label" && x.action.box_id === fb.id);
       return q && q.action.type === "freezer-label" ? { ...fb, gtin: q.action.gtin, serial: q.action.serial } : fb;
     });
+    // A box returned on this phone is in the freezer straight away.
+    const returned = new Set(b.returned ?? []);
+    for (const q of waiting)
+      if (q.action.type === "box-return") {
+        const a = q.action;
+        returned.add(a.box.weightId);
+        if (!freezerBoxes.some((x) => x.gtin === a.box.gtin && x.serial === a.box.serial))
+          freezerBoxes.push({
+            id: `local:${a.client_id}`,
+            product_id: a.box.productId,
+            gtin: a.box.gtin,
+            serial: a.box.serial,
+            lot: a.box.lot,
+            weight_lb: a.box.weight,
+            count_in_box: a.count_in_box,
+            added_on: pacificDate(a.at),
+          });
+      }
     return {
+      returned,
       packing: applyQueue(b.packing, waiting),
       gtins,
       lots,
       pallets: pallets.sort((x, y) => x.created_at.localeCompare(y.created_at)),
       boxes: b.boxes,
-      earlierBoxes: b.earlierBoxes,
+      earlierBoxes: b.earlierBoxes.filter((x) => !returned.has(x.id)),
       refusedScans: b.refusedScans,
       freezerBoxes,
       dayLots,

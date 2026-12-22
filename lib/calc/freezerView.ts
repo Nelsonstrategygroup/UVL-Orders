@@ -235,6 +235,7 @@ export const HOW_WORD: Record<string, string> = {
   put_away: "Put away outside packing",
   leftover: "Leftover from packing",
   stock_in: "Stock-in count",
+  returned: "Returned to inventory",
   other: "Other",
 };
 
