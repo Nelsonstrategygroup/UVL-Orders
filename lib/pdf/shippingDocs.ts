@@ -475,7 +475,7 @@ export function docTitle(doc: ShipDoc, invNo: string | null): string {
     doc.kind === "bol"
       ? `${DOC_WORDS.bol} ${doc.number}`
       : doc.kind === "check_off"
-        ? `${doc.chain} check-off sheet, ${doc.shipDate}`
+        ? `${DOC_WORDS.check_off}, ${doc.shipDate}`
       : doc.kind === "weight_summary"
         ? `${doc.chain} weight summary, ${doc.shipDate}`
       : doc.kind === "pallet_labels"

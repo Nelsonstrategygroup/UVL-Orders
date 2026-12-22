@@ -352,10 +352,10 @@ describe("the Plymouth package (12/21/26): one chain's invoices, and its weight 
   });
 });
 
-describe("the PCC check-off sheet, and invoices instead of packing lists (12/22/26)", () => {
+describe("the check-off sheet, and invoices instead of packing lists (12/22/26)", () => {
   const WHY = "Plymouth requested invoices, 12/22/26 (Lucas)";
   const choices: SdInput["choices"] = [
-    { partyId: "PLY", customerId: null, kind: "check_off", gets: true, reason: "", onlyCustomerId: "PCC" },
+    { partyId: "PLY", customerId: null, kind: "check_off", gets: true, reason: "" },
     { partyId: "PLY", customerId: null, kind: "weight_summary", gets: false, reason: "", onlyCustomerId: null },
     { partyId: "PLY", customerId: null, kind: "packing_lists", gets: false, reason: WHY },
     { partyId: "PLY", customerId: null, kind: "invoices", gets: true, reason: WHY, onlyCustomerId: null },
@@ -370,10 +370,10 @@ describe("the PCC check-off sheet, and invoices instead of packing lists (12/22/
   test("bill of lading, sheet, PCC's invoices in the sheet's order, then the rest by name; no packing lists", () => {
     const p = pkgOf(shippingPackages(input({ choices })), "PLY")!;
     // Key City is on pallet 1, ahead of #02 on pallet 2, but its invoice comes after PCC's.
-    expect(keys(p)).toEqual(["bol:PP:3:2026-12-08", "co:PP:PCC", "inv:i-s10", "inv:i-s2", "inv:i-kc"]);
+    expect(keys(p)).toEqual(["bol:PP:3:2026-12-08", "co:PP", "inv:i-s10", "inv:i-s2", "inv:i-kc"]);
     expect(priceProblems(p)).toEqual([]);
     expect(p.docs.flatMap((d) => (d.kind === "invoice" ? [d.overrideReason] : []))).toEqual([WHY, WHY, WHY]);
-    expect(packageSummary(p.docs)).toBe("Bill of lading 3006-PP-3, PCC check-off sheet, 3 invoices");
+    expect(packageSummary(p.docs)).toBe("Bill of lading 3006-PP-3, check-off sheet, 3 invoices");
   });
 
   test("everyone else's package is the same as before; no other company gets a price", () => {
@@ -382,40 +382,58 @@ describe("the PCC check-off sheet, and invoices instead of packing lists (12/22/
     for (const p of rest(input({ choices }))) if (p.recipient.kind === "party") expect(p.docs.some((d) => SHOWS_PRICES[d.kind])).toBe(false);
   });
 
-  test("a column per store by pallet, heaviest first; other customers noted, not listed", () => {
+  const KC = ["", "Key City", [20.25]];
+  test("every case on the pallets, whoever it's for: the same cases and pounds as the bill of lading", () => {
     const x = input({ choices });
     expect(cells(x)).toEqual([
-      ["P1", [["10", "Issaquah", [41.5, 40]]]],
+      ["P1", [["10", "Issaquah", [41.5, 40]], KC]],
       ["P2", [["02", "Kirkland", [30, null]]]],
     ]);
     const d = sheet(x);
-    expect(d.groups.map((g) => [g.n, g.of, g.cases, g.lb, g.otherCases])).toEqual([[1, 2, 2, 81.5, 1], [2, 2, 2, 30, 0]]);
-    expect([d.chain, d.cases, d.lb, d.pallets, d.missing, d.offRoute, d.deliveryDates]).toEqual(["PCC", 4, 111.5, 2, 1, 0, ["2026-12-12"]]);
-    expect(shippingWarnings(x)).toContain("PCC check-off sheet: 1 box has no weight, so it prints with a blank line and the pounds are too low.");
-    expect(docLine(d, () => "")).toBe("PCC check-off sheet · 2 pallets, 4 cases, 111.50 lb");
-    expect(docFileName("3006", d)).toBe("Inv 3006 - PCC check-off sheet - 2026-12-08.pdf");
+    const bol = pkgOf(shippingPackages(x), "PLY")!.docs[0];
+    if (bol.kind !== "bol") throw new Error("page 1 isn't the bill of lading");
+    expect(d.groups.map((g) => [g.tag, g.n, g.of, g.cases, g.lb])).toEqual(bol.pallets.map((p) => [p.tag, p.n, p.of, p.cases, p.lb]));
+    expect([d.cases, d.lb, d.pallets, d.missing, d.unassigned, d.deliveryDates]).toEqual([bol.cases, bol.lb, 2, 1, 0, ["2026-12-12"]]);
+    expect(d.groups[0].columns.map((c) => c.chain)).toEqual(["PCC", ""]);
+    expect(shippingWarnings(x)).toContain("Check-off sheet: 1 box has no weight, so it prints with a blank line and the pounds are too low.");
+    expect(docLine(d, () => "")).toBe("Check-off sheet · 2 pallets, 5 cases, 131.75 lb");
+    expect(docFileName("3006", d)).toBe("Inv 3006 - Check-off sheet - 2026-12-08.pdf");
   });
 
   test("a store split across pallets, and a case on no pallet: every case once", () => {
     const x = input({ choices });
     x.boxes.push(box("s10", "P2", 12), box("s2", null, 5.5));
     expect(cells(x)).toEqual([
-      ["P1", [["10", "Issaquah", [41.5, 40]]]],
+      ["P1", [["10", "Issaquah", [41.5, 40]], KC]],
       ["P2", [["10", "Issaquah", [12]], ["02", "Kirkland", [30, null]]]],
       ["", [["02", "Kirkland", [5.5]]]],
     ]);
     const d = sheet(x);
-    expect([d.cases, d.pallets]).toEqual([6, 2]);
+    expect([d.cases, d.pallets]).toEqual([7, 2]);
     expect(keys(pkgOf(shippingPackages(x), "PLY")).filter((k) => k.startsWith("inv:"))).toEqual(["inv:i-s10", "inv:i-s2", "inv:i-kc"]);
     expect(shippingWarnings(x)).toContain("PCC #02 Kirkland: 1 box is on no pallet, so not on any bill of lading.");
   });
 
-  test("a store moved off the route this week leaves the sheet and the invoices; cases left on the pallet are warned about", () => {
+  test("a store moved off the route this week: its invoice leaves, but its cases still on the pallet stay on the sheet", () => {
     const x = input({ choices });
     x.locations = x.locations.map((l) => (l.id === "s2" ? { ...l, routeId: null } : l));
-    expect(cells(x)).toEqual([["P1", [["10", "Issaquah", [41.5, 40]]]]]);
-    expect(keys(pkgOf(shippingPackages(x), "PLY"))).toEqual(["bol:PP:3:2026-12-08", "co:PP:PCC", "inv:i-s10", "inv:i-kc"]);
-    expect(shippingWarnings(x)).toContain("PCC check-off sheet: 2 cases are on a Plymouth pallet for a store that isn't on that route this week. They're on the bill of lading but not on the sheet.");
+    expect(cells(x).at(-1)).toEqual(["P2", [["02", "Kirkland", [30, null]]]]);
+    expect(keys(pkgOf(shippingPackages(x), "PLY"))).toEqual(["bol:PP:3:2026-12-08", "co:PP", "inv:i-s10", "inv:i-kc"]);
+    expect(shippingWarnings(x)).toContain("PCC #02 Kirkland has boxes on P2, which isn't on its route this week.");
+    // Its boxes taken off too: it's gone from the sheet.
+    x.boxes = x.boxes.filter((b) => b.customerId !== "s2");
+    expect(cells(x)).toEqual([["P1", [["10", "Issaquah", [41.5, 40]], KC]]]);
+  });
+
+  test("a box on the pallet assigned to nobody is warned about", () => {
+    const x = input({ choices });
+    x.boxes.push(box(null, "P1", 9));
+    expect(sheet(x).cases).toBe(5);
+    expect(shippingWarnings(x)).toContain("Check-off sheet: 1 box on a Plymouth pallet isn't assigned to a store, so it's on neither the sheet nor the bill of lading.");
+  });
+
+  test("other routes' and direct pallets stay off", () => {
+    expect(JSON.stringify(sheet(input({ choices })))).not.toMatch(/Newport|Emerson|12\.4|43\.85/);
   });
 
   test("a store moved onto the route joins the sheet and the invoices", () => {
@@ -432,8 +450,8 @@ describe("the PCC check-off sheet, and invoices instead of packing lists (12/22/
     expect(keys(pkgOf(shippingPackages(x), "PLY")).slice(2)).toEqual(["inv:i-s10", "inv:i-kc"]);
   });
 
-  test("no customer picked: no sheet", () => {
-    const x = input({ choices: [{ ...choices[0], onlyCustomerId: null }] });
+  test("not ticked: no sheet", () => {
+    const x = input({ choices: [] });
     expect(pkgOf(shippingPackages(x), "PLY")!.docs.some((d) => d.kind === "check_off")).toBe(false);
   });
 });

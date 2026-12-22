@@ -1199,25 +1199,25 @@ What Plymouth Poultry's shipping documents hold, in this order, however they com
 
 **Who a bill of lading is for** (Lucas, 12/22/26): the company it ships to runs across the top at up to 48 pt, the biggest thing on the page, with who it ships from beside the address. The cross dock sheet prints the distributor, carrier and cross dock names large too.
 
-## 31. The PCC check-off sheet, and invoices for Plymouth (Lucas, 12/22/26; migration 20261229000100; revert in `supabase/rollback`)
+## 31. The check-off sheet, and invoices for Plymouth (Lucas, 12/22/26; migrations 20261229000100 and 20261230000100; revert in `supabase/rollback`)
 
-Plymouth Poultry asked for one sheet listing every PCC case, so they can tick each one off by the weight on its label, and for the invoices, not the packing lists. Their shipping documents are now, in this order, however they come out (Print package, Save PDF, Print all, Save all PDFs):
+Plymouth Poultry asked for one sheet listing every case, so they can tick each one off by the weight on its label, and for the invoices, not the packing lists. Their shipping documents are now, in this order, however they come out (Print package, Save PDF, Print all, Save all PDFs):
 
 1. The bill of lading from Peterson.
-2. The PCC check-off sheet, landscape.
+2. The check-off sheet, landscape.
 3. The invoice of every location on the Plymouth route that week: PCC's stores in the sheet's order, then everyone else by name (Key City, Port Townsend). Drafts are included and marked DRAFT. Void invoices aren't.
 
 No packing lists and no weight summary. Packing lists still print in every location's own package.
 
 **The price rule** (12/2/26) is overridden for Plymouth only, with the reason kept: "Plymouth requested invoices, 12/22/26 (Lucas)". Heritage, Peterson and Corfini never get an invoice or a price.
 
-**The check-off sheet** (`check_off` in `party_documents`; `lib/pdf/checkOff.ts`): it names one customer (a chain: its stores), and is offered only for the last company on a route. No product, box ID, lot or price.
+**The check-off sheet** (`check_off` in `party_documents`; `lib/pdf/checkOff.ts`): **every case on the route's pallets, whoever it's for**, because Plymouth checks in the whole load with it (it was PCC's cases only for a few hours). Its cases and pounds match the bill of lading, pallet by pallet. It's offered only for the last company on a route. No product, box ID, lot or price.
 
-- **A column per store**, under a band for its pallet, in packing list order. Each cell is a case's net weight, heaviest first, to cross off. No tick box or row number by the cases: they crowded the page (Lucas, 12/22/26). Then Boxes, lb and All here for each store, the total, and blanks to fill in.
+- **A column per store**, under a band for its pallet: a chain's stores first in packing list order, then everyone else (Key City, Port Townsend), headed by name. Each cell is a case's net weight, heaviest first, to cross off. No tick box or row number by the cases: they crowded the page (Lucas, 12/22/26). Then Boxes, lb and All here for each store, the total, and blanks to fill in.
 - **Every case once.** A store split across pallets has a column under each. Cases on no pallet of the route go last, under "Not on a Plymouth pallet". A case with no weight gets a blank line.
-- **Other customers' cases** on a pallet are only noted: "(+ 7 non-PCC cases not listed)".
+- **A box assigned to nobody** is on neither the sheet nor the bill of lading. Office > Shipping documents warns about it.
 - **Weights** are the net box weights the bill of lading and packing lists use.
-- **Moving a store** on or off the route for one week moves its column and its invoice. Cases left on the pallet are warned about on Office > Shipping documents, as are cases with no weight or no pallet.
+- **Moving a store** off the route for one week takes its invoice out. Cases still on a Plymouth pallet stay on the sheet, since Plymouth receives them, and are warned about, as are cases with no weight or no pallet.
 - **Size:** nothing under 9 pt. Up to 21 cases in a store and 18 stores fit one page. Past that it carries on to another page under the same headings, with the totals at the end.
 - **It reads in black and white:** heavy lines split the pallets, every other row is lightly shaded, and grey means the store has no more cases.
 - **Excel:** the same layout (`lib/checkOffXlsx.ts`), from its own link in the list. The weights are numbers, so they add up in Excel.

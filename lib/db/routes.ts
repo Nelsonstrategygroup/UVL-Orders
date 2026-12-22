@@ -4,7 +4,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sortLegs, sortRoutes, type PartyRole, type Route, type RouteLeg, type WeekRoute } from "../calc/routes";
-import { isCustomerDoc, type DocTick } from "../calc/shippingDocs";
+import type { DocTick } from "../calc/shippingDocs";
 
 export type PartyContact = { id: string; party_id: string; name: string; phone: string; email: string; sort: number };
 
@@ -168,10 +168,10 @@ export async function loadPartyDocuments(db: SupabaseClient): Promise<PartyDocRo
   return (data ?? []) as PartyDocRow[];
 }
 
-/** Tick or untick a document for a party. Invoices need a reason (the price rule); a check-off sheet or weight summary needs its customer. */
+/** Tick or untick a document for a party. Invoices need a reason (the price rule); a weight summary needs its customer. */
 export async function setPartyDocument(db: SupabaseClient, partyId: string, kind: DocTick, gets: boolean, reason = "", onlyCustomerId: string | null = null): Promise<string | null> {
   if (kind === "invoices" && gets && !reason.trim()) return "Say why this company gets invoices (prices) first.";
-  if (isCustomerDoc(kind) && gets && !onlyCustomerId) return "Pick whose weights to show first.";
+  if (kind === "weight_summary" && gets && !onlyCustomerId) return "Pick whose weights to show first.";
   const found = await db.from("party_documents").select("id").eq("party_id", partyId).eq("kind", kind).maybeSingle();
   if (found.error) return msg(found.error);
   const row = { gets, reason: reason.trim(), only_customer_id: gets ? onlyCustomerId : null };

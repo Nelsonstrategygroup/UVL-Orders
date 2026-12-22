@@ -85,9 +85,9 @@ describe("the PCC check-off sheet (20261229000100)", () => {
   const others = async () => (await db.query(`select * from public.party_documents where party_id = '${PARTY}' order by id`)).rows;
   const settings = () => /do \$\$[\s\S]*?end \$\$;/.exec(readFileSync("supabase/migrations/20261229000100_pcc_check_off.sql", "utf8"))![0];
 
-  test("a check-off sheet must name its customer", async () => {
-    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets) values ('${PARTY}', 'check_off', true)`)).toMatch(/check/);
-    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets, only_customer_id) values ('${PARTY}', 'check_off', true, '${PCC}')`)).toBeNull();
+  test("a check-off sheet lists every case, so it can't name a customer (20261230000100)", async () => {
+    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets, only_customer_id) values ('${PARTY}', 'check_off', true, '${PCC}')`)).toMatch(/check/);
+    expect(await as(ADMIN, `insert into public.party_documents (party_id, kind, gets) values ('${PARTY}', 'check_off', true)`)).toBeNull();
     expect(await as(ADMIN, `delete from public.party_documents where party_id = '${PARTY}' and kind = 'check_off'`)).toBeNull();
   });
 
@@ -97,9 +97,13 @@ describe("the PCC check-off sheet (20261229000100)", () => {
       insert into public.customers (id, name) select '${PCC}', 'PCC' where not exists (select 1 from public.customers where name = 'PCC');
     `);
     const before = await others();
+    // As it went live: 20261229 alone, then 20261230 on top.
+    await db.exec(readFileSync("supabase/rollback/20261230000100_revert.sql", "utf8"));
     await db.exec(settings());
+    expect((await rows())[0]).toEqual({ kind: "check_off", gets: true, reason: "", whose: "PCC" });
+    await db.exec(readFileSync("supabase/migrations/20261230000100_check_off_every_case.sql", "utf8"));
     expect(await rows()).toEqual([
-      { kind: "check_off", gets: true, reason: "", whose: "PCC" },
+      { kind: "check_off", gets: true, reason: "", whose: null },
       { kind: "invoices", gets: true, reason: WHY, whose: null },
       { kind: "packing_lists", gets: false, reason: WHY, whose: null },
       { kind: "weight_summary", gets: false, reason: "", whose: null },
@@ -110,6 +114,8 @@ describe("the PCC check-off sheet (20261229000100)", () => {
   });
 
   test("the undo puts the 12/21 package back: PCC's invoices only", async () => {
+    await db.exec(readFileSync("supabase/rollback/20261230000100_revert.sql", "utf8"));
+    expect((await rows())[0]).toEqual({ kind: "check_off", gets: true, reason: "", whose: "PCC" });
     await db.exec(readFileSync("supabase/rollback/20261229000100_revert.sql", "utf8"));
     expect(await rows()).toEqual([
       { kind: "invoices", gets: true, reason: "PCC requested full invoices with deliveries (12/21/26)", whose: "PCC" },
