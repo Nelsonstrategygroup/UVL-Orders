@@ -58,8 +58,8 @@ function input(over: Partial<SdInput> = {}): SdInput {
     routes: ROUTES,
     parties: new Map([party("HER", "Heritage"), party("PET", "Peterson"), party("PLY", "Plymouth Poultry"), party("COR", "Corfini Gourmet")]),
     locations: [
-      { id: "s2", name: "PCC #02 Kirkland", labelName: "PCC", labelLocation: "#02 Kirkland", routeId: "PP", deliveryDay: "Saturday" },
-      { id: "s10", name: "PCC #10 Issaquah", labelName: "PCC", labelLocation: "#10 Issaquah", routeId: "PP", deliveryDay: "Saturday" },
+      { id: "s2", name: "PCC #02 Kirkland", labelName: "PCC", labelLocation: "#02 Kirkland", chainId: "PCC", routeId: "PP", deliveryDay: "Saturday" },
+      { id: "s10", name: "PCC #10 Issaquah", labelName: "PCC", labelLocation: "#10 Issaquah", chainId: "PCC", routeId: "PP", deliveryDay: "Saturday" },
       { id: "kc", name: "Key City", labelName: "Key City", labelLocation: "", routeId: "PP", deliveryDay: "Saturday" },
       { id: "nw", name: "Newport Ave", labelName: "Newport Ave", labelLocation: "", routeId: "CG", deliveryDay: "Thursday" },
       { id: "em", name: "Emerson", labelName: "Emerson", labelLocation: "", routeId: null, deliveryDay: null },
@@ -151,7 +151,7 @@ describe("who gets what", () => {
 
 describe("the price rule", () => {
   test("only invoices show prices", () => {
-    expect(SHOWS_PRICES).toEqual({ bol: false, pallet_labels: false, packing_list: false, invoice: true });
+    expect(SHOWS_PRICES).toEqual({ bol: false, weight_summary: false, pallet_labels: false, packing_list: false, invoice: true });
   });
 
   test("no package of a shipper, carrier or cross dock holds a price", () => {
@@ -170,7 +170,7 @@ describe("the price rule", () => {
     const x = input({ choices: [{ partyId: "PLY", customerId: null, kind: "invoices", gets: true, reason: "PCC asked for copies" }] });
     const p = pkgOf(shippingPackages(x), "PLY")!;
     const inv = p.docs.filter((d) => d.kind === "invoice");
-    expect(inv.map((d) => d.key)).toEqual(["inv:i-s2", "inv:i-s10", "inv:i-kc"]);
+    expect(inv.map((d) => d.key)).toEqual(["inv:i-s10", "inv:i-kc", "inv:i-s2"]);
     expect(priceProblems(p)).toEqual([]);
   });
 
@@ -287,5 +287,67 @@ describe("saved copies", () => {
     expect(nextVersion({ version: 1, content_hash: "a" }, "a")).toEqual({ version: 1, isNew: false, revised: false });
     expect(nextVersion({ version: 1, content_hash: "a" }, "b")).toEqual({ version: 2, isNew: true, revised: true });
     expect(nextVersion({ version: 2, content_hash: "b" }, "b")).toEqual({ version: 2, isNew: false, revised: true });
+  });
+});
+
+describe("the Plymouth package (12/21/26): one chain's invoices, and its weight summary", () => {
+  const choices: SdInput["choices"] = [
+    { partyId: "PLY", customerId: null, kind: "invoices", gets: true, reason: "PCC requested full invoices with deliveries (12/21/26)", onlyCustomerId: "PCC" },
+    { partyId: "PLY", customerId: null, kind: "weight_summary", gets: true, reason: "", onlyCustomerId: "PCC" },
+  ];
+  const summary = (x: SdInput) => {
+    const d = pkgOf(shippingPackages(x), "PLY")!.docs[1];
+    if (d.kind !== "weight_summary") throw new Error("page 2 isn't the summary");
+    return d;
+  };
+
+  test("bill of lading, summary, then each packing list with its invoice; Key City's invoice stays out", () => {
+    const p = pkgOf(shippingPackages(input({ choices })), "PLY")!;
+    expect(keys(p)).toEqual(["bol:PP:3:2026-12-08", "ws:PP:PCC", "pl:s10", "inv:i-s10", "pl:kc", "pl:s2", "inv:i-s2"]);
+    expect(priceProblems(p)).toEqual([]);
+  });
+
+  test("nobody else gets a summary, an invoice or a price", () => {
+    for (const p of shippingPackages(input({ choices }))) {
+      if (p.recipient.id === "PLY") continue;
+      expect(p.docs.some((d) => d.kind === "weight_summary")).toBe(false);
+      if (p.recipient.kind === "party") expect(p.docs.some((d) => SHOWS_PRICES[d.kind])).toBe(false);
+    }
+  });
+
+  test("by pallet and by delivery agree; the other customer's boxes are noted, not counted", () => {
+    const d = summary(input({ choices }));
+    expect(d.chain).toBe("PCC");
+    expect(d.shipDate).toBe("2026-12-08");
+    expect(d.pallets.map((x) => [x.tag, x.n, x.of, x.cases, x.lb, x.otherCases, x.otherLb])).toEqual([
+      ["P1", 1, 2, 2, 81.5, 1, 20.25],
+      ["P2", 2, 2, 2, 30, 0, 0],
+    ]);
+    expect(d.stores.map((x) => [x.customerId, x.storeNumber, x.deliveryDate, x.pallets, x.cases, x.lb])).toEqual([
+      ["s10", "10", "2026-12-12", "P1", 2, 81.5],
+      ["s2", "02", "2026-12-12", "P2", 2, 30],
+    ]);
+    expect([d.palletCases, d.palletLb, d.storeCases, d.storeLb, d.mismatch, d.missing]).toEqual([4, 111.5, 4, 111.5, "", 1]);
+  });
+
+  test("a box on no pallet: the totals differ, on the page and as a warning", () => {
+    const x = input({ choices });
+    x.boxes.push(box("s2", null, 5.5));
+    expect(summary(x).mismatch).toBe("Totals don't match by 5.50 lb (1 case)");
+    expect(shippingWarnings(x)).toContain("PCC weight summary: Totals don't match by 5.50 lb (1 case). By pallet 111.50 lb, by delivery 117.00 lb.");
+  });
+
+  test("a store moved off the route this week leaves the summary, with its boxes", () => {
+    const x = input({ choices });
+    x.locations = x.locations.map((l) => (l.id === "s2" ? { ...l, routeId: null } : l));
+    x.boxes = x.boxes.filter((b) => b.customerId !== "s2");
+    const d = summary(x);
+    expect(d.stores.map((s) => s.customerId)).toEqual(["s10"]);
+    expect([d.palletLb, d.storeLb, d.mismatch]).toEqual([81.5, 81.5, ""]);
+  });
+
+  test("no customer picked: no summary", () => {
+    const x = input({ choices: [{ ...choices[1], onlyCustomerId: null }] });
+    expect(pkgOf(shippingPackages(x), "PLY")!.docs.some((d) => d.kind === "weight_summary")).toBe(false);
   });
 });

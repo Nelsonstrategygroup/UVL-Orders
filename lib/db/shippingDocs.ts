@@ -58,7 +58,7 @@ export async function loadShippingWeek(db: SupabaseClient, week: string): Promis
       db.from("parties").select("*, party_contacts(name, phone, email, sort)"),
       db.from("routes").select("*, route_legs(*)"),
       db.from("week_routes").select("customer_id, route_id, note").eq("week_id", week),
-      db.from("party_documents").select("party_id, customer_id, kind, gets, reason"),
+      db.from("party_documents").select("*"),
       db.from("products").select("id, name"),
       db.from("orders").select("customer_id").eq("week_id", week),
       db.from("packing_weights").select(`${BOX_COLS}, orders!inner (customer_id, week_id)`).eq("orders.week_id", week),
@@ -94,8 +94,8 @@ export async function loadShippingWeek(db: SupabaseClient, week: string): Promis
       },
     ]),
   );
-  const choices: SdChoice[] = (must(choicesRes, "who gets what") as { party_id: string | null; customer_id: string | null; kind: SdChoice["kind"]; gets: boolean; reason: string | null }[]).map(
-    (c) => ({ partyId: c.party_id, customerId: c.customer_id, kind: c.kind, gets: c.gets, reason: c.reason ?? "" }),
+  const choices: SdChoice[] = (must(choicesRes, "who gets what") as { party_id: string | null; customer_id: string | null; kind: SdChoice["kind"]; gets: boolean; reason: string | null; only_customer_id?: string | null }[]).map(
+    (c) => ({ partyId: c.party_id, customerId: c.customer_id, kind: c.kind, gets: c.gets, reason: c.reason ?? "", onlyCustomerId: c.only_customer_id ?? null }),
   );
   const productName = new Map((must(productsRes, "products") as { id: string; name: string }[]).map((p) => [p.id, p.name]));
 
@@ -127,6 +127,7 @@ export async function loadShippingWeek(db: SupabaseClient, week: string): Promis
         name: labelCustomer(c.name, parent?.name),
         labelName: parent ? parent.name.trim() : c.name.trim(),
         labelLocation: parent ? c.name.trim() : "",
+        chainId: c.parent_customer_id,
         routeId: routeIdFor(c.id, byId, weekRoutes),
         // A store with no day of its own takes its chain's.
         deliveryDay: c.delivery_day ?? parent?.delivery_day ?? null,
@@ -134,7 +135,7 @@ export async function loadShippingWeek(db: SupabaseClient, week: string): Promis
       };
     })
     .sort((a, b) => a.sortName.localeCompare(b.sortName, undefined, { numeric: true, sensitivity: "base" }))
-    .map((l) => ({ id: l.id, name: l.name, labelName: l.labelName, labelLocation: l.labelLocation, routeId: l.routeId, deliveryDay: l.deliveryDay }));
+    .map((l) => ({ id: l.id, name: l.name, labelName: l.labelName, labelLocation: l.labelLocation, chainId: l.chainId, routeId: l.routeId, deliveryDay: l.deliveryDay }));
 
   // Pallets: a ship-to from before routes goes on the route ending at its distributor.
   const routeOf = routeOfParty(routes);
