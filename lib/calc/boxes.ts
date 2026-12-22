@@ -9,6 +9,8 @@
 // - One box when one box holds it all: the smallest that does. Otherwise full
 //   boxes of the largest type the product fits in, then the smallest box that
 //   holds the rest.
+// - A small remainder can go in the last full box instead (fold_in_lb: Le Trim
+//   5 lb, so 45 is one box and 85 is 40 + 45), never over the box cap (12/21/26).
 // - Only confirmed limits (status "ok") are used. A box Kathy hasn't confirmed
 //   ("needs_checking") is treated as not used (Lucas, 10/21/26); a line is a
 //   problem only when no box at all can be used for it.
@@ -25,7 +27,13 @@ export type BoxLimit = {
   status: "ok" | "does_not_fit" | "needs_checking";
   note?: string;
 };
-export type BoxedProduct = { name: string; unit: string; lb_per_unit?: number | null };
+export type BoxedProduct = {
+  name: string;
+  unit: string;
+  lb_per_unit?: number | null;
+  /** Pounds left over, up to this many, go in the last full box. Null or missing: never. */
+  fold_in_lb?: number | null;
+};
 
 export type PlannedBox = { typeId: string; typeName: string; amount: number; /** Pounds in the box, when known. */ lb: number | null };
 
@@ -105,7 +113,12 @@ export function planBoxes(amount: number, p: BoxedProduct, limits: BoxLimit[], t
   const full = Math.floor((amount + EPS) / big.cap);
   for (let i = 0; i < full; i++) plan.boxes.push(box(big, big.cap));
   const rest = Math.round((amount - full * big.cap) * 100) / 100;
-  if (rest > EPS) {
+  const restLb = lbOf(rest);
+  const lastLb = lbOf(big.cap + rest);
+  const folds = !!p.fold_in_lb && restLb != null && lastLb != null && restLb <= p.fold_in_lb + EPS && lastLb <= capLb + EPS;
+  if (rest > EPS && folds) {
+    plan.boxes[plan.boxes.length - 1] = box(big, Math.round((big.cap + rest) * 100) / 100);
+  } else if (rest > EPS) {
     plan.boxes.push(box(smallestHolding(rest)!, rest));
   }
   return plan;

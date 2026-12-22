@@ -28,6 +28,7 @@ const blank = {
   lb_per_unit: null as number | null,
   pieces_per_pack: null as number | null,
   order_step: 1,
+  fold_in_lb: null as number | null | undefined,
   per_box: null as number | null,
   mohawk_item_no: "",
   label_name: "",
@@ -76,6 +77,7 @@ export default function EditProduct({
     lb: numText(start.lb_per_unit),
     perPack: numText(start.pieces_per_pack),
     step: fmt(start.order_step || 1),
+    fold: numText(start.fold_in_lb),
     perBox: numText(start.per_box),
     boxMin: numText(start.box_lb_min),
     boxMax: numText(start.box_lb_max),
@@ -108,6 +110,7 @@ export default function EditProduct({
 
   async function save() {
     if (!f.name.trim()) return setError("Add the name customers see.");
+    if (num(f.fold) > 20) return setError("The extra pounds in the last box can't be more than 20.");
     if (num(f.boxMin) > 0 && num(f.boxMax) > 0 && num(f.boxMin) > num(f.boxMax))
       return setError("The normal box weight's low end is more than its high end.");
     setBusy(true);
@@ -121,6 +124,7 @@ export default function EditProduct({
       lb_per_unit: num(f.lb) > 0 ? num(f.lb) : null,
       pieces_per_pack: num(f.perPack) > 0 ? num(f.perPack) : null,
       order_step: num(f.step) > 0 ? num(f.step) : 1,
+      fold_in_lb: num(f.fold) > 0 ? num(f.fold) : null,
       per_box: num(f.perBox) > 0 ? num(f.perBox) : null,
       mohawk_item_no: f.mohawk_item_no.trim(),
       label_name: f.label_name.trim(),
@@ -265,6 +269,13 @@ export default function EditProduct({
           </label>
           <input id="pr-step" className="field num" inputMode="decimal" value={f.step} onChange={(e) => set("step", clean(e.target.value))} />
           <p className="small muted mt-1 mb-0">For example 10 for Le Trim (10, 20, 30 lb).</p>
+        </div>
+        <div className="min-w-[140px] flex-1">
+          <label className="lbl" htmlFor="pr-fold">
+            Extra lb the last box can take
+          </label>
+          <input id="pr-fold" className="field num" inputMode="decimal" value={f.fold} onChange={(e) => set("fold", clean(e.target.value))} />
+          <p className="small muted mt-1 mb-0">For example 5 for Le Trim: 45 lb goes in one box, not 40 and 5. Blank: a box of its own.</p>
         </div>
         <div>
           <label className="lbl" htmlFor="pr-label">

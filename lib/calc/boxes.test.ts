@@ -77,6 +77,52 @@ describe("the split rule", () => {
   });
 });
 
+describe("fixed box sizes (Lucas, 12/21/26)", () => {
+  const trim = { name: "Le Trim", unit: "lb", fold_in_lb: 5 };
+  const sizes = (n: number, p: Parameters<typeof plan>[1], limits: BoxLimit[], cap = 45) => planBoxes(n, p, limits, TYPES, cap).boxes.map((b) => b.amount);
+
+  it("Le Trim: 40 lb a box, and 5 lb or less left over goes in the last one", () => {
+    const want: [number, number[]][] = [[40, [40]], [45, [45]], [60, [40, 20]], [70, [40, 30]], [80, [40, 40]], [85, [40, 45]], [125, [40, 40, 45]]];
+    for (const [n, boxes] of want) expect(sizes(n, trim, LE_TRIM)).toEqual(boxes);
+  });
+
+  it("any other weight still works, and no box goes over the cap", () => {
+    expect(sizes(43.5, trim, LE_TRIM)).toEqual([43.5]);
+    expect(sizes(46, trim, LE_TRIM)).toEqual([40, 6]);
+    for (let n = 1; n <= 300; n++) {
+      const b = sizes(n, trim, LE_TRIM);
+      expect(b.reduce((s, x) => s + x, 0)).toBe(n);
+      expect(Math.max(...b)).toBeLessThanOrEqual(45);
+    }
+    // A lower cap in Setup wins over the fold.
+    expect(sizes(45, trim, LE_TRIM, 42)).toEqual([40, 5]);
+  });
+
+  it("a product with no fold keeps a small box for the rest", () => {
+    expect(sizes(45, { name: "Trim", unit: "lb" }, LE_TRIM)).toEqual([40, 5]);
+  });
+
+  it("Stew Meat: 10 lb boxes only", () => {
+    const stew = [no("mvm"), no("roll-stock"), no("jerky"), no("white"), ok("baby", 10)];
+    const p = { name: "Stew Meat", unit: "lb" };
+    expect(sizes(30, p, stew)).toEqual([10, 10, 10]);
+    expect(sizes(40, p, stew)).toEqual([10, 10, 10, 10]);
+    expect(sizes(25, p, stew)).toEqual([10, 10, 5]);
+  });
+
+  it("Ground Lamb 5 lb: 30 lb to the case; 1 lb: 36 or 18", () => {
+    const g5 = [no("mvm"), ok("roll-stock", 6), ok("jerky", 4), ok("white", 3), ok("baby", 2)];
+    const p5 = { name: "Ground Lamb 5 lb", unit: "pack", lb_per_unit: 5 };
+    expect(planBoxes(6, p5, g5, TYPES, 45).boxes.map((b) => b.lb)).toEqual([30]);
+    expect(planBoxes(12, p5, g5, TYPES, 45).boxes.map((b) => b.lb)).toEqual([30, 30]);
+    expect(planBoxes(18, p5, g5, TYPES, 45).boxes.map((b) => b.lb)).toEqual([30, 30, 30]);
+    const g1 = [no("mvm"), ok("roll-stock", 36), no("jerky"), ok("white", 18), no("baby")];
+    const p1 = { name: "Ground Lamb 1 lb", unit: "pack", lb_per_unit: 1 };
+    expect(sizes(108, p1, g1)).toEqual([36, 36, 36]);
+    expect(sizes(54, p1, g1)).toEqual([36, 18]);
+  });
+});
+
 describe("what goes in red", () => {
   it("no confirmed box at all", () => {
     const p = plan(10, { name: "Denver Ribs", unit: "lb" }, DENVER);

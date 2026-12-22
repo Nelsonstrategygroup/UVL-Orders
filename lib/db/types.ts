@@ -78,6 +78,8 @@ export type CatalogProduct = Product & {
   unit: string;
   alt_unit: OrderUnit | null;
   lb_per_unit: number | null;
+  /** A remainder up to this many lb goes in the last full box (Le Trim 5); null: never. */
+  fold_in_lb?: number | null;
   pieces_per_pack: number | null;
   order_step: number;
   /** How many fit in one box, in the product's own unit; null if not known yet. */
