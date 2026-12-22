@@ -6,6 +6,7 @@ import { orderGridReportPrint, type GridReportPrint } from "@/lib/orderGridRepor
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { displayName, orderingCustomers, sortByDisplayName } from "@/lib/calc/customers";
 import { halfWholeNeeds } from "@/lib/calc/halfWhole";
+import { orderable } from "@/lib/calc/caseItems";
 import { groupProducts } from "@/lib/calc/products";
 import { countUnit } from "@/lib/calc/units";
 import { currentWeek, packingMonday, todayISO, weekName } from "@/lib/dates";
@@ -181,7 +182,8 @@ async function buildTable(kind: ReportKind, x: ReportInput): Promise<BuiltReport
     }
     case "order-grid": {
       // The same customers and products as the grid on Orders.
-      const shown = groupProducts(catalog.products.filter((p) => p.active)).flatMap((g) => g.products);
+      const used = new Set([...data.orders.values()].flatMap((o) => Object.keys(o.lines).filter((k) => o.lines[k])));
+      const shown = groupProducts(catalog.products.filter((p) => orderable(p) || (p.active && used.has(p.id)))).flatMap((g) => g.products);
       const list = sortByDisplayName(orderingCustomers(customers.list), customers.byId);
       return {
         table: orderGridTable(list, customers.byId, data.orders, shown),
@@ -310,7 +312,7 @@ async function buildTable(kind: ReportKind, x: ReportInput): Promise<BuiltReport
     case "freezer": {
       const { need, onHand } = halfWholeNeeds(data.freezer, data.halfWhole, catalog.parts, catalog.products);
       const products = catalog.products
-        .filter((p) => !p.fresh_only && (p.active || (onHand[p.id] ?? 0) !== 0))
+        .filter((p) => !p.fresh_only && !p.case_of && (p.active || (onHand[p.id] ?? 0) !== 0))
         .map((p) => ({ ...p, countUnit: countUnit(p, catalog.parts) }));
       // On hand today: this week's number.
       const now = currentWeek();

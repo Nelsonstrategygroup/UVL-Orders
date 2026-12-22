@@ -6,7 +6,7 @@
 // shipping document PDFs on the server (12/8/26).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { loadCharges, loadCustomerBilling, loadFreight, loadInvoiceSettings, loadPriceChecks, loadPrices } from "./invoicing";
+import { loadCharges, loadCustomerBilling, loadFreight, loadInvoiceSettings, loadBillingPrices, loadPriceChecks } from "./invoicing";
 import { loadFingerprints, loadWeekBoxes, loadWeekInvoices, loadWeekPacking, syncDrafts } from "./invoices";
 import { weekStandardLot } from "../calc/invoiceLots";
 import { loadItemCodes, loadRequirementRows, loadWarningOverrides } from "./invoiceRequirements";
@@ -18,7 +18,7 @@ export async function loadInvoiceWeek(db: SupabaseClient, week: string, opts: { 
   const [invoices, fingerprints, prices, charges, priceChecks, billing, settings, weekRow, boxes, packing, freight, requirementRows, itemCodes, overrides] = await Promise.all([
     loadWeekInvoices(db, week),
     loadFingerprints(db, week),
-    loadPrices(db),
+    loadBillingPrices(db),
     loadCharges(db),
     loadPriceChecks(db),
     loadCustomerBilling(db),

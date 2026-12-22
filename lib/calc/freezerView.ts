@@ -17,6 +17,8 @@ export type ViewProduct = {
   active: boolean;
   fresh_only: boolean;
   packed_with?: string | null;
+  /** A case item: its stock is kept as this product, so it never has its own row. */
+  case_of?: string | null;
 };
 
 export type ViewBox = {
@@ -172,7 +174,7 @@ export function freezerRows(input: {
     const fromOrders = ordersHold[p.id] ?? 0;
     const held = (input.need[p.id] ?? 0) + fromOrders;
     const loose = r3((input.onHand[p.id] ?? 0) - (inBoxes[p.id] ?? 0));
-    const listed = input.showAll && p.active && !p.fresh_only;
+    const listed = input.showAll && p.active && !p.fresh_only && !p.case_of;
     if (!held && !loose && !listed && !rows.has(rowKey(p))) continue;
     const r = row(p);
     r.held = r3(r.held + held);

@@ -16,6 +16,7 @@ import type { LastOrder } from "@/lib/calc/lastOrder";
 import type { OrderRequest } from "@/lib/db/types";
 import { moveLineToNextWeek, requestLine, setLineOnlyIfExtra, setOrderDonation, setOrderFreezer, undoMoveLine } from "@/lib/db/save";
 import { useFreezerStock } from "./freezer/useFreezerStock";
+import { orderable, stockOf, withCaseItems } from "@/lib/calc/caseItems";
 import FreezerPanel from "./freezer/FreezerPanel";
 import { fromFreezerText } from "./ReadBack";
 import { amountText } from "@/lib/calc/extras";
@@ -288,14 +289,15 @@ export default function OrderEditor(props: OrderEditorProps) {
   const [usual] = useState(() => {
     const s = new Set(customers?.usual.get(customer.id) ?? []);
     for (const k in order?.lines ?? {}) if ((order?.lines[k] ?? 0) > 0) s.add(k);
-    return s;
+    // Someone who buys ground lamb by the pack sees its cases on top too.
+    return withCaseItems(s, catalog?.products ?? []);
   });
 
-  const visible = products.filter((p) => p.active || (lines[p.id] ?? 0) > 0);
+  const visible = products.filter((p) => orderable(p) || (lines[p.id] ?? 0) > 0);
   const onTop = (p: CatalogProduct) => usual.has(p.id) || added.includes(p.id);
   const first = visible.filter(onTop);
   const rest = visible.filter((p) => !onTop(p));
-  const found = findProducts(products, search);
+  const found = findProducts(products.filter(orderable), search);
 
   /** Picked from "Add a product": put it with their usual cuts and start it at one step. */
   function pick(p: CatalogProduct) {
@@ -313,7 +315,7 @@ export default function OrderEditor(props: OrderEditorProps) {
   const freezerOf = (id: string) => num(order?.freezer?.[id] ?? 0);
   // Only products with something in the freezer get the link, so most lines look as before (Lucas, 12/11/26).
   const inFreezer = (id: string) => {
-    const r = stock.view?.byProduct.get(id);
+    const r = stock.view?.byProduct.get(stockOf(id, products).id);
     return !!r && (r.boxes.length > 0 || r.notInBox > 0);
   };
   const row = (p: CatalogProduct) => {
@@ -437,12 +439,17 @@ export default function OrderEditor(props: OrderEditorProps) {
             qty={lines[p.id]}
             unit={unit}
             current={freezerOf(p.id)}
-            row={stock.view?.byProduct.get(p.id)}
-            ownHold={(stock.view?.holds ?? []).filter((h) => h.orderId === order?.id && h.productId === p.id).reduce((s, h) => s + h.qty, 0)}
+            row={stock.view?.byProduct.get(stockOf(p.id, products).id)}
+            stockPer={stockOf(p.id, products).per}
+            ownHold={(stock.view?.holds ?? []).filter((h) => h.orderId === order?.id && h.productId === stockOf(p.id, products).id).reduce((s, h) => s + h.qty, 0)}
             onlyIfExtra={!!extraOf(p.id)}
             onSave={(n) => void saveFreezer(p, n)}
             onClose={() => setFzOpen(null)}
           />
+        )}
+        {/* Ground lamb by the pack is no longer offered (12/22/26); an order that has it stays as it was. */}
+        {p.hide_from_orders && (lines[p.id] ?? 0) > 0 && products.some((x) => x.case_of === p.id && x.active) && (
+          <p className="small muted mt-0 mb-1">New orders use cases: {products.filter((x) => x.case_of === p.id && x.active).map((x) => `${fmt(num(x.lb_per_unit ?? 0))} lb case`).join(" or ")}.</p>
         )}
         {/* Not in the product's steps (Le Trim, 10 lb): a gentle note once typing stops, never a change to what was typed. */}
         {typing[p.id] === undefined && stepNote(p.name, lines[p.id] ?? 0, step, unit) && (
@@ -795,7 +802,7 @@ function RequestLater({
   const [forWeek, setForWeek] = useState(() => addDays(week, 7));
   const [busy, setBusy] = useState(false);
   const weeks = Array.from({ length: 8 }, (_, i) => addDays(week, 7 * (i + 1)));
-  const active = products.filter((p) => p.active);
+  const active = products.filter(orderable);
   const p = active.find((x) => x.id === productId);
 
   if (!open)

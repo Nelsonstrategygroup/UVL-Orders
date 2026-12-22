@@ -10,13 +10,14 @@
 // Amounts are kept in the line's own unit (order_lines.freezer_qty), never
 // more than the line; fresh is the rest. Pure, for the screens and the tests.
 
+import { stockOf } from "./caseItems";
 import { fmt, num } from "./num";
 import type { Qty } from "./types";
 import { toProductUnit, unitWord } from "./units";
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
-type UnitProduct = { unit: string; lb_per_unit?: number | null; pieces_per_pack?: number | null };
+type UnitProduct = { id?: string; case_of?: string | null; unit: string; lb_per_unit?: number | null; pieces_per_pack?: number | null };
 
 /** The fresh part of a line: what was ordered less its freezer part, never below 0. */
 export function freshPart(qty: number, freezer: number | null | undefined): number {
@@ -44,7 +45,8 @@ export type Hold = { orderId: string; productId: string; customer: string; qty: 
  * What the week's orders hold in the freezer, by product, in each product's
  * own unit: each line's freezer part, less what freezer boxes already packed
  * on that line took out (`packedFromFreezer`: order id -> product id -> qty
- * taken, in the freezer's amounts). Nothing held once it's packed.
+ * taken, in the freezer's amounts). Nothing held once it's packed. A case
+ * line holds its pack item's stock (12/22/26): 1 case of 30 lb is 6 packs.
  */
 export function orderHolds(
   orders: HoldOrder[],
@@ -57,9 +59,10 @@ export function orderHolds(
       const part = freezerPart(o.lines[pid] ?? 0, fz);
       if (!(part > 0)) continue;
       const p = productById.get(pid);
-      const inUnit = p ? toProductUnit(part, o.units?.[pid], p) : part;
+      const stock = stockOf(pid, productById as Map<string, UnitProduct & { id: string }>);
+      const inUnit = (p ? toProductUnit(part, o.units?.[pid], p) : part) * stock.per;
       const left = r3(inUnit - num(packedFromFreezer.get(o.id)?.[pid] ?? 0));
-      if (left > 0) out.push({ orderId: o.id, productId: pid, customer: o.customer, qty: left });
+      if (left > 0) out.push({ orderId: o.id, productId: stock.id, customer: o.customer, qty: left });
     }
   }
   return out;

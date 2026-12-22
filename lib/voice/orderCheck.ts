@@ -12,6 +12,7 @@
 // the same product twice, a location with no orders before, a customer whose
 // voice orders are checked with Kathy (customers.voice_check).
 
+import { orderable } from "../calc/caseItems";
 import { stepIn } from "../orders";
 import { numberWords } from "./words";
 
@@ -28,6 +29,10 @@ export type CatalogProduct = {
   lb_per_unit: number | null;
   packed_with: string | null;
   active: boolean;
+  /** A case of that product (ground lamb, 12/22/26). */
+  case_of?: string | null;
+  /** Not offered on new orders: never matched. */
+  hide_from_orders?: boolean;
 };
 export type Alias = { product_id: string; alias: string };
 export type SpokenLine = { product?: unknown; quantity?: unknown; unit?: unknown };
@@ -69,6 +74,13 @@ const SYNONYMS: [RegExp, string][] = [
   [/\bbone[\s-]*in\b/g, "bi"],
   [/\b(boneless|bls|bnls)\b/g, "bnls"],
   [/\bcap[\s-]*on\b/g, "capon"],
+  // Case sizes said as words ("thirty-six pound case of one pound ground lamb").
+  [/\bthirty[\s-]*six\b/g, "36"],
+  [/\beighteen\b/g, "18"],
+  [/\bthirty\b/g, "30"],
+  [/\bfive\b/g, "5"],
+  [/\bone\b/g, "1"],
+  [/\bof\b/g, " "],
   [/\b(pk|pkg|packs?|pounds?|lbs?|pieces?|each)\b/g, " "],
 ];
 
@@ -87,7 +99,7 @@ export type ProductMatch = { product: CatalogProduct } | { choices: CatalogProdu
 
 /** Match a spoken product name: exact name or spoken name first, then the closest whole-word fit. */
 export function matchProduct(said: string, catalog: CatalogProduct[], aliases: Alias[]): ProductMatch {
-  const active = catalog.filter((p) => p.active);
+  const active = catalog.filter(orderable);
   const k = key(said);
   if (!k) return { none: true };
 
@@ -157,6 +169,13 @@ export function inProductUnit(qty: number, unit: string, p: CatalogProduct): num
   return null;
 }
 
+/** How many pounds, or packs, one case holds. */
+function casePer(p: CatalogProduct, unit: string, catalog: CatalogProduct[]): number {
+  const lb = p.lb_per_unit ?? 0;
+  if (unit === "lb") return lb;
+  return lb / (catalog.find((x) => x.id === p.case_of)?.lb_per_unit || lb);
+}
+
 /** Fifteen and fifty, and the other teen / tens pairs. */
 export function misheardPair(n: number): number | null {
   if (n >= 13 && n <= 19) return (n - 10) * 10;
@@ -178,7 +197,7 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
 
   for (const s of spoken) {
     const said = typeof s?.product === "string" ? s.product.trim() : "";
-    const qty = typeof s?.quantity === "number" ? s.quantity : typeof s?.quantity === "string" ? Number(s.quantity) : NaN;
+    let qty = typeof s?.quantity === "number" ? s.quantity : typeof s?.quantity === "string" ? Number(s.quantity) : NaN;
     const unitSaid = spokenUnit(s?.unit);
     if (!said) {
       problems.push("A line has no product.");
@@ -200,7 +219,19 @@ export function checkOrder(spoken: SpokenLine[], catalog: CatalogProduct[], alia
       problems.push(`"${String(s.unit)}" isn't a unit ${name} is sold in.`);
       continue;
     }
-    const unit = unitSaid || p.unit;
+    let unit = unitSaid || p.unit;
+    // A case item said in pounds or packs: whole cases, or ask (12/22/26). 90 lb of 30 lb cases is 3.
+    if (p.case_of && (unit === "lb" || unit === "pack") && Number.isFinite(qty) && qty > 0) {
+      const cases = qty / casePer(p, unit, catalog);
+      const say = `${numberWords(qty)} ${UNIT_SAY[unit][qty === 1 ? 0 : 1]}`;
+      if (Math.abs(cases - Math.round(cases)) > 1e-9) {
+        const lo = Math.floor(cases);
+        problems.push(`${name} comes in whole cases. ${cap(say)} isn't a whole number of cases. Ask: ${lo > 0 ? `${numberWords(lo)} or ` : ""}${numberWords(lo + 1)} ${lo + 1 === 1 ? "case" : "cases"}?`);
+        continue;
+      }
+      qty = Math.round(cases);
+      unit = p.unit;
+    }
     if (unit !== p.unit && unit !== p.alt_unit) {
       const allowed = [p.unit, p.alt_unit].filter(Boolean).map((u) => (u === "each" ? "pieces" : (UNIT_SAY[u!]?.[1] ?? u)));
       problems.push(`${name} comes in ${allowed.join(" or ")}, not ${unit === "each" ? "pieces" : (UNIT_SAY[unit]?.[1] ?? unit)}.`);

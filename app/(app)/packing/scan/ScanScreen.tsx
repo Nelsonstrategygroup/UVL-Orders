@@ -357,12 +357,12 @@ export default function ScanScreen() {
     if (p.pick === "") return toast("Tap the store on the box's label first.");
     const order = data.packing.orders.find((o) => o.id === p.pick);
     if (!order) return;
-    const ro = routeOrder(order, base.productId, data, labels);
+    const ro = routeOrder(order, base.productId, data, labels, base.upload.weight);
     let pallet = chosenPallet(p, ro, routePallets(data));
     let tag = pallet?.tag ?? p.tag.trim();
     if (!tag) return toast("Write a tag on the pallet, then type it here.");
     // A freezer box for an order without that product: ask first (Lucas, 11/30/26).
-    if (!p.freezerYes && needsFreezerAsk(!!base.freezer, !!onOrderAs(base.productId, order.lines, data.packing.products))) {
+    if (!p.freezerYes && needsFreezerAsk(!!base.freezer, !!onOrderAs(base.productId, order.lines, data.packing.products, base.upload.weight))) {
       setPending(null);
       badScan();
       return setFreezerAsk({ p, customer: order.labelCustomer });
@@ -371,7 +371,7 @@ export default function ScanScreen() {
     // Either way the box they named goes back to free stock, so the labels' boxes and the freezer agree.
     let skipBox: string | null = null;
     if (base.freezer && pulls) {
-      const lp = pulls.get(lineKey(order.id, onOrderAs(base.productId, order.lines, data.packing.products) ?? base.productId));
+      const lp = pulls.get(lineKey(order.id, onOrderAs(base.productId, order.lines, data.packing.products, base.upload.weight) ?? base.productId));
       const scannedId = base.freezer.box.id;
       if (lp && !lp.pulls.some((x) => x.box.id === scannedId)) {
         const named = lp.pulls.map((x) => x.box).filter((b) => b.qty_left > 0).sort(byPullOrder)[0];
@@ -425,7 +425,7 @@ export default function ScanScreen() {
         await enqueue({ type: "pallet-status", id: pallet.id, status: "open" });
       }
       // The row it goes in: a Front Shanks box for a store that ordered Mixed Shanks counts there (11/18/26).
-      const countsAs = onOrderAs(base.productId, order.lines, data.packing.products) ?? base.productId;
+      const countsAs = onOrderAs(base.productId, order.lines, data.packing.products, base.upload.weight) ?? base.productId;
       const box = boxFor(
         order,
         countsAs,
@@ -449,7 +449,7 @@ export default function ScanScreen() {
         box_type_id: box.boxTypeId,
         planned_boxes: ro.need?.kind === "boxes" ? ro.need.total : null,
         // A box packed together with something ordered (Organs) is on the order.
-        off_order: !onOrderAs(base.productId, order.lines, data.packing.products),
+        off_order: !onOrderAs(base.productId, order.lines, data.packing.products, base.upload.weight),
       };
       await enqueue(
         base.photo
@@ -506,7 +506,7 @@ export default function ScanScreen() {
         tag: nextTag(data.pallets),
         palletPick: null,
       };
-      const ro = routeOrder(locked, base.productId, data, labels);
+      const ro = routeOrder(locked, base.productId, data, labels, base.upload.weight);
       // A pallet to start still needs a tag, and going over the order needs
       // a yes: ask with the card. Otherwise straight on.
       if (
@@ -519,7 +519,7 @@ export default function ScanScreen() {
     }
     const list = candidates(
       data.packing.orders.map((o) =>
-        routeOrder(o, base.productId, data, labels),
+        routeOrder(o, base.productId, data, labels, base.upload.weight),
       ),
     );
     // Only one store needs it: chosen for Chris (still a tap to confirm).
@@ -1320,7 +1320,7 @@ function SuggestCard({
   const order = p.pick
     ? data.packing.orders.find((o) => o.id === p.pick)
     : undefined;
-  const ro = order ? routeOrder(order, p.base.productId, data, labels) : null;
+  const ro = order ? routeOrder(order, p.base.productId, data, labels, p.base.upload.weight) : null;
   const pallet = ro ? chosenPallet(p, ro, pallets) : null;
   // The shipment's other open pallets, with the stores on each: "Different pallet".
   const others2 = ro

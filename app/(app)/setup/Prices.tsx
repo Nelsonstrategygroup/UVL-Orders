@@ -111,7 +111,7 @@ export default function Prices() {
   // Products packed together (Organs) have one price, on the group's first product: one row.
   const groups = groupProducts(
     catalog.products.filter(
-      (p) => p.active && groupLead(p.id, catalog.products) === p.id,
+      (p) => p.active && !p.case_of && groupLead(p.id, catalog.products) === p.id,
     ),
   );
   const title = (p: CatalogProduct) => {

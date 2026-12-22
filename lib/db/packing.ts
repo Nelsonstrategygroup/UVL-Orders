@@ -11,6 +11,7 @@ import { labelCustomer, labelList, reportLabels, type LabelList } from "../calc/
 import { orderTablesByCategory, type LabelCategory } from "../calc/labelCategories";
 import { sheetRows, type SheetLabel, type SheetRow } from "../calc/packSheet";
 import type { BoxSetup } from "../calc/boxes";
+import { stockOf } from "../calc/caseItems";
 import { num } from "../calc/num";
 import { FROM_FREEZER, freezerPart } from "../calc/fromFreezer";
 import { assignPulls, lineKey, type LinePull, type PullBox, type PullLine, type SavedPull } from "../calc/freezerPull";
@@ -38,6 +39,8 @@ export type PackProduct = {
   packed_with?: string;
   /** A box of this also counts toward that product (Front Shanks: Mixed Shanks). Missing on a copy kept before 11/18/26. */
   fills_product_id?: string | null;
+  /** A case of that product (ground lamb). Missing on a copy kept before 12/22/26. */
+  case_of?: string | null;
   /** Normal box weight in lb; a scanned box outside it gets a warning. */
   box_lb_min: number | null;
   box_lb_max: number | null;
@@ -624,10 +627,21 @@ export function freezerPulls(data: PackingData): Map<string, LinePull> | null {
         lb_per_unit: p.lb_per_unit == null ? null : num(p.lb_per_unit),
         pieces_per_pack: p.pieces_per_pack == null ? null : num(p.pieces_per_pack),
       });
-      if (need > 0) lines.push({ orderId: o.id, productId: pid, customer: o.labelCustomer, need });
+      const stock = stockOf(pid, data.products);
+      if (need > 0) lines.push({ orderId: o.id, productId: pid, customer: o.labelCustomer, need: need * stock.per, ...(stock.id !== pid ? { stockId: stock.id } : {}) });
     }
   }
-  return assignPulls(lines, data.freezerStock.boxes, data.freezerStock.saved, (pid) => data.products.get(pid)?.unit ?? "each");
+  const pulls = assignPulls(lines, data.freezerStock.boxes, data.freezerStock.saved, (pid) => data.products.get(pid)?.unit ?? "each");
+  // A case line pulls its pack item's boxes (12/22/26); the labels and pick list say it in cases.
+  for (const l of lines) {
+    if (!l.stockId) continue;
+    const { per } = stockOf(l.productId, data.products);
+    const lp = pulls.get(lineKey(l.orderId, l.productId));
+    if (!lp) continue;
+    const cases = (n: number) => Math.round((n / per) * 1000) / 1000;
+    pulls.set(lineKey(l.orderId, l.productId), { ...lp, short: cases(lp.short), pulls: lp.pulls.map((x) => ({ ...x, covers: cases(x.covers) })) });
+  }
+  return pulls;
 }
 
 /** Record one weight (one box or case, or the whole line). Returns its id. */

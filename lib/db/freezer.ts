@@ -27,6 +27,7 @@ export type FreezerProduct = {
   fresh_only: boolean;
   sort: number;
   packed_with?: string | null;
+  case_of?: string | null;
 };
 
 export type FreezerBoxRow = InBox & {
@@ -108,7 +109,7 @@ export function toItem(r: Record<string, unknown>): CountItem {
 export async function loadFreezerBundle(db: SupabaseClient): Promise<FreezerBundle> {
   const since = new Date(Date.now() - HELD_DAYS * 86400000).toISOString();
   const [products, gtins, lots, boxes, log, held, counts, people] = await Promise.all([
-    all<FreezerProduct>((a, b) => db.from("products").select("id, name, unit, lb_per_unit, active, fresh_only, sort, packed_with").order("sort").range(a, b)),
+    all<FreezerProduct>((a, b) => db.from("products").select("id, name, unit, lb_per_unit, active, fresh_only, sort, packed_with, case_of").order("sort").range(a, b)),
     all<{ gtin: string; product_id: string }>((a, b) => db.from("gtin_products").select("gtin, product_id").range(a, b)),
     all<{ gtin: string; pack_date: string; lot: string }>((a, b) => db.from("lots").select("gtin, pack_date, lot").range(a, b)),
     all<Record<string, unknown>>((a, b) => db.from("freezer_boxes").select(BOX_COLS).gt("qty_left", 0).order("added_on").range(a, b)),

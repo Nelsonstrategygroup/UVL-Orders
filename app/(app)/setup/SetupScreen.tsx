@@ -134,6 +134,8 @@ export default function SetupScreen({
                     p.order_step !== 1 ? `steps of ${fmt(p.order_step)}` : "",
                     p.not_lamb ? "not a lamb product" : drivesLambCount(p, catalog!.parts) ? "" : "doesn't drive the lamb count",
                     p.fresh_only ? "fresh only" : "",
+                    p.hide_from_orders ? "hidden from new orders" : "",
+                    p.case_of ? `priced as ${catalog!.productById.get(p.case_of)?.name ?? p.case_of}` : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}

@@ -40,11 +40,13 @@ export default function FreezerPanel(props: {
   row: FreezerRow | undefined;
   /** What this line already holds (the product's unit): free for it includes that. */
   ownHold: number;
+  /** How much of the freezer's stock one unit is: a 30 lb case is 6 packs. 1 for the rest. */
+  stockPer?: number;
   onlyIfExtra: boolean;
   onSave: (amount: number | null) => void;
   onClose: () => void;
 }) {
-  const { product: p, qty, unit, current, row, ownHold, onlyIfExtra, onSave, onClose } = props;
+  const { product: p, qty, unit, current, row, ownHold, stockPer = 1, onlyIfExtra, onSave, onClose } = props;
   const [text, setText] = useState(fmt(current > 0 ? current : qty));
   const [check, setCheck] = useState<FreezerCheck | null>(null);
   const asked = Math.min(num(text), qty);
@@ -58,17 +60,17 @@ export default function FreezerPanel(props: {
 
   function trySave() {
     if (!(asked > 0)) return onSave(null);
-    const c = checkFreezer(toProductUnit(asked, unit, p), free);
+    const c = checkFreezer(toProductUnit(asked, unit, p) * stockPer, free);
     // Asked for more than is free: say so first (Lucas, 12/11/26).
     if (c.kind === "short" && check?.kind !== "short") return setCheck(c);
     onSave(asked);
   }
 
   const short = check?.kind === "short" ? check : null;
-  const keepLine = short ? Math.max(0, Math.min(asked, toLineUnit(short.free, unit, p))) : 0;
+  const keepLine = short ? Math.max(0, Math.min(asked, stockPer === 1 ? toLineUnit(short.free, unit, p) : Math.floor(short.free / stockPer))) : 0;
   const restLine = short ? Math.max(0, Math.round((asked - keepLine) * 1000) / 1000) : 0;
   // Only worth a word when the counted boxes don't cover it.
-  const unknown = free == null && asked > 0 && toProductUnit(asked, unit, p) > (atLeast ?? 0);
+  const unknown = free == null && asked > 0 && toProductUnit(asked, unit, p) * stockPer > (atLeast ?? 0);
 
   return (
     <div className="fzpanel" role="group" aria-label={`${p.name} from the freezer`}>

@@ -38,7 +38,7 @@ export type PullBox = {
 export type SavedPull = { order_id: string; product_id: string; box_id: string; position: number; gone: boolean; box: PullBox };
 
 /** One line that needs boxes from the freezer: `need` in the product's own unit. */
-export type PullLine = { orderId: string; productId: string; customer: string; need: number };
+export type PullLine = { orderId: string; productId: string; customer: string; need: number; /** The product its freezer stock is kept as (a case line: its pack item); `need` is in that product's unit. */ stockId?: string };
 
 export type Pull = { box: PullBox; /** How much of the line this box covers, in the product's unit. */ covers: number; /** Nobody counted what's in it. */ uncounted: boolean };
 
@@ -92,12 +92,13 @@ export function assignPulls(lines: PullLine[], inFreezer: PullBox[], saved: Save
   // Saved boxes first, in their order, as long as the line still needs them.
   for (const l of lines) {
     const key = lineKey(l.orderId, l.productId);
-    const unit = unitOf(l.productId);
+    const stockId = l.stockId ?? l.productId;
+    const unit = unitOf(stockId);
     const lp: LinePull = { pulls: [], short: 0, changed: false };
     out.set(key, lp);
     const mine = saved.filter((s) => s.order_id === l.orderId && s.product_id === l.productId).sort((a, b) => a.position - b.position);
     for (const s of mine) {
-      if (s.gone || s.box.product_id !== l.productId || used.has(s.box_id)) {
+      if (s.gone || s.box.product_id !== stockId || used.has(s.box_id)) {
         lp.changed = true;
         continue;
       }
@@ -111,11 +112,12 @@ export function assignPulls(lines: PullLine[], inFreezer: PullBox[], saved: Save
   const oldest = [...inFreezer].filter((b) => num(b.qty_left) > 0).sort(byPullOrder);
   for (const l of lines) {
     const key = lineKey(l.orderId, l.productId);
-    const unit = unitOf(l.productId);
+    const stockId = l.stockId ?? l.productId;
+    const unit = unitOf(stockId);
     const lp = out.get(key)!;
     for (const b of oldest) {
       if ((covered.get(key) ?? 0) >= l.need - 1e-9) break;
-      if (b.product_id !== l.productId || used.has(b.id)) continue;
+      if (b.product_id !== stockId || used.has(b.id)) continue;
       take(lp, key, l.need, b, unit);
     }
     lp.short = Math.max(0, r3(l.need - (covered.get(key) ?? 0)));

@@ -18,7 +18,7 @@ import { freezerIn, freezerOut } from "@/lib/calc/freezer";
 import { donatedBoxes, type FreezerRate } from "@/lib/calc/donations";
 import { runPay } from "@/lib/calc/truck";
 import { loadWeekBoxes } from "@/lib/db/invoices";
-import { loadCharges, loadFreight, loadPrices } from "@/lib/db/invoicing";
+import { loadCharges, loadBillingPrices, loadFreight } from "@/lib/db/invoicing";
 import { loadLambCostSetup } from "@/lib/db/lambCost";
 import { loadCatalog, loadCustomers, loadWeek as loadWeekOrders } from "@/lib/db/load";
 import { loadPnlSetup, loadWeekAdjustments, loadWeekEntries, loadWeekExpenseFiles, loadWeekFreezer, loadWeekInvoiceData, loadWeekStatus } from "@/lib/db/pnl";
@@ -64,7 +64,7 @@ export async function loadPnlWeekInputs(db: SupabaseClient, week: string) {
     loadWeekSheets(db, week),
     db.from("weeks").select("invoice_number, no_processing").eq("id", week).maybeSingle(),
     loadWeekInvoiceData(db, week),
-    loadPrices(db),
+    loadBillingPrices(db),
     loadCharges(db),
     loadFreight(db),
     loadWeekBoxes(db, week),
