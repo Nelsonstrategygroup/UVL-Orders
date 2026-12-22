@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { DEFAULT_REQUIREMENTS } from "../calc/invoiceRequirements";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { InvoiceSheetProps } from "@/app/(app)/invoices/InvoiceSheet";
 import { priceLines, type InvoiceLineRow } from "../calc/invoice";
 import type { Route } from "../calc/routes";
@@ -8,6 +8,7 @@ import { shippingPackages, weekDocs, type SdBox, type SdInput, type SdParty, typ
 import type { InvoiceRow } from "../db/invoices";
 import type { ShippingWeek } from "../db/shippingDocs";
 import { pagesHash } from "../db/documentPackages";
+import { PdfWriter } from "./layout";
 import { LABEL_COPIES, shippingPdf, type InvoiceSheets } from "./shippingDocs";
 
 // Week 3006 in miniature: Plymouth route Heritage -> Peterson -> Plymouth
@@ -127,6 +128,9 @@ function newportSheet(status: InvoiceRow["status"] = "draft"): InvoiceSheetProps
   };
 }
 
+// The real drawing, for a test that only wants to see the sizes.
+const real = PdfWriter.prototype.text;
+
 describe("a party's PDF", () => {
   test("Plymouth: its bill of lading, then each Plymouth location's packing list, no prices", async () => {
     const w = week();
@@ -158,6 +162,30 @@ describe("a party's PDF", () => {
     expect(pages[0]).toContain("3006-PP-1");
     expect(pages[0]).toContain("Shipped by (Umpqua Valley Lamb)");
     expect(pages[0]).toContain("Received by (Heritage)");
+  });
+
+  test("who it's for is the biggest thing on a bill of lading; with full addresses and six pallets it's still one page (12/22/26)", async () => {
+    const w = week();
+    const full = (name: string) => ({ name, address: "12345 Industrial Way NE, Building 7\nSomewhere Falls, WA 98000", contacts: [{ name: "Pat Longlastname", phone: "555-555-0100", email: "pat.longlastname@example.com" }] });
+    for (const id of ["PET", "PLY"]) w.input.parties.set(id, { ...w.input.parties.get(id)!, ...full(id === "PET" ? "Peterson Refrigerated Freight Company" : "Plymouth Poultry") });
+    for (let i = 5; i <= 8; i++) {
+      w.input.pallets.push({ id: `P${i}`, tag: `P${i}`, shipDate: null, shipKeys: ["route:PP"] });
+      w.input.boxes.push(box("s10", `P${i}`, 20));
+    }
+    const sizes = new Map<string, number>();
+    const text = vi.spyOn(PdfWriter.prototype, "text").mockImplementation(function (this: PdfWriter, s, x, top, o) {
+      if (!sizes.has(s)) sizes.set(s, o?.size ?? 10);
+      return real.call(this, s, x, top, o);
+    });
+    try {
+      const doc = weekDocs(w.input).bols.find((b) => b.toPartyId === "PLY")!;
+      expect((await shippingPdf("BOL", [doc], w, new Map())).pages).toHaveLength(1);
+    } finally {
+      text.mockRestore();
+    }
+    expect(sizes.get("Plymouth Poultry")).toBe(48);
+    expect(Math.max(...sizes.values())).toBe(48);
+    expect(sizes.get("Somewhere Falls, WA 98000")).toBe(11);
   });
 
   test("Peterson: its bill of lading and pallet labels, two of each pallet", async () => {

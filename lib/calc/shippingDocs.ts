@@ -9,9 +9,10 @@
 //   Peterson -> Plymouth Poultry. Pallets, the stores on each, cases,
 //   weight. No product, no prices.
 // - Pallet labels: the route's pallets.
-// - Check-off sheet (12/22/26): every case of one chain on a route, by its net
-//   weight: a column per store, grouped by pallet. The distributor ticks each
-//   case off. No product, no prices. Replaced the weight summary for Plymouth.
+// - Check-off sheet (12/22/26): every case on a route's pallets, by its net
+//   weight: a column per location, grouped by pallet. The distributor crosses
+//   off each case. No product, no prices. Replaced the weight summary for
+//   Plymouth.
 // - Weight summary (12/21/26): one chain's cases and weight on a route, by
 //   pallet and by delivery, so the distributor can check it on one page. No
 //   product, no prices.
@@ -24,9 +25,9 @@
 //   (default: no), "packing_lists" for the locations on its routes (default:
 //   yes when a route ends at it), "invoices" of the locations on its routes
 //   (default: no; only with a reason, the 12/2 price rule; it can be limited
-//   to one customer, a chain covering its stores), "check_off" and
-//   "weight_summary" of one chain (default: no). Plymouth Poultry gets PCC's
-//   check-off sheet and the invoices of every location on its route, and no
+//   to one customer, a chain covering its stores), "check_off"
+//   (default: no), "weight_summary" of one chain (default: no). Plymouth
+//   Poultry gets the check-off sheet and the invoices of every location on its route, and no
 //   packing lists: Plymouth asked for the invoices (12/22/26).
 // - A location: its own "packing_lists" and "invoices" (default: yes; every
 //   location is its own bill-to).
@@ -42,12 +43,9 @@ import { legShipDate, routeShipDate, sortLegs, sortRoutes, type Route } from "./
 export const DOC_TICKS = ["bol", "check_off", "weight_summary", "pallet_labels", "packing_lists", "invoices"] as const;
 export type DocTick = (typeof DOC_TICKS)[number];
 
-/** Documents that are always about one customer (a chain: its stores). */
-export const isCustomerDoc = (k: DocTick): k is "check_off" | "weight_summary" => k === "check_off" || k === "weight_summary";
-
 export const TICK_WORDS: Record<DocTick, string> = {
   bol: "Bill of lading for its leg",
-  check_off: "Check-off sheet for one customer",
+  check_off: "Check-off sheet for every case on its route",
   weight_summary: "Weight summary for one customer",
   pallet_labels: "Pallet labels",
   packing_lists: "Packing lists for the locations on its route",
@@ -243,12 +241,14 @@ export type WeightSummaryDoc = {
   mismatch: string;
 };
 
-/** One store's cases on one pallet: a column of the check-off sheet. */
+/** One location's cases on one pallet: a column of the check-off sheet. */
 export type CheckOffColumn = {
   customerId: string;
   /** "10", or "" when the name has no number. */
   storeNumber: string;
-  /** "Issaquah". */
+  /** "PCC", or "" for a location that's on its own. */
+  chain: string;
+  /** "Issaquah", or "Key City". */
   store: string;
   /** Net weights, heaviest first; a case with no weight (null) last. */
   weights: (number | null)[];
@@ -256,7 +256,7 @@ export type CheckOffColumn = {
 };
 
 export type CheckOffGroup = {
-  /** Null: its cases on no pallet of this route. */
+  /** Null: cases for this route's locations that are on none of its pallets. */
   palletId: string | null;
   tag: string;
   /** 3 of 3, as on the bill of lading. */
@@ -265,8 +265,6 @@ export type CheckOffGroup = {
   columns: CheckOffColumn[];
   cases: number;
   lb: number;
-  /** Everyone else's cases on the pallet: noted, never listed. */
-  otherCases: number;
 };
 
 export type CheckOffDoc = {
@@ -274,22 +272,19 @@ export type CheckOffDoc = {
   key: string;
   routeId: string;
   routeName: string;
-  chainId: string;
-  /** "PCC". */
-  chain: string;
   shipDate: string;
-  /** The stores' delivery dates (usually one). */
+  /** The locations' delivery dates (usually one). */
   deliveryDates: string[];
   stops: RouteStop[];
   groups: CheckOffGroup[];
   cases: number;
   lb: number;
-  /** Pallets with its cases. */
+  /** Pallets with cases on them. */
   pallets: number;
   /** Cases with no weight. */
   missing: number;
-  /** Its cases on this route's pallets for stores that aren't on the route this week: on the bill of lading, not on the sheet. */
-  offRoute: number;
+  /** Boxes on these pallets that aren't assigned to anyone: on neither the sheet nor the bill of lading. */
+  unassigned: number;
 };
 
 export type PackingListRow = { id: string; product: string; boxId: string; lb: number | null; lot: string; packDate: string; pallet: string };
@@ -390,7 +385,7 @@ export function docFileName(inv: string | null, doc: ShipDoc): string {
     doc.kind === "bol"
       ? `Bill of lading ${doc.number} - ${doc.shipDate}`
       : doc.kind === "check_off"
-        ? `${doc.chain} check-off sheet - ${doc.shipDate}`
+        ? `Check-off sheet - ${doc.shipDate}`
       : doc.kind === "weight_summary"
         ? `${doc.chain} weight summary - ${doc.shipDate}`
       : doc.kind === "pallet_labels"
@@ -446,13 +441,13 @@ export function partyGets(partyId: string, kind: DocTick, input: Pick<SdInput, "
   const onlyCustomerId = row.onlyCustomerId ?? null;
   // Prices go to a party that isn't the bill-to only with a reason (12/2/26).
   if (kind === "invoices" && row.gets && !row.reason.trim()) return { gets: false, reason: "", onlyCustomerId };
-  // A check-off sheet or weight summary is always one customer's.
-  if (isCustomerDoc(kind) && !onlyCustomerId) return { gets: false, reason: "", onlyCustomerId };
+  // A weight summary is always one customer's.
+  if (kind === "weight_summary" && !onlyCustomerId) return { gets: false, reason: "", onlyCustomerId };
   return { gets: row.gets, reason: row.reason.trim(), onlyCustomerId };
 }
 
 export function locationGets(customerId: string, kind: DocTick, choices: SdChoice[]): boolean {
-  if (kind === "bol" || kind === "pallet_labels" || isCustomerDoc(kind)) return false;
+  if (kind === "bol" || kind === "pallet_labels" || kind === "check_off" || kind === "weight_summary") return false;
   const row = choices.find((c) => c.customerId === customerId && c.kind === kind);
   return row ? row.gets : locationDefault(kind);
 }
@@ -607,60 +602,54 @@ export function weekDocs(input: SdInput) {
     );
   };
 
-  // Check-off sheets: one per route and chain that some party is ticked for.
+  // Check-off sheets: one per route, when some party is ticked for it. Every case on the route's pallets, whoever
+  // it's for, as the bill of lading counts them: it's what the distributor receives (Lucas, 12/22/26).
   const checkOffs: CheckOffDoc[] = [];
-  for (const r of routes)
-    for (const chainId of chainsFor("check_off")) {
-      // Its stores on this route this week, in packing list order. Every case of theirs is on the sheet once.
-      const stores = lists.filter((l) => l.routeId === r.id && isOf(locById.get(l.customerId), chainId));
-      if (!stores.length) continue;
-      const onSheet = new Set(stores.map((l) => l.customerId));
-      const pallets = routePallets.get(r.id) ?? [];
-      const mine = new Set(pallets.map((p) => p.palletId));
-      const columns = (on: (b: SdBox) => boolean): CheckOffColumn[] =>
-        stores.flatMap((l) => {
-          const boxes = (byLoc.get(l.customerId) ?? []).filter(on);
-          if (!boxes.length) return [];
-          const label = locById.get(l.customerId)?.labelLocation ?? "";
-          return [
-            {
-              customerId: l.customerId,
-              storeNumber: l.storeNumber,
-              store: label.replace(/^#\s*\d+\s*/, "").trim() || (l.storeNumber ? "" : l.customer),
-              weights: boxes.map((b) => b.lb).sort((a, b) => (b ?? -1) - (a ?? -1)),
-              lb: sumLb(boxes),
-            },
-          ];
-        });
-      const group = (palletId: string | null, tag: string, n: number, of: number, cols: CheckOffColumn[], otherCases: number): CheckOffGroup[] =>
-        cols.length ? [{ palletId, tag, n, of, columns: cols, cases: cols.reduce((s, c) => s + c.weights.length, 0), lb: sumLb(cols), otherCases }] : [];
-      let offRoute = 0;
-      const groups = pallets.flatMap((p) => {
-        const others = (boxesOn.get(p.palletId) ?? []).filter((b) => b.customerId && !onSheet.has(b.customerId));
-        const chainOthers = others.filter((b) => isOf(locById.get(b.customerId!), chainId)).length;
-        offRoute += chainOthers;
-        return group(p.palletId, p.tag, p.n, p.of, columns((b) => b.palletId === p.palletId), others.length - chainOthers);
+  // Chain stores first, in packing list order, then everyone else.
+  const alone = (l: PackingListDoc) => (locById.get(l.customerId)?.chainId ? 0 : 1);
+  const inOrder = [...lists].sort((a, b) => alone(a) - alone(b));
+  for (const r of input.choices.some((c) => c.partyId && c.kind === "check_off" && c.gets) ? routes : []) {
+    const pallets = routePallets.get(r.id) ?? [];
+    const mine = new Set(pallets.map((p) => p.palletId));
+    const group = (palletId: string | null, tag: string, n: number, of: number, on: (b: SdBox, l: PackingListDoc) => boolean): CheckOffGroup[] => {
+      const columns = inOrder.flatMap((l): CheckOffColumn[] => {
+        const boxes = (byLoc.get(l.customerId) ?? []).filter((b) => on(b, l));
+        if (!boxes.length) return [];
+        const loc = locById.get(l.customerId);
+        return [
+          {
+            customerId: l.customerId,
+            storeNumber: l.storeNumber,
+            chain: loc?.labelLocation ? loc.labelName : "",
+            store: (loc?.labelLocation ?? "").replace(/^#\s*\d+\s*/, "").trim() || (l.storeNumber ? "" : l.customer),
+            weights: boxes.map((b) => b.lb).sort((a, b) => (b ?? -1) - (a ?? -1)),
+            lb: sumLb(boxes),
+          },
+        ];
       });
-      const onPallets = groups.length;
-      groups.push(...group(null, "", 0, 0, columns((b) => !b.palletId || !mine.has(b.palletId)), 0));
-      checkOffs.push({
-        kind: "check_off",
-        key: `co:${r.id}:${chainId}`,
-        routeId: r.id,
-        routeName: r.name,
-        chainId,
-        chain: locById.get(stores[0].customerId)?.labelName ?? "Customer",
-        shipDate: lastLegDate(r),
-        deliveryDates: [...new Set(stores.map((l) => l.deliveryDate).filter((d): d is string => !!d))].sort(),
-        stops: stopsOf(r, null, null),
-        groups,
-        cases: groups.reduce((s, g) => s + g.cases, 0),
-        lb: sumLb(groups),
-        pallets: onPallets,
-        missing: stores.reduce((s, l) => s + l.missing, 0),
-        offRoute,
-      });
-    }
+      return columns.length ? [{ palletId, tag, n, of, columns, cases: columns.reduce((s, c) => s + c.weights.length, 0), lb: sumLb(columns) }] : [];
+    };
+    const onPallets = pallets.flatMap((p) => group(p.palletId, p.tag, p.n, p.of, (b) => b.palletId === p.palletId));
+    // A case for a location on the route that's on none of its pallets: listed last, so it isn't missed.
+    const groups = [...onPallets, ...group(null, "", 0, 0, (b, l) => l.routeId === r.id && (!b.palletId || !mine.has(b.palletId)))];
+    if (!groups.length) continue;
+    const listed = new Set(groups.flatMap((g) => g.columns.map((c) => c.customerId)));
+    checkOffs.push({
+      kind: "check_off",
+      key: `co:${r.id}`,
+      routeId: r.id,
+      routeName: r.name,
+      shipDate: lastLegDate(r),
+      deliveryDates: [...new Set(lists.filter((l) => listed.has(l.customerId)).map((l) => l.deliveryDate).filter((d): d is string => !!d))].sort(),
+      stops: stopsOf(r, null, null),
+      groups,
+      cases: groups.reduce((s, g) => s + g.cases, 0),
+      lb: sumLb(groups),
+      pallets: onPallets.length,
+      missing: groups.reduce((s, g) => s + g.columns.reduce((t, c) => t + c.weights.filter((x) => x == null).length, 0), 0),
+      unassigned: input.boxes.filter((b) => !b.customerId && b.palletId && mine.has(b.palletId)).length,
+    });
+  }
 
   // Weight summaries: one per route and chain that some party is ticked for.
   const summaries: WeightSummaryDoc[] = [];
@@ -756,8 +745,7 @@ export function shippingPackages(input: SdInput): ShipPackage[] {
     const through = new Set(routesThrough.map((r) => r.id));
     const docs: ShipDoc[] = [];
     if (partyGets(pid, "bol", input).gets) docs.push(...w.bols.filter((b) => b.toPartyId === pid));
-    const co = partyGets(pid, "check_off", input);
-    const sheets = co.gets ? w.checkOffs.filter((s) => s.chainId === co.onlyCustomerId && through.has(s.routeId)) : [];
+    const sheets = partyGets(pid, "check_off", input).gets ? w.checkOffs.filter((s) => through.has(s.routeId)) : [];
     docs.push(...sheets);
     const ws = partyGets(pid, "weight_summary", input);
     if (ws.gets) docs.push(...w.summaries.filter((s) => s.chainId === ws.onlyCustomerId && through.has(s.routeId)));
@@ -772,8 +760,8 @@ export function shippingPackages(input: SdInput): ShipPackage[] {
       : [];
     // Each store's packing list, then its invoice (Lucas, 12/21/26). An invoice with no packing list comes last.
     for (const l of lists) docs.push(l, ...invs.filter((i) => i.customerId === l.customerId));
-    // With a check-off sheet, those follow the sheet's store order, then everyone else by name (12/22/26).
-    const place = new Map([...new Set(sheets.flatMap((s) => s.groups.flatMap((g) => g.columns.map((c) => c.customerId))))].map((id, i) => [id, i]));
+    // With a check-off sheet, a chain's stores follow the sheet's order, then everyone else by name (12/22/26).
+    const place = new Map([...new Set(sheets.flatMap((s) => s.groups.flatMap((g) => g.columns.filter((c) => locOf.get(c.customerId)?.chainId).map((c) => c.customerId))))].map((id, i) => [id, i]));
     const at = (i: InvoiceDoc) => place.get(i.customerId) ?? place.size;
     docs.push(...invs.filter((i) => !lists.some((l) => l.customerId === i.customerId)).sort((a, b) => at(a) - at(b)));
     if (!docs.length) continue;
@@ -830,9 +818,8 @@ export function shippingWarnings(input: SdInput): string[] {
   for (const [name, tags] of wrong) out.push(`${name} has boxes on ${[...tags].join(", ")}, which ${tags.size === 1 ? "isn't" : "aren't"} on its route this week.`);
   const docs = weekDocs(input);
   for (const s of docs.checkOffs) {
-    if (s.missing) out.push(`${s.chain} check-off sheet: ${count(s.missing, "box has", "boxes have")} no weight, so ${s.missing === 1 ? "it prints" : "they print"} with a blank line and the pounds are too low.`);
-    if (s.offRoute)
-      out.push(`${s.chain} check-off sheet: ${count(s.offRoute, "case is", "cases are")} on a ${s.routeName} pallet for a store that isn't on that route this week. ${s.offRoute === 1 ? "It's" : "They're"} on the bill of lading but not on the sheet.`);
+    if (s.missing) out.push(`Check-off sheet: ${count(s.missing, "box has", "boxes have")} no weight, so ${s.missing === 1 ? "it prints" : "they print"} with a blank line and the pounds are too low.`);
+    if (s.unassigned) out.push(`Check-off sheet: ${count(s.unassigned, "box", "boxes")} on a ${s.routeName} pallet ${s.unassigned === 1 ? "isn't" : "aren't"} assigned to a store, so ${s.unassigned === 1 ? "it's" : "they're"} on neither the sheet nor the bill of lading.`);
   }
   for (const s of docs.summaries) {
     if (s.mismatch) out.push(`${s.chain} weight summary: ${s.mismatch}. By pallet ${lbNumber(s.palletLb)} lb, by delivery ${lbNumber(s.storeLb)} lb.`);
@@ -854,7 +841,7 @@ export function packageContent(pkg: ShipPackage): string {
 export function docLine(doc: ShipDoc, partyName: (id: string | null) => string): string {
   if (doc.kind === "bol")
     return `Bill of lading ${doc.number}: ${partyName(doc.fromPartyId)} to ${partyName(doc.toPartyId)}, ${longDate(doc.shipDate)} · ${count(doc.pallets.length, "pallet")}, ${count(doc.cases, "case")}`;
-  if (doc.kind === "check_off") return `${doc.chain} check-off sheet · ${count(doc.pallets, "pallet")}, ${count(doc.cases, "case")}, ${lbNumber(doc.lb)} lb`;
+  if (doc.kind === "check_off") return `Check-off sheet · ${count(doc.pallets, "pallet")}, ${count(doc.cases, "case")}, ${lbNumber(doc.lb)} lb`;
   if (doc.kind === "weight_summary") return `${doc.chain} weight summary · ${count(doc.pallets.length, "pallet")}, ${count(doc.storeCases, "case")}, ${lbNumber(doc.storeLb)} lb`;
   if (doc.kind === "pallet_labels") return `Pallet labels: ${doc.routeName}, ${count(doc.pallets.length, "pallet")}`;
   if (doc.kind === "packing_list") return `Packing list: ${doc.customer} · ${count(doc.boxes, "box", "boxes")}`;
@@ -879,7 +866,7 @@ export function packageSummary(docs: ShipDoc[]): string {
   const n = (kind: ShipDoc["kind"]) => docs.filter((d) => d.kind === kind).length;
   return [
     ...bols,
-    ...docs.filter((d): d is CheckOffDoc => d.kind === "check_off").map((d) => `${d.chain} check-off sheet`),
+    n("check_off") ? "check-off sheet" : "",
     ...docs.filter((d): d is WeightSummaryDoc => d.kind === "weight_summary").map((d) => `${d.chain} weight summary`),
     n("pallet_labels") ? "pallet labels" : "",
     n("packing_list") ? count(n("packing_list"), "packing list") : "",

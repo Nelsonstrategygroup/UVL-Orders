@@ -144,6 +144,43 @@ class Drawer {
     return y - top;
   }
 
+  /**
+   * Who a bill of lading is for (Lucas, 12/22/26): the company it goes to, as
+   * big as fits across the page, so it can be told from the others across a
+   * dock. Under it, its address and contacts beside who it ships from. With no
+   * address, lines to write one on.
+   */
+  private shipTo(toId: string, fromId: string | null) {
+    const p = this.pdf;
+    const clean = (id: string | null) => this.partyLines(id).map((l) => l.trim()).filter(Boolean);
+    const [to = "", ...toRest] = clean(toId);
+    const [from = "", ...fromRest] = clean(fromId);
+    const fit = (s: string, width: number, most: number, least: number) => {
+      let size = most;
+      while (size > least && p.width(s, size, true) > width) size--;
+      return size;
+    };
+    p.write("SHIP TO", { size: 13, bold: true, gap: 1 });
+    p.write(to, { size: fit(to, p.inner, 48, 30), bold: true, gap: 4 });
+    const gap = 0.3 * IN;
+    const half = (p.inner - gap) / 2;
+    const top = p.y;
+    const details = (x: number, y: number, lines: string[]) => {
+      for (const l of lines) y += p.para(l, x, y, half, { size: 11 }) + 1;
+      if (!lines.length)
+        for (let i = 0; i < 2; i++) {
+          y += 20;
+          p.rule(x, y, x + half, 0.5, GREY);
+        }
+      return y;
+    };
+    const left = details(p.left, top, toRest);
+    const x = p.left + half + gap;
+    p.text("SHIP FROM", x, top, { size: 11, bold: true });
+    const y = top + 14 + p.para(from, x, top + 14, half, { size: fit(from, half, 24, 18), bold: true }) + 2;
+    p.y = Math.max(left, details(x, y, fromRest)) + 14;
+  }
+
   private partyLines(id: string | null): string[] {
     if (!id) return [this.w.ctx.company, this.w.ctx.shipFrom, ...this.w.ctx.contacts.map(contactLine)];
     const pt = this.party(id);
@@ -179,11 +216,7 @@ class Drawer {
     p.addPage();
     head();
 
-    const half = (p.inner - 0.3 * IN) / 2;
-    const top = p.y;
-    const h1 = this.block(p.left, top, half, "SHIP FROM", this.partyLines(doc.fromPartyId));
-    const h2 = this.block(p.left + half + 0.3 * IN, top, half, "SHIP TO", this.partyLines(doc.toPartyId));
-    p.y = top + Math.max(h1, h2) + 10;
+    this.shipTo(doc.toPartyId, doc.fromPartyId);
 
     const legs = r ? sortLegs(r.legs) : [];
     const facts = [
@@ -442,7 +475,7 @@ export function docTitle(doc: ShipDoc, invNo: string | null): string {
     doc.kind === "bol"
       ? `${DOC_WORDS.bol} ${doc.number}`
       : doc.kind === "check_off"
-        ? `${doc.chain} check-off sheet, ${doc.shipDate}`
+        ? `${DOC_WORDS.check_off}, ${doc.shipDate}`
       : doc.kind === "weight_summary"
         ? `${doc.chain} weight summary, ${doc.shipDate}`
       : doc.kind === "pallet_labels"

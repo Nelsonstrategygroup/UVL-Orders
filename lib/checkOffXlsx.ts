@@ -1,5 +1,5 @@
 // The check-off sheet as an Excel file (Lucas, 12/22/26; SPEC 31), in the same
-// layout as the page: stores across the top under their pallet, each case's
+// layout as the page: every store across the top under their pallet, each case's
 // weight below, totals at the bottom. Weights are real numbers, so they add up
 // in Excel. No product, box ID, lot or price. Its own small writer: lib/xlsx.ts makes plain tables,
 // and this one needs merged headings, borders and shading.
@@ -10,7 +10,7 @@ import type { ShipContext } from "./db/shippingDocs";
 import { CHECK_OFF_HELP, checkOffFacts, checkOffTitle, groupWords, totalWords } from "./pdf/checkOff";
 import { colName, xml } from "./xlsx";
 
-export const checkOffExcelName = (inv: string | null, doc: CheckOffDoc) => `${fileSafe(`${invWords(inv)} - ${doc.chain} check-off sheet - ${doc.shipDate}`)}.xlsx`;
+export const checkOffExcelName = (inv: string | null, doc: CheckOffDoc) => `${fileSafe(`${invWords(inv)} - Check-off sheet - ${doc.shipDate}`)}.xlsx`;
 
 type Look = {
   fill?: string;
@@ -91,7 +91,7 @@ export async function checkOffXlsx(doc: CheckOffDoc, ctx: Pick<ShipContext, "inv
   };
   const side = (v: string | number, look: Look = {}): C => ({ v, look: { bold: true, align: "center", border: "thin", ...look } });
 
-  add([{ v: checkOffTitle(doc, ctx.inv), look: { bold: true, size: 16 } }], 24);
+  add([{ v: checkOffTitle(ctx.inv), look: { bold: true, size: 16 } }], 24);
   add([{ v: checkOffFacts(doc, ctx.company), look: {} }]);
   add([{ v: CHECK_OFF_HELP, look: { bold: true } }]);
 
@@ -102,15 +102,18 @@ export async function checkOffXlsx(doc: CheckOffDoc, ctx: Pick<ShipContext, "inv
   for (const g of doc.groups) {
     const w = groupWords(g, doc);
     const narrow = g.columns.length < 4;
-    const text = [w.name, ...(narrow ? w.facts : [w.facts.join(" · ")]), ...(w.other ? [w.other] : [])].join("\n");
+    const text = [w.name, ...(narrow ? w.facts : [w.facts.join(" · ")])].join("\n");
     lines = Math.max(lines, text.split("\n").length + (narrow ? 3 : 0));
     g.columns.forEach((_, i) => bands.push({ v: i ? "" : text, look: { fill: GREEN, bold: true, white: true, align: "center", border: i ? "thin" : "heavy" } }));
     if (g.columns.length > 1) merges.push(`${colName(at)}4:${colName(at + g.columns.length - 1)}4`);
     at += g.columns.length;
   }
   add(bands, lines * 15 + 4);
-  add([null, ...cols.map((c): C => ({ v: c.storeNumber, look: { bold: true, size: 14, align: "center", border: c.border } }))], 20);
-  const headRow = add([null, ...cols.map((c): C => ({ v: c.store, look: { align: "center", border: c.border } }))], 32);
+  add([null, ...cols.map((c): C => ({ v: c.storeNumber ? `${c.chain} ${c.storeNumber}` : c.store, look: { bold: true, size: c.storeNumber ? 14 : 12, align: "center", border: c.border } }))], 20);
+  const headRow = add([null, ...cols.map((c): C => ({ v: c.storeNumber ? c.store : "", look: { align: "center", border: c.border } }))], 32);
+
+  // A store with no number: its name over both rows.
+  cols.forEach((c, j) => !c.storeNumber && merges.push(`${colName(j + 1)}5:${colName(j + 1)}${headRow}`));
 
   for (let r = 0; r < count; r++)
     add([
