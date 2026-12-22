@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib";
+import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
 import { DEFAULT_REQUIREMENTS } from "../calc/invoiceRequirements";
 import { describe, expect, test } from "vitest";
 import type { InvoiceSheetProps } from "@/app/(app)/invoices/InvoiceSheet";
@@ -50,6 +50,17 @@ const sheets = new Map(
 );
 const files = invoiceFiles([...sheets.values()].map((s) => s.invoice), byId);
 const words = (p: { text: string[] }) => p.text.join(" ");
+
+describe("the clover mark (Lucas 12/22/26)", () => {
+  test("prints on every invoice, its shape stored once in the file", async () => {
+    const out = await invoicesPdf("PCC", [files[0]], sheets, { week: WEEK, inv: "3006" });
+    const doc = await PDFDocument.load(out.bytes);
+    const marks = doc.getPages().map((p) => p.node.Resources()?.lookupMaybe(PDFName.of("XObject"), PDFDict)?.values().map(String) ?? []);
+    // Two stores' invoices, then the summary page (no mark).
+    expect(marks.map((m) => m.length)).toEqual([1, 1, 0]);
+    expect(marks[0]).toEqual(marks[1]);
+  });
+});
 
 describe("invoice PDFs (Lucas 12/8/26)", () => {
   test("PCC: each store's invoice, then the summary page with each store's total and the grand total", async () => {

@@ -8,14 +8,14 @@ import type { InvoiceSheetProps } from "@/app/(app)/invoices/InvoiceSheet";
 import { DONATION_LINE, donationDue, invoiceTotals, lbText, paidCents, quantityText } from "../calc/invoice";
 import { boxIdOf, boxIdShown } from "../calc/manifest";
 import { centsText, priceText, toFixedInt } from "../calc/prices";
+import { CLOVER_TEAL } from "../brand/clover";
 import { niceDate, weekName } from "../dates";
 import { lineItem, storeLine, termsLine } from "../calc/invoiceRequirements";
 import { rgb } from "pdf-lib";
-import { BLACK, GREY, IN, LIGHT, PdfWriter } from "./layout";
+import { BLACK, GREY, IN, LIGHT, PdfWriter, hex } from "./layout";
 
-/** The brand green, its cream, and the light row shading (12/15/26; as the app's --forest). */
-const FOREST = rgb(0x3b / 255, 0x5e / 255, 0x27 / 255);
-const CREAM = rgb(0xf7 / 255, 0xf5 / 255, 0xea / 255);
+/** The clover mark's teal, for the title and the rule too (12/22/26), and the light row shading. */
+const TEAL = hex(CLOVER_TEAL);
 const SHADE = rgb(0.953, 0.953, 0.933);
 
 export const fullDate = (d: string) => `${niceDate(d)}, ${d.slice(0, 4)}`;
@@ -45,21 +45,20 @@ export class InvoiceDrawer {
     p.addPage();
     wm();
 
-    // The top (12/15/26, as InvoiceSheet.tsx): the UVL mark and our name on the
-    // left, the title and the origin line on the right, a green rule under them.
+    // The top (12/15/26, as InvoiceSheet.tsx): the clover mark and our name on the
+    // left, the title and the origin line on the right, a teal rule under them.
     const title = gift ? (draft ? "DRAFT DONATION RECEIPT" : "DONATION RECEIPT") : draft ? "DRAFT INVOICE" : "INVOICE";
     const top = p.y;
-    const r = 18;
-    p.page.drawCircle({ x: p.left + r, y: p.h - top - r, size: r, color: FOREST });
-    p.text("UVL", p.left, top + r - 5, { size: 11, bold: true, color: CREAM, align: "center", width: 2 * r });
-    const bx = p.left + 2 * r + 9;
-    p.text(set?.business_name ?? "", bx, top + 5, { size: 15, bold: true });
+    const logo = 44;
+    p.mark(p.left, top, logo);
+    const bx = p.left + logo + 9;
+    p.text(set?.business_name ?? "", bx, top + 9, { size: 15, bold: true });
     const addr = (set?.business_address ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
     const contact = [addr.join(", "), set?.business_phone ?? "", set?.business_email ?? ""].filter(Boolean).join(" · ");
-    p.text(contact, bx, top + 23, { size: 8.5, color: GREY });
+    p.text(contact, bx, top + 27, { size: 8.5, color: GREY });
     const long = gift || draft;
     const tsize = long ? 16 : 22;
-    p.text(title, p.left, top + (long ? 2 : 0), { size: tsize, bold: true, color: FOREST, align: "right", width: p.inner });
+    p.text(title, p.left, top + (long ? 2 : 0), { size: tsize, bold: true, color: TEAL, align: "right", width: p.inner });
     let ry = top + tsize + 6;
     if (req.origin_on && req.origin_text) {
       const w = p.width(req.origin_text, 9.5, true) + 20;
@@ -67,8 +66,8 @@ export class InvoiceDrawer {
       p.text(req.origin_text, p.right - w, ry + 3, { size: 9.5, bold: true, align: "center", width: w });
       ry += 15;
     }
-    p.y = Math.max(top + 2 * r, ry) + 8;
-    p.rule(p.left, p.y, p.right, 2, FOREST);
+    p.y = Math.max(top + logo, ry) + 8;
+    p.rule(p.left, p.y, p.right, 2, TEAL);
     p.y += 10;
 
     if (gift) {

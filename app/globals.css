@@ -4103,7 +4103,7 @@ tr.zebra td,
   font-weight: 700;
   font-style: italic;
 }
-/* The invoice's look (12/15/26, Lucas OK'd the Redmond mockup): our name and the UVL
+/* The invoice's look (12/15/26, Lucas OK'd the Redmond mockup): our name and the clover
    mark top left, the title top right, Bill to beside the facts, lines easy to read
    across, totals together, Notes beside Received by. Same as lib/pdf/invoice.ts. */
 .inv-top2 {
@@ -4111,7 +4111,7 @@ tr.zebra td,
   justify-content: space-between;
   align-items: flex-start;
   gap: 18pt;
-  border-bottom: 2pt solid #3b5e27;
+  border-bottom: 2pt solid #00897c;
   padding-bottom: 8pt;
 }
 .inv-brand {
@@ -4120,19 +4120,9 @@ tr.zebra td,
   align-items: center;
 }
 .inv-logo {
-  width: 36pt;
-  height: 36pt;
+  width: 44pt;
+  height: 44pt;
   flex: none;
-  border-radius: 50%;
-  background: #3b5e27;
-  color: #f7f5ea;
-  font-weight: 700;
-  font-size: 11.5pt;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
 }
 .inv-brandname {
   font-size: 15pt;
@@ -4152,7 +4142,7 @@ tr.zebra td,
   font-weight: 700;
   letter-spacing: 0.08em;
   line-height: 1;
-  color: #3b5e27;
+  color: #00897c;
   text-align: right;
 }
 .inv-bigword-long {
