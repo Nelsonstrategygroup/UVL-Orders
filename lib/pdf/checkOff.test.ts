@@ -56,9 +56,12 @@ describe("the check-off sheet's page", () => {
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(9);
     expect(drawn(pages, doc)).toEqual(weightsOf(doc));
     const text = pages[0].join(" ");
-    for (const t of ["PCC check-off sheet - Inv 3006", "Ship Tue 12/8/26", "Deliver Sat 12/12/26", "Heritage > Peterson > Plymouth Poultry", "Net weight (lb) of each case. Tick each case as you find it.", "PALLET 1 of 3", "(+ 7 non-PCC cases not listed)", "All here", "PCC total: 141 cases", "on 3 pallets", "Cases counted", "Missing / extra", "Notes", "Checked by", "Date / time", "UVL contact: Adele 555-0100"])
+    for (const t of ["PCC check-off sheet - Inv 3006", "Ship Tue 12/8/26", "Deliver Sat 12/12/26", "Heritage > Peterson > Plymouth Poultry", "Net weight (lb) of each case. Cross off each case as you find it.", "PALLET 1 of 3", "(+ 7 non-PCC cases not listed)", "All here", "PCC total: 141 cases", "on 3 pallets", "Cases counted", "Missing / extra", "Notes", "Checked by", "Date / time", "UVL contact: Adele 555-0100"])
       expect(text).toContain(t);
     expect(text).not.toContain("$");
+    // No row numbers: "1" to "17" would each be on the page more than the store numbers and box counts.
+    expect(pages[0]).not.toContain("Case");
+    expect(pages[0]).not.toContain("1");
   });
 
   test.each([18, 20, 21])("%i cases in one store still fits one page", async (n) => {
@@ -100,7 +103,8 @@ describe("the check-off sheet's Excel file", () => {
     const cell = (ref: string) => new RegExp(`<c r="${ref}"[^>]*?(?:/>|>(.*?)</c>)`).exec(s)?.[1]?.replace(/<[^>]+>/g, "") ?? "";
     expect([cell("A1"), cell("B5"), cell("C5"), cell("D5"), cell("B6")]).toEqual(["PCC check-off sheet - Inv 3006", "01", "02", "03", "Central District"]);
     expect(["B7", "B8", "B9", "C7", "C8", "C9"].map(cell)).toEqual(["40.01", "39.46", "", "40.02", "39.47", "38.92"]);
-    expect(cell("D7")).toBe("☐ ______");
+    expect(cell("D7")).toBe("______");
+    expect(["A4", "A7", "A8"].map(cell)).toEqual(["", "", ""]);
     expect(["A10", "B10", "C10", "A11", "B11", "C11", "A12"].map(cell)).toEqual(["Boxes", "2", "3", "lb", "79.47", "118.41", "All here"]);
     expect(cell("A14")).toContain("PCC total: 6 cases");
     expect(s).toContain('<mergeCell ref="B4:C4"/>');

@@ -1,7 +1,8 @@
 // The check-off sheet (Lucas, 12/22/26; SPEC 31): one landscape page listing
 // every case of one chain (PCC) on a route by its net weight. A column per
-// store, grouped by pallet, a tick box beside each weight. Plymouth ticks each
-// case against the weight on its label. No product, box ID, lot or price.
+// store, grouped by pallet. Plymouth crosses off each case against the weight
+// on its label. No product, box ID, lot or price. Every other row is shaded,
+// with no tick box or row number, to keep it uncrowded (12/22/26).
 //
 // It has to read clearly in black and white: the pallets are split by heavy
 // lines, not color, and nothing is smaller than 9 pt. A sheet that can't fit
@@ -21,6 +22,8 @@ const TINT = rgb(0.925, 0.945, 0.895);
 const EMPTY = rgb(0.89, 0.89, 0.89);
 const TOTAL = rgb(0.88, 0.87, 0.81);
 const LINE = rgb(0.5, 0.5, 0.5);
+/** Left of the grid: only the names of the three rows under it. */
+const LABEL_W = 42;
 const NAMES_H = 38;
 const FOOT_ROW = 18;
 /** Under the grid: the PCC total, notes, checked by. One Notes line less when it's tight. */
@@ -38,7 +41,7 @@ export const checkOffTitle = (doc: CheckOffDoc, inv: string | null) => `${doc.ch
 export const checkOffFacts = (doc: CheckOffDoc, company: string) =>
   [company, `Ship ${shortDate(doc.shipDate)}`, `Deliver ${doc.deliveryDates.map(shortDate).join(", ") || "________"}`, doc.stops.map((s) => s.name).join(" > ")].join("  ·  ");
 
-export const CHECK_OFF_HELP = "Net weight (lb) of each case. Tick each case as you find it.";
+export const CHECK_OFF_HELP = "Net weight (lb) of each case. Cross off each case as you find it.";
 
 /** The band over a pallet's stores: its name, what's on it, and what isn't listed. */
 export function groupWords(g: CheckOffGroup, doc: CheckOffDoc) {
@@ -80,7 +83,6 @@ export function drawCheckOff(p: PdfWriter, doc: CheckOffDoc, ctx: ShipContext) {
 
 class Grid {
   private readonly cols: CheckOffColumn[];
-  private readonly numW: number;
   private readonly colW: number;
 
   constructor(
@@ -93,9 +95,8 @@ class Grid {
     this.cols = slices.flatMap((s) => s.columns);
     // Letter landscape, less the margins.
     const inner = 11 * 72 - 2 * p.margin;
-    this.numW = this.cols.length > 16 ? 38 : 42;
-    // Few stores: columns no wider than they need, so a weight stays by its box.
-    this.colW = Math.min(90, (inner - this.numW) / this.cols.length);
+    // Few stores: columns no wider than they need.
+    this.colW = Math.min(90, (inner - LABEL_W) / this.cols.length);
   }
 
   /** The size, or 9 pt when it's too wide for the column at that size. */
@@ -104,7 +105,7 @@ class Grid {
   }
 
   private x(i: number) {
-    return this.p.left + this.numW + i * this.colW;
+    return this.p.left + LABEL_W + i * this.colW;
   }
 
   /** The band's lines. A pallet with one or two stores is narrow: each fact gets its own line. */
@@ -147,42 +148,33 @@ class Grid {
     });
     const names = top + bandH;
     this.cols.forEach((c, j) => {
-      this.shade(j, names, NAMES_H);
       p.text(c.storeNumber, this.x(j), names + 3, { size: 14, bold: true, align: "center", width: this.colW });
       // A little room at the sides, unless one word needs it all.
       p.wrap(c.store, Math.max(this.colW - 4, ...c.store.split(" ").map((t) => p.width(t, 9))), 9)
         .slice(0, 2)
         .forEach((l, n) => p.text(l, this.x(j), names + 18 + n * 9.5, { size: 9, align: "center", width: this.colW }));
     });
-    p.text("Case", p.left, names + NAMES_H - 14, { size: 9, bold: true, align: "center", width: this.numW });
     p.y = names + NAMES_H;
     return top;
-  }
-
-  /** Every other store has a light background, to read down. */
-  private shade(j: number, top: number, h: number) {
-    if (j % 2 === 0) this.p.rect(this.x(j), top, this.colW, h, { fill: TINT });
   }
 
   private row(r: number, h: number, first: boolean) {
     const p = this.p;
     const y = p.y;
-    const mid = (size: number) => y + (h - size) / 2 + size * 0.1;
-    p.text(String(r + 1), p.left, mid(9), { size: 9, bold: (r + 1) % 5 === 0, align: "center", width: this.numW });
     this.cols.forEach((c, j) => {
       const x = this.x(j);
       if (r >= c.weights.length) return p.rect(x, y, this.colW, h, { fill: EMPTY });
-      this.shade(j, y, h);
-      // The box and the weight together, in the middle of a wide column.
-      const pad = Math.max(2.5, (this.colW - 42) / 2);
-      p.rect(x + pad, y + (h - 8.6) / 2, 8.6, 8.6, { fill: WHITE, border: BLACK, thickness: 1.1 });
+      // Every other row is shaded, to read across and keep the weights apart.
+      if (r % 2) p.rect(x, y, this.colW, h, { fill: TINT });
       const lb = c.weights[r];
-      if (lb == null) return p.rule(x + pad + 12, y + h - 4, x + this.colW - pad, 0.8);
+      if (lb == null) return p.rule(x + this.colW / 2 - 14, y + h - 4, x + this.colW / 2 + 14, 0.8);
       const s = lbNumber(lb);
-      p.text(s, x, mid(9.5), { size: this.fit(s, 9.5, this.colW - 2 * pad - 10), align: "right", width: this.colW - pad });
+      const size = this.fit(s, 10.5, this.colW - 4);
+      // In the middle of the column, with the decimal points in line: 9.95 under 39.95.
+      const right = Math.min(this.colW - 2, (this.colW + Math.max(p.width("00.00", size), p.width(s, size))) / 2);
+      p.text(s, x, y + (h - size) / 2 + size * 0.1, { size, align: "right", width: right });
     });
-    // A darker line after every 5 cases, for counting.
-    if (!first) p.rule(p.left, y, this.right, r % 5 === 0 ? 1.3 : 0.4, r % 5 === 0 ? BLACK : LINE);
+    if (!first) p.rule(this.x(0), y, this.right, 0.4, LINE);
     p.y += h;
   }
 
@@ -195,7 +187,7 @@ class Grid {
     const p = this.p;
     const y = p.y;
     p.rect(p.left, y, this.right - p.left, 2 * FOOT_ROW, { fill: TOTAL });
-    ["Boxes", "lb", "All here"].forEach((t, i) => p.text(t, p.left, y + i * FOOT_ROW + 5, { size: 9, bold: true, align: "center", width: this.numW }));
+    ["Boxes", "lb", "All here"].forEach((t, i) => p.text(t, p.left, y + i * FOOT_ROW + 5, { size: 9, bold: true, align: "center", width: LABEL_W }));
     this.cols.forEach((c, j) => {
       const x = this.x(j);
       const lb = lbNumber(c.lb);
@@ -210,7 +202,7 @@ class Grid {
   }
 
   /** The lines down the page: thin between stores, heavy between pallets, and the frame. */
-  private lines(top: number, names: number) {
+  private lines(top: number, names: number, gridEnd: number) {
     const p = this.p;
     const down = (x: number, from: number, w: number, color = BLACK) => p.page.drawLine({ start: { x, y: p.h - from }, end: { x, y: p.h - p.y }, thickness: w, color });
     for (let j = 1; j < this.cols.length; j++) down(this.x(j), names, 0.4, LINE);
@@ -219,8 +211,10 @@ class Grid {
       down(this.x(i), top, 2.2);
       i += s.columns.length;
     }
-    p.rule(p.left, names + NAMES_H, this.right, 1.3);
-    p.rect(p.left, top, this.right - p.left, p.y - top, { border: BLACK, thickness: 1.8 });
+    p.rule(this.x(0), names + NAMES_H, this.right, 1.3);
+    p.rect(this.x(0), top, this.right - this.x(0), p.y - top, { border: BLACK, thickness: 1.8 });
+    // The row names under the grid have their own frame.
+    if (p.y > gridEnd) p.rect(p.left, gridEnd, LABEL_W, p.y - gridEnd, { border: BLACK, thickness: 1.8 });
   }
 
   /** The chain's total and the blanks to fill in. */
@@ -264,8 +258,9 @@ class Grid {
       const n = fits ? left : Math.max(1, Math.min(Math.floor((room - 16) / 16), left - 3));
       for (let i = 0; i < n; i++) this.row(done + i, fits ? h : 16, i === 0);
       done += n;
+      const gridEnd = p.y;
       if (fits) this.totals();
-      this.lines(top, names);
+      this.lines(top, names, gridEnd);
       if (fits) {
         if (last) this.sign(noteLines);
         return;
