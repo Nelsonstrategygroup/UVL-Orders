@@ -1,5 +1,5 @@
 // The printed invoice (SPEC 15): one location, Letter, portrait. One layout
-// for every customer. Its look since 12/15/26 (SPEC 28): the UVL mark and our name top left,
+// for every customer. Its look since 12/15/26 (SPEC 28): the clover mark (12/22/26) and our name top left,
 // the title and origin line top right, Bill to beside the facts, totals together,
 // Notes beside Received by. The PDF (lib/pdf/invoice.ts) draws the same.
 // Before that:
@@ -21,6 +21,7 @@ import { DONATION_LINE, donationDue, invoiceTotals, lbText, paidCents, quantityT
 import type { PriceUnit } from "@/lib/db/types";
 import { centsText, priceText, toFixedInt } from "@/lib/calc/prices";
 import { boxIdOf, boxIdShown } from "@/lib/calc/manifest";
+import { CLOVER_PATH, CLOVER_SIZE, CLOVER_TEAL } from "@/lib/brand/clover";
 import { niceDate, weekName } from "@/lib/dates";
 import type { InvoiceSettings } from "@/lib/db/invoicing";
 import type { InvoiceBox, InvoiceRow } from "@/lib/db/invoices";
@@ -102,12 +103,12 @@ export default function InvoiceSheet({
             {mark}
           </div>
         )}
-        {/* The top (12/15/26): our name and the UVL mark on the left, the title and the origin line on the right. */}
+        {/* The top (12/15/26): our name and the clover mark on the left, the title and the origin line on the right. */}
         <div className="inv-top2">
           <div className="inv-brand">
-            <div className="inv-logo" aria-hidden="true">
-              UVL
-            </div>
+            <svg className="inv-logo" viewBox={`0 0 ${CLOVER_SIZE} ${CLOVER_SIZE}`} aria-hidden="true">
+              <path d={CLOVER_PATH} fill={CLOVER_TEAL} fillRule="evenodd" />
+            </svg>
             <div>
               <div className="inv-brandname">{from[0]}</div>
               <div className="inv-brandaddr">{[from.slice(1).join(", "), settings?.business_phone, settings?.business_email].filter(Boolean).join(" · ")}</div>

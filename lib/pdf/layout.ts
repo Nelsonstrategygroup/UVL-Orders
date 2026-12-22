@@ -6,7 +6,24 @@
 // Every string drawn is also kept per page (`pages`), so tests can read what a
 // PDF says (for example, that no page but an invoice shows a price).
 
-import { PDFDocument, StandardFonts, rgb, degrees, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
+import {
+  PDFDocument,
+  PDFOperator,
+  PDFOperatorNames as Op,
+  StandardFonts,
+  concatTransformationMatrix,
+  degrees,
+  drawObject,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+  setFillingColor,
+  type PDFFont,
+  type PDFPage,
+  type PDFRef,
+  type RGB,
+} from "pdf-lib";
+import { CLOVER_PATH, CLOVER_SIZE, CLOVER_TEAL } from "../brand/clover";
 
 export const IN = 72;
 export const LETTER = { w: 8.5 * IN, h: 11 * IN } as const;
@@ -49,6 +66,7 @@ export class PdfWriter {
   /** The cursor, in points from the top of the page. */
   y = 0;
   readonly pages: PageText[] = [];
+  private markRef: PDFRef | null = null;
   private docLabel = "";
   private docStart = 0;
 
@@ -202,6 +220,28 @@ export class PdfWriter {
       borderColor: o.border,
       borderWidth: o.border ? (o.thickness ?? 0.75) : 0,
     });
+  }
+
+  /** The clover mark, `size` points across. Its shape is stored once in the file, however many pages show it. */
+  mark(x: number, top: number, size: number) {
+    if (!this.markRef) {
+      const ops = [setFillingColor(hex(CLOVER_TEAL))];
+      const names = { M: Op.MoveTo, L: Op.LineTo, C: Op.AppendBezierCurve, Z: Op.ClosePath } as const;
+      for (const [, c, nums] of CLOVER_PATH.matchAll(/([MLCZ])([^MLCZ]*)/g))
+        ops.push(PDFOperator.of(names[c as keyof typeof names], nums.match(/-?\d+/g) ?? []));
+      // Even-odd fill, so the white parts stay open.
+      ops.push(PDFOperator.of(Op.FillEvenOdd));
+      this.markRef = this.doc.context.register(this.doc.context.formXObject(ops, { BBox: [0, 0, CLOVER_SIZE, CLOVER_SIZE] }));
+    }
+    const name = this.page.node.newXObject("Clover", this.markRef);
+    const k = size / CLOVER_SIZE;
+    this.page.pushOperators(
+      pushGraphicsState(),
+      // The shape is measured from the top left; a PDF page from the bottom left.
+      concatTransformationMatrix(k, 0, 0, -k, x, this.h - top),
+      drawObject(name),
+      popGraphicsState(),
+    );
   }
 
   /** A word across the page, light (DRAFT, VOID). */
