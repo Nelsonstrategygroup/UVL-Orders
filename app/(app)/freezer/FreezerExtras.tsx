@@ -241,7 +241,7 @@ function ConfirmSelect({ value, onChange }: { value: string; onChange: (v: strin
   return (
     <select className="field" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Product">
       {(catalog?.products ?? [])
-        .filter((p) => p.active || p.id === value)
+        .filter((p) => (p.active && !p.case_of) || p.id === value)
         .map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}

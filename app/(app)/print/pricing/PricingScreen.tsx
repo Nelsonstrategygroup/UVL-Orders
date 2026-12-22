@@ -93,7 +93,7 @@ export default function PricingScreen({ view, product, customer }: { view: Prici
   const chainOf = (id: string | null) => (id ? (customers.byId.get(id)?.parent_customer_id ?? null) : null);
 
   // Products as on Setup > Prices: one row per group packed together (Organs), whole lambs first.
-  const groups = groupProducts(catalog.products.filter((p) => p.active && groupLead(p.id, catalog.products) === p.id));
+  const groups = groupProducts(catalog.products.filter((p) => p.active && !p.case_of && groupLead(p.id, catalog.products) === p.id));
   groups.sort((a, b) => Number(b.group === WHOLE) - Number(a.group === WHOLE));
   const title = (p: CatalogProduct) => {
     const ids = packedWith(p.id, catalog.products);
@@ -150,6 +150,7 @@ export default function PricingScreen({ view, product, customer }: { view: Prici
     groups,
     title,
     productName,
+    pricedAs: (id) => catalog.productById.get(id)?.case_of ?? id,
     unitOf,
     keyName,
     whoName,
@@ -205,6 +206,8 @@ type Ctx = {
   groups: { group: string; products: CatalogProduct[] }[];
   title: (p: CatalogProduct) => string;
   productName: (id: string) => string;
+  /** The product a line's price is kept on: a ground lamb case uses its pack item's. */
+  pricedAs: (id: string) => string;
   unitOf: (id: string) => string;
   keyName: (key: string) => string;
   whoName: (id: string | null) => string;
@@ -435,7 +438,7 @@ function EventHead({ withProduct }: { withProduct?: boolean }) {
 function ProductHistory({ ctx, productId }: { ctx: Ctx; productId: string }) {
   const router = useRouter();
   const events = priceEvents(ctx.rows.filter((r) => r.key === productId));
-  const counts = ctx.lines ? linesByPrice(ctx.lines, productId) : null;
+  const counts = ctx.lines ? linesByPrice(ctx.lines.map((l) => ({ ...l, product_id: ctx.pricedAs(l.product_id) })), productId) : null;
   const name = ctx.productName(productId);
   const unit = ctx.unitOf(productId);
   return (

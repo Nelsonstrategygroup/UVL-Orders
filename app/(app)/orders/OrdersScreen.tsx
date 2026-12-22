@@ -16,6 +16,7 @@ import { useWeek, WeekBar } from "@/components/Week";
 import { toProductUnit, unitWord } from "@/lib/calc/units";
 import { displayName, orderingCustomers, sortByDisplayName } from "@/lib/calc/customers";
 import { halfWholeNeeds } from "@/lib/calc/halfWhole";
+import { orderable } from "@/lib/calc/caseItems";
 import { orderBoxes, orderBoxesText } from "@/lib/calc/boxes";
 import { amountText } from "@/lib/calc/extras";
 import { willGetLines } from "@/lib/weekCalc";
@@ -242,7 +243,7 @@ function OrderGrid({
   // Active products, plus any turned-off product someone still has this week,
   // so older orders don't lose columns.
   const used = new Set([...data.orders.values()].flatMap((o) => Object.keys(o.lines).filter((k) => o.lines[k])));
-  const products = catalog!.products.filter((p) => p.active || used.has(p.id));
+  const products = catalog!.products.filter((p) => orderable(p) || used.has(p.id));
   const byId = customers!.byId;
 
   const flush = useCallback(

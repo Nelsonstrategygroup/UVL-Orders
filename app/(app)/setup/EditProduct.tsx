@@ -37,6 +37,7 @@ const blank = {
   box_lb_max: null as number | null,
   price_unit: "lb" as PriceUnit,
   bill_by_pack_size: false as boolean | undefined,
+  hide_from_orders: false as boolean | undefined,
   packed_with: "",
   counts_toward_lambs: true,
   not_lamb: false,
@@ -140,6 +141,7 @@ export default function EditProduct({
       confirmed: f.confirmed,
       fresh_only: f.fresh_only,
       active: f.active,
+      hide_from_orders: !!f.hide_from_orders,
       note: f.note.trim(),
       uses,
       draws_from: f.not_lamb ? [] : f.draws,
@@ -627,6 +629,10 @@ export default function EditProduct({
       <label className="flex min-h-[44px] items-center gap-3">
         <input type="checkbox" className="h-6 w-6 accent-forest" checked={f.active} onChange={(e) => set("active", e.target.checked)} />
         Turned on (shows when entering orders)
+      </label>
+      <label className="flex min-h-[44px] items-center gap-3">
+        <input type="checkbox" className="h-6 w-6 accent-forest" checked={!!f.hide_from_orders} onChange={(e) => set("hide_from_orders", e.target.checked)} />
+        Hidden from new orders (still used for boxes, freezer stock and past orders)
       </label>
       <label className="flex min-h-[44px] items-center gap-3">
         <input type="checkbox" className="h-6 w-6 accent-forest" checked={f.confirmed} onChange={(e) => set("confirmed", e.target.checked)} />

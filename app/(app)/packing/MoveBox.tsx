@@ -165,7 +165,7 @@ export function MoveSheet({
     },
   };
   const needing = orders
-    .map((o) => routeOrder(o, w.product_id, without, labels))
+    .map((o) => routeOrder(o, boxLabelProduct(w), without, labels, w.weight))
     .filter((r) => r.need && stillNeeds(r.need))
     .map((r) => r.orderId);
   const shown = [...orders]
@@ -175,7 +175,7 @@ export function MoveSheet({
       byStoreNumber({ name: x.labelCustomer }, { name: y.labelCustomer }),
     );
   const target = orders.find((o) => o.id === orderId);
-  const ro = target ? routeOrder(target, w.product_id, without, labels) : null;
+  const ro = target ? routeOrder(target, boxLabelProduct(w), without, labels, w.weight) : null;
   const choices = ro ? shipmentPallets(ro, pallets) : [];
   // The pallet: what Chris chose; else the box's own (same store), or the store's pallet.
   const auto = target
@@ -399,12 +399,14 @@ export function routeOrder(
   productId: string,
   data: PackingBundle,
   labels: SheetLabel[],
+  /** The box's weight: which ground lamb case it is. */
+  weight?: number | null,
 ): RouteOrder {
   const rows = orderSheet(o, data.packing, labels);
   const lines = new Map(packLines(o, data.packing.products));
   // A box packed together with others (Organs) fills whichever of them is on the order.
   const asId =
-    onOrderAs(productId, o.lines, data.packing.products) ?? productId;
+    onOrderAs(productId, o.lines, data.packing.products, weight) ?? productId;
   // Packed together (Organs): their row is under the group's first product.
   const row = rows.find((r) => r.productId === sheetRowId(asId, data.packing));
   const line = lines.get(asId);
@@ -523,7 +525,7 @@ export async function sendBoxMove(
   const sameStore = (to.orderId ?? null) === (b.orderId ?? null);
   // A shank box counts as Mixed Shanks at a store that ordered those (11/18/26).
   const label = boxLabelProduct(w);
-  const countsAs = order ? (w.correction_reason ? w.product_id : (onOrderAs(label, order.lines, data.packing.products) ?? label)) : label;
+  const countsAs = order ? (w.correction_reason ? w.product_id : (onOrderAs(label, order.lines, data.packing.products, w.weight) ?? label)) : label;
   const slot = order
     ? sameStore
       ? { slot: w.slot, label_no: w.label_no }
@@ -540,7 +542,7 @@ export async function sendBoxMove(
     pallet_id: order ? to.palletId : null,
     slot: slot.slot ?? null,
     label_no: slot.label_no ?? null,
-    off_order: !!order && !onOrderAs(countsAs, order.lines, data.packing.products),
+    off_order: !!order && !onOrderAs(countsAs, order.lines, data.packing.products, w.weight),
     ...(b.earlier ? { box: w } : {}),
     via: !order
       ? `unassigned (${from}), tapped ${new Date().toISOString()}`

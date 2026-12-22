@@ -3,6 +3,7 @@
 // numbers. Money goes to the database as decimal strings, never floats.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { withCasePrices } from "../calc/caseItems";
 import type { ReportLine } from "../calc/priceHistory";
 import type { FreightChargeRow, FreightMethod } from "../calc/invoice";
 import type { ChargeRow, PriceRow } from "../calc/prices";
@@ -30,6 +31,13 @@ export async function loadPrices(db: SupabaseClient): Promise<PriceRow[]> {
     .order("effective_from", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []) as PriceRow[];
+}
+
+/** Prices for billing: a case of ground lamb finds its pack item's price (12/22/26). Setup and the price reports use loadPrices. */
+export async function loadBillingPrices(db: SupabaseClient): Promise<PriceRow[]> {
+  const [prices, cases] = await Promise.all([loadPrices(db), db.from("products").select("id, case_of").not("case_of", "is", null)]);
+  if (cases.error) throw new Error(cases.error.message);
+  return withCasePrices(prices, (cases.data ?? []) as { id: string; case_of: string }[]);
 }
 
 /**

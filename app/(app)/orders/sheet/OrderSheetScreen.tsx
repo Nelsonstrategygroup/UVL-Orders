@@ -18,6 +18,7 @@ import { orderGridTable } from "@/lib/reports";
 import { displayName, orderingCustomers, sortByDisplayName } from "@/lib/calc/customers";
 import { deliveryDate, deliveryDayOf, type LastOrder } from "@/lib/calc/lastOrder";
 import { fmt } from "@/lib/calc/num";
+import { orderable, withCaseItems } from "@/lib/calc/caseItems";
 import { groupProducts } from "@/lib/calc/products";
 import { blankLines, orderSheetWeeks, recentProducts } from "@/lib/calc/kathySheet";
 import { lineUnit, unitWord } from "@/lib/calc/units";
@@ -38,7 +39,7 @@ function comesIn(p: CatalogProduct): string {
       : u === "pack" && p.lb_per_unit
         ? `${fmt(p.lb_per_unit)} lb packs`
         : u === "case" && p.lb_per_unit
-          ? `cases (~${fmt(p.lb_per_unit)} lb)`
+          ? p.case_of ? "cases" : `cases (~${fmt(p.lb_per_unit)} lb)`
           : u === "each" && p.lb_per_unit && p.lb_per_unit >= 10
             ? `pcs (~${fmt(p.lb_per_unit)} lb)`
             : unitWord(u);
@@ -302,7 +303,7 @@ export default function OrderSheetScreen({ kathy = false }: { kathy?: boolean })
   if (error) return <p className="note bad">Couldn&apos;t load: {error}</p>;
   if (!catalog || !customers || (kathy && !data)) return <div className="empty">Loading...</div>;
 
-  const active = catalog.products.filter((p) => p.active);
+  const active = catalog.products.filter(orderable);
   const everything = groupProducts(active);
   const list = sortByDisplayName(orderingCustomers(customers.list), customers.byId);
   // The week's invoice number (Setup > Invoicing), the same as on the cut sheet and invoices.
@@ -327,6 +328,7 @@ export default function OrderSheetScreen({ kathy = false }: { kathy?: boolean })
     const usual = new Set(customers.usual.get(c.id) ?? []);
     const now = data?.orders.get(c.id)?.lines ?? {};
     for (const k in now) if ((now[k] ?? 0) > 0) usual.add(k);
+    for (const id of withCaseItems(usual, catalog.products)) usual.add(id);
     const first = active.filter((p) => usual.has(p.id));
     if (!first.length) return [{ title: null, groups: everything }];
     return [

@@ -29,7 +29,7 @@ export async function loadCustomers(db: Db = createAdminClient()): Promise<Voice
 
 export async function loadCatalog(db: Db = createAdminClient()): Promise<{ catalog: CatalogProduct[]; aliases: Alias[] }> {
   const [products, aliases] = await Promise.all([
-    db.from("products").select("id, name, short_name, spoken_name, unit, alt_unit, order_step, pieces_per_pack, lb_per_unit, packed_with, active").order("sort"),
+    db.from("products").select("id, name, short_name, spoken_name, unit, alt_unit, order_step, pieces_per_pack, lb_per_unit, packed_with, active, case_of, hide_from_orders").order("sort"),
     db.from("product_aliases").select("product_id, alias"),
   ]);
   return {

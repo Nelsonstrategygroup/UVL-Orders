@@ -4,12 +4,18 @@
 // (Setup > Products, "Packed in one box with"). Billed as one invoice line
 // under the group's first product, by weight, at one price.
 
+import { caseLineFor } from "./caseItems";
+
 export type TogetherProduct = {
   id: string;
   sort: number;
   packed_with?: string | null;
   /** A box of this also counts toward that product (Front and Hind Shanks: Mixed Shanks; 11/18/26). */
   fills_product_id?: string | null;
+  /** A case of that product (ground lamb; 12/22/26). */
+  case_of?: string | null;
+  unit?: string;
+  lb_per_unit?: number | null;
 };
 
 const groupName = (p: TogetherProduct | undefined) => (p?.packed_with ?? "").trim();
@@ -39,12 +45,16 @@ export const groupLead = <P extends TogetherProduct>(productId: string, products
  * product its boxes count toward (a Front Shanks box on an order for Mixed
  * Shanks; Kathy's rule, 11/18/26). Returns which one, or null. When a store
  * has both lines the database decides once the product's own line is filled.
+ * A ground lamb box on an order for cases is the case nearest its weight
+ * (12/22/26); without a weight, whichever case is on the order.
  */
-export function onOrderAs<P extends TogetherProduct>(productId: string, lines: Record<string, number>, products: Map<string, P> | P[]): string | null {
+export function onOrderAs<P extends TogetherProduct>(productId: string, lines: Record<string, number>, products: Map<string, P> | P[], weight?: number | null): string | null {
   if ((lines[productId] ?? 0) > 0) return productId;
   const inBox = packedWith(productId, products).find((id) => (lines[id] ?? 0) > 0);
   if (inBox) return inBox;
   const list = Array.isArray(products) ? products : [...products.values()];
+  const inCase = caseLineFor(productId, lines, list as (P & { unit: string })[], weight);
+  if (inCase) return inCase;
   const fills = list.find((p) => p.id === productId)?.fills_product_id;
   return fills && (lines[fills] ?? 0) > 0 ? fills : null;
 }

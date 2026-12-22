@@ -200,3 +200,42 @@ describe("spoken names (Setup > Products, 12/14/26)", () => {
     expect(sayProduct({ name: "AO Legs", spoken_name: "  Hind Legs " })).toBe("Hind Legs");
   });
 });
+
+describe("ground lamb by the case (12/22/26)", () => {
+  const cat: CatalogProduct[] = [
+    P("g1", "Ground Lamb 1 lb", "pack", { lb_per_unit: 1, spoken_name: "one-pound Ground Lamb", hide_from_orders: true }),
+    P("g1-18", "Ground Lamb 1 lb, 18 lb case", "case", { lb_per_unit: 18, case_of: "g1", spoken_name: "one-pound Ground Lamb, 18-pound case" }),
+    P("g1-36", "Ground Lamb 1 lb, 36 lb case", "case", { lb_per_unit: 36, case_of: "g1", spoken_name: "one-pound Ground Lamb, 36-pound case" }),
+    P("g5", "Ground Lamb 5 lb", "pack", { alt_unit: "lb", lb_per_unit: 5, spoken_name: "five-pound Ground Lamb", hide_from_orders: true }),
+    P("g5-30", "Ground Lamb 5 lb, 30 lb case", "case", { lb_per_unit: 30, case_of: "g5", spoken_name: "five-pound Ground Lamb, 30-pound case" }),
+    P("whole", "BI Legs", "each"),
+  ];
+  const find = (said: string) => {
+    const m = matchProduct(said, cat, []);
+    return "product" in m ? m.product.id : "choices" in m ? m.choices.map((p) => p.id) : null;
+  };
+  const check = (product: string, quantity: number, unit?: string) => checkOrder([{ product, quantity, unit }], cat, [], ctx());
+
+  it("matches the case however it's said; asks when the size isn't", () => {
+    for (const s of ["Ground Lamb 1 lb, 36 lb case", "36-pound case of ground lamb", "thirty-six pound ground lamb", "one-pound ground lamb, 36 pound cases"]) expect(find(s)).toBe("g1-36");
+    expect(find("18 lb ground lamb")).toBe("g1-18");
+    for (const s of ["five pound ground lamb", "5 lb ground lamb", "30 pound case of five-pound ground lamb"]) expect(find(s)).toBe("g5-30");
+    expect(find("one pound ground lamb")).toEqual(["g1-18", "g1-36"]);
+    expect(find("ground lamb")).toEqual(["g1-18", "g1-36", "g5-30"]);
+  });
+
+  it("3 cases is 3 cases; pounds and packs become whole cases", () => {
+    const three = check("36-pound case of ground lamb", 3, "cases");
+    expect(three).toMatchObject({ ok: true, lines: [{ product_id: "g1-36", qty: 3, unit: "case" }] });
+    expect(three.readback).toContain("three cases one-pound Ground Lamb, 36-pound case");
+    expect(check("five-pound ground lamb", 30, "lb").lines).toMatchObject([{ product_id: "g5-30", qty: 1, unit: "case" }]);
+    expect(check("five-pound ground lamb", 60, "lb").lines).toMatchObject([{ product_id: "g5-30", qty: 2, unit: "case" }]);
+    expect(check("five-pound ground lamb", 12, "packs").lines).toMatchObject([{ product_id: "g5-30", qty: 2, unit: "case" }]);
+  });
+
+  it("not a whole number of cases: asks, saves nothing", () => {
+    const r = check("five-pound ground lamb", 40, "lb");
+    expect(r.ok).toBe(false);
+    expect(r.problems[0]).toMatch(/whole cases.*Ask: one or two cases\?/);
+  });
+});

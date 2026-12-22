@@ -516,10 +516,21 @@ Five types, largest first: MVM, Roll Stock, Jerky, White, Baby. White and Baby a
 |---|---|---|
 | Le Trim | 40 lb at most (45 with the remainder rule) | 10 lb |
 | Stew Meat | 10 lb only: 30 lb is 3 boxes and 3 labels | 10 lb |
-| Ground Lamb 5 lb | 30 lb (6 packs) to the case, any multiple; never an MVM box | 6 packs, or 30 lb when entered in pounds |
-| Ground Lamb 1 lb | 36 or 18 packs to the case (18 for smaller stores and restaurants) | 1 pack |
+| Ground Lamb 5 lb, 30 lb case | One case to a Roll Stock box | 1 case |
+| Ground Lamb 1 lb, 36 lb case | One case to a Roll Stock box | 1 case |
+| Ground Lamb 1 lb, 18 lb case (smaller stores and restaurants) | One case to a White box | 1 case |
 
 An amount that isn't whole boxes is allowed. The order screen says so and suggests the nearest ("Stew Meat goes in 10 lb steps. Did you mean 20 or 30?"), and what's left over gets a smaller box. The + and - step follows the unit the line is entered in (`stepIn`). The 40 lb limit is Le Trim's only: Trim 5, 6 and 10 lb, Chops, Liver and Bones keep their own.
+
+**Ground lamb by the case (Lucas, 12/22/26; migration 20261227000100; revert in `supabase/rollback`; `lib/calc/caseItems.ts`).** Three items: Ground Lamb 1 lb, 18 lb case; Ground Lamb 1 lb, 36 lb case; Ground Lamb 5 lb, 30 lb case. Ordered in cases: 3 cases are 3 on the order, 3 box labels and 3 boxes on the packing list.
+
+- `products.case_of` is the pack item a case is made of (Ground Lamb 1 lb, Ground Lamb 5 lb). Plain text, no foreign key.
+- The pack items are hidden from new orders (`products.hide_from_orders`, Setup > Products "Hidden from new orders") but still turned on: older orders keep them as entered, and barcodes, prices, freezer stock and history use them. "Same as last week" copies what last week had, packs included, and the line says "New orders use cases".
+- **Price:** the pack item's price per lb, a store's own or its chain's included. There is no second price: Setup > Prices and the price reports list only the pack items, and the database refuses a price on a case item. Default at 12/22/26: $171.00, $342.00 and $262.50 a case.
+- **Invoice:** cases packed x lb per case, whatever the boxes weigh ("3 cases of 36 lb"). One box is one case, unless a count is typed on Packing. A case not packed isn't billed.
+- **Boxes:** Mohawk's barcode is still the pack item's, and the same 1 lb barcode comes on both sizes. On an order for cases a box counts as the case nearest its weight, within a quarter of the case size (18 lb: 13.5 to 22.5; 30 lb: 22.5 to 37.5; 36 lb: 27 to 45). Any other box shows as not on the order. The database and the phone use the same rule. To revisit when the new USDA labels come (each case size its own barcode).
+- **Freezer:** stock stays under the pack item, so its count and value don't change. A case line can still come From freezer: a 30 lb case holds 6 packs, and its labels name the pack item's boxes. A box added as a case is saved as its packs.
+- **Voice:** "36-pound case of ground lamb" is matched; "ground lamb" or "one-pound ground lamb" asks which case. Pounds or packs that make whole cases are turned into cases (60 lb of 5 lb is 2 cases); others are asked about.
 
 ### 12.4 Shanks in packs
 

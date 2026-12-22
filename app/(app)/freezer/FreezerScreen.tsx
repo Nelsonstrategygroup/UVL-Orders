@@ -120,7 +120,7 @@ export default function FreezerScreen() {
     );
   if (!catalog || !data || !view || !boxes.data) return <div className="empty">Loading...</div>;
 
-  const products = catalog.products.filter((p) => !p.fresh_only && (p.active || (view.onHand[p.id] ?? 0) !== 0));
+  const products = catalog.products.filter((p) => !p.fresh_only && !p.case_of && (p.active || (view.onHand[p.id] ?? 0) !== 0));
   const recentAll = data.freezer;
   const recent = allRecent ? recentAll : recentAll.slice(0, RECENT);
   const nameOf = (id: string) => catalog.productById.get(id)?.name ?? id;

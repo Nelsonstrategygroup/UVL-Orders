@@ -99,6 +99,10 @@ export type CatalogProduct = Product & {
   price_unit: PriceUnit;
   /** Billed by pack size, not box weight: packs (counted, else ordered) x lb_per_unit (ground lamb, 12/1/26). Missing on a copy kept before then. */
   bill_by_pack_size?: boolean;
+  /** A case of that product (ground lamb, 12/22/26): uses its price, barcode and freezer stock. Missing on a copy kept before then. */
+  case_of?: string | null;
+  /** Not offered on new orders; orders that have it are unchanged. */
+  hide_from_orders?: boolean;
   /** Products with the same name here are packed in one box (Organs): one box is the order for all, one price, one invoice line. Blank: on its own. */
   packed_with: string;
   counts_toward_lambs: boolean;

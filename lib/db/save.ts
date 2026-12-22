@@ -185,6 +185,8 @@ export type ProductInput = {
   id: string | null;
   /** Billed by pack size, not box weight (ground lamb); left out: unchanged. */
   bill_by_pack_size?: boolean;
+  /** Not offered on new orders; left out: unchanged. */
+  hide_from_orders?: boolean;
   name: string;
   short_name: string;
   unit: string;
@@ -273,6 +275,7 @@ export async function saveProduct(db: SupabaseClient, p: ProductInput): Promise<
     box_lb_max: p.box_lb_max,
     price_unit: p.price_unit,
     ...(p.bill_by_pack_size !== undefined ? { bill_by_pack_size: p.bill_by_pack_size } : {}),
+    ...(p.hide_from_orders !== undefined ? { hide_from_orders: p.hide_from_orders } : {}),
     packed_with: p.packed_with,
     counts_toward_lambs: p.counts_toward_lambs,
     not_lamb: p.not_lamb,

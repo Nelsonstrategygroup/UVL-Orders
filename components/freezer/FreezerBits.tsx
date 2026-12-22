@@ -15,9 +15,9 @@ export function countWord(p: Pick<FreezerProduct, "unit"> | undefined): string {
   return unitWord(p.unit);
 }
 
-/** Products that can be in the freezer: active and not fresh only (plus any already there). */
+/** Products that can be in the freezer: active and not fresh only (plus any already there). Cases of ground lamb are kept as their pack item. */
 export function freezerProducts(all: FreezerProduct[], keep: Set<string> = new Set()): FreezerProduct[] {
-  return all.filter((p) => (p.active && !p.fresh_only) || keep.has(p.id));
+  return all.filter((p) => (p.active && !p.fresh_only && !p.case_of) || keep.has(p.id));
 }
 
 export function ProductSelect({

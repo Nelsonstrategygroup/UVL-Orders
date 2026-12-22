@@ -380,7 +380,7 @@ export function applyQueue(data: PackingData, queue: Queued[], who = "This phone
       moved = { ...moved, pallet_id: a.pallet_id, slot: a.slot, label_no: a.label_no };
       const to = a.order_id ? byId.get(a.order_id) : undefined;
       // What it counts as at its new store, as the database will decide (11/18/26).
-      if (!moved.correction_reason) moved = { ...moved, ...countedAs(boxLabelProduct(moved), to?.lines, data) };
+      if (!moved.correction_reason) moved = { ...moved, ...countedAs(boxLabelProduct(moved), to?.lines, data, moved.weight) };
       if (to) to.weights.push(moved);
       else unassigned.push(moved);
     } else if (a.type === "box-to-freezer") {
@@ -429,7 +429,7 @@ export function applyQueue(data: PackingData, queue: Queued[], who = "This phone
         blankWeight({
           id: localId(b.client_id),
           client_id: b.client_id,
-          ...countedAs(b.product_id, o.lines, data),
+          ...countedAs(b.product_id, o.lines, data, b.weight),
           weight: b.weight,
           box_no: nextBox,
           slot: b.slot ?? null,
@@ -451,8 +451,8 @@ export function applyQueue(data: PackingData, queue: Queued[], who = "This phone
 }
 
 /** A box's product at a store: a Front Shanks box counts as Mixed Shanks there, keeping its label. */
-function countedAs(label: string, lines: Record<string, number> | undefined, data: PackingData) {
-  const product_id = lines ? (onOrderAs(label, lines, data.products) ?? label) : label;
+function countedAs(label: string, lines: Record<string, number> | undefined, data: PackingData, weight: number) {
+  const product_id = lines ? (onOrderAs(label, lines, data.products, weight) ?? label) : label;
   return { product_id, label_product_id: product_id === label ? null : label };
 }
 
