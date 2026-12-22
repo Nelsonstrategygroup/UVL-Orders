@@ -1211,12 +1211,12 @@ No packing lists and no weight summary. Packing lists still print in every locat
 
 **The check-off sheet** (`check_off` in `party_documents`; `lib/pdf/checkOff.ts`): it names one customer (a chain: its stores), and is offered only for the last company on a route. No product, box ID, lot or price.
 
-- **A column per store**, under a band for its pallet, in packing list order. Each cell is a tick box and a case's net weight, heaviest first. Then Boxes, lb and All here for each store, the total, and blanks to fill in.
+- **A column per store**, under a band for its pallet, in packing list order. Each cell is a case's net weight, heaviest first, to cross off. No tick box or row number by the cases: they crowded the page (Lucas, 12/22/26). Then Boxes, lb and All here for each store, the total, and blanks to fill in.
 - **Every case once.** A store split across pallets has a column under each. Cases on no pallet of the route go last, under "Not on a Plymouth pallet". A case with no weight gets a blank line.
 - **Other customers' cases** on a pallet are only noted: "(+ 7 non-PCC cases not listed)".
 - **Weights** are the net box weights the bill of lading and packing lists use.
 - **Moving a store** on or off the route for one week moves its column and its invoice. Cases left on the pallet are warned about on Office > Shipping documents, as are cases with no weight or no pallet.
 - **Size:** nothing under 9 pt. Up to 21 cases in a store and 18 stores fit one page. Past that it carries on to another page under the same headings, with the totals at the end.
-- **It reads in black and white:** heavy lines split the pallets, a darker line marks every 5 cases, and grey means the store has no more cases.
+- **It reads in black and white:** heavy lines split the pallets, every other row is lightly shaded, and grey means the store has no more cases.
 - **Excel:** the same layout (`lib/checkOffXlsx.ts`), from its own link in the list. The weights are numbers, so they add up in Excel.
 - **UVL contact** is the first paperwork contact with a phone (Setup > Routes > Paperwork); with none it's a blank line.

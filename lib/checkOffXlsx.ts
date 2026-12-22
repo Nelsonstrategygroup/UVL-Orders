@@ -1,8 +1,7 @@
 // The check-off sheet as an Excel file (Lucas, 12/22/26; SPEC 31), in the same
 // layout as the page: stores across the top under their pallet, each case's
-// weight below, totals at the bottom. Weights are real numbers, shown with a
-// tick box in front ("☐ 22.55"), so they still add up in Excel. No product,
-// box ID, lot or price. Its own small writer: lib/xlsx.ts makes plain tables,
+// weight below, totals at the bottom. Weights are real numbers, so they add up
+// in Excel. No product, box ID, lot or price. Its own small writer: lib/xlsx.ts makes plain tables,
 // and this one needs merged headings, borders and shading.
 
 import JSZip from "jszip";
@@ -19,8 +18,8 @@ type Look = {
   size?: number;
   white?: boolean;
   align?: "center" | "right" | "left";
-  /** Number format: a weight with its tick box, or a weight. */
-  num?: "tick" | "lb";
+  /** Number format: a weight, two decimals. */
+  num?: "lb";
   /** Grid lines around the cell; "heavy" has a thick left edge, where a pallet starts. */
   border?: "thin" | "heavy";
   /** A line under the cell, to write on. */
@@ -31,7 +30,7 @@ const TINT = "FFECF1E4";
 const EMPTY = "FFE3E3E3";
 const TOTAL = "FFE0DECF";
 const GREEN = "FF3B5E27";
-const NUM = { tick: 164, lb: 165 } as const;
+const NUM = { lb: 164 } as const;
 const XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
 const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -58,7 +57,7 @@ class Styles {
     const n = all.length;
     return (
       `${XML}<styleSheet xmlns="${MAIN}">` +
-      `<numFmts count="2"><numFmt numFmtId="${NUM.tick}" formatCode="&quot;☐ &quot;#,##0.00"/><numFmt numFmtId="${NUM.lb}" formatCode="#,##0.00"/></numFmts>` +
+      `<numFmts count="1"><numFmt numFmtId="${NUM.lb}" formatCode="#,##0.00"/></numFmts>` +
       `<fonts count="${n}">${all.map(font).join("")}</fonts>` +
       // Excel keeps the first two fills for itself.
       `<fills count="${n + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${all.map(fill).join("")}</fills>` +
@@ -90,7 +89,6 @@ export async function checkOffXlsx(doc: CheckOffDoc, ctx: Pick<ShipContext, "inv
     rows.push(`<row r="${n}" ht="${height}" customHeight="1">${body}</row>`);
     return n;
   };
-  const tint = (j: number) => (j % 2 === 0 ? { fill: TINT } : {});
   const side = (v: string | number, look: Look = {}): C => ({ v, look: { bold: true, align: "center", border: "thin", ...look } });
 
   add([{ v: checkOffTitle(doc, ctx.inv), look: { bold: true, size: 16 } }], 24);
@@ -98,7 +96,7 @@ export async function checkOffXlsx(doc: CheckOffDoc, ctx: Pick<ShipContext, "inv
   add([{ v: CHECK_OFF_HELP, look: { bold: true } }]);
 
   // Pallet bands, merged over their stores. A narrow one gets more lines.
-  const bands: C[] = [side("Case")];
+  const bands: C[] = [null];
   let at = 1;
   let lines = 2;
   for (const g of doc.groups) {
@@ -111,17 +109,16 @@ export async function checkOffXlsx(doc: CheckOffDoc, ctx: Pick<ShipContext, "inv
     at += g.columns.length;
   }
   add(bands, lines * 15 + 4);
-  add([side(""), ...cols.map((c, j): C => ({ v: c.storeNumber, look: { ...tint(j), bold: true, size: 14, align: "center", border: c.border } }))], 20);
-  const headRow = add([side(""), ...cols.map((c, j): C => ({ v: c.store, look: { ...tint(j), align: "center", border: c.border } }))], 32);
-  merges.push(`A4:A${headRow}`);
+  add([null, ...cols.map((c): C => ({ v: c.storeNumber, look: { bold: true, size: 14, align: "center", border: c.border } }))], 20);
+  const headRow = add([null, ...cols.map((c): C => ({ v: c.store, look: { align: "center", border: c.border } }))], 32);
 
   for (let r = 0; r < count; r++)
     add([
-      side(r + 1, { bold: (r + 1) % 5 === 0 }),
-      ...cols.map((c, j): C => {
+      null,
+      ...cols.map((c): C => {
         if (r >= c.weights.length) return { look: { fill: EMPTY, border: c.border } };
         const lb = c.weights[r];
-        return { v: lb ?? "☐ ______", look: { ...tint(j), num: "tick", align: "right", border: c.border } };
+        return { v: lb ?? "______", look: { ...(r % 2 ? { fill: TINT } : {}), num: "lb", align: "center", border: c.border } };
       }),
     ]);
   add([side("Boxes", { fill: TOTAL }), ...cols.map((c): C => ({ v: c.weights.length, look: { fill: TOTAL, bold: true, align: "center", border: c.border } }))]);
