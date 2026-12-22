@@ -30,7 +30,7 @@ const TITLE = 3;
 const MAX_CELL = 32767;
 
 /** Remove characters XML can't hold, then escape the rest. */
-function xml(s: string): string {
+export function xml(s: string): string {
   return s
     .replace(/[^\x09\x0A\x0D\x20-퟿-�]/g, "")
     .replace(/&/g, "&amp;")

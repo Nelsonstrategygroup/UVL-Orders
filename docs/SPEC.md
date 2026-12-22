@@ -1177,6 +1177,8 @@ Nothing on the invoice was added or dropped: every required item from section 20
 
 ## 30. The Plymouth Poultry package: PCC's invoices and weight summary (Lucas, 12/21/26; migration 20261224000100; revert in `supabase/rollback`)
 
+**Section 31 (12/22/26) replaces what Plymouth gets.** The weight summary below still works, but no company is ticked for it.
+
 What Plymouth Poultry's shipping documents hold, in this order, however they come out (Print package, Save PDF, Print all, Save all PDFs):
 
 1. The bill of lading from Peterson.
@@ -1194,3 +1196,27 @@ What Plymouth Poultry's shipping documents hold, in this order, however they com
 - **By delivery:** each store on the route that week, in packing list order: store number, delivery date, pallet, cases, weight. Subtotals by date only when the dates differ. A store moved for one week moves on or off, as its packing list does.
 - **Weights** are the net box weights the bill of lading and packing lists use.
 - **The two totals must match.** If not, the page says "Totals don't match by X lb" in red, and Office > Shipping documents warns before printing. The usual cause is a box on no pallet. Boxes with no weight are warned about too.
+
+## 31. The PCC check-off sheet, and invoices for Plymouth (Lucas, 12/22/26; migration 20261229000100; revert in `supabase/rollback`)
+
+Plymouth Poultry asked for one sheet listing every PCC case, so they can tick each one off by the weight on its label, and for the invoices, not the packing lists. Their shipping documents are now, in this order, however they come out (Print package, Save PDF, Print all, Save all PDFs):
+
+1. The bill of lading from Peterson.
+2. The PCC check-off sheet, landscape.
+3. The invoice of every location on the Plymouth route that week: PCC's stores in the sheet's order, then everyone else by name (Key City, Port Townsend). Drafts are included and marked DRAFT. Void invoices aren't.
+
+No packing lists and no weight summary. Packing lists still print in every location's own package.
+
+**The price rule** (12/2/26) is overridden for Plymouth only, with the reason kept: "Plymouth requested invoices, 12/22/26 (Lucas)". Heritage, Peterson and Corfini never get an invoice or a price.
+
+**The check-off sheet** (`check_off` in `party_documents`; `lib/pdf/checkOff.ts`): it names one customer (a chain: its stores), and is offered only for the last company on a route. No product, box ID, lot or price.
+
+- **A column per store**, under a band for its pallet, in packing list order. Each cell is a tick box and a case's net weight, heaviest first. Then Boxes, lb and All here for each store, the total, and blanks to fill in.
+- **Every case once.** A store split across pallets has a column under each. Cases on no pallet of the route go last, under "Not on a Plymouth pallet". A case with no weight gets a blank line.
+- **Other customers' cases** on a pallet are only noted: "(+ 7 non-PCC cases not listed)".
+- **Weights** are the net box weights the bill of lading and packing lists use.
+- **Moving a store** on or off the route for one week moves its column and its invoice. Cases left on the pallet are warned about on Office > Shipping documents, as are cases with no weight or no pallet.
+- **Size:** nothing under 9 pt. Up to 21 cases in a store and 18 stores fit one page. Past that it carries on to another page under the same headings, with the totals at the end.
+- **It reads in black and white:** heavy lines split the pallets, a darker line marks every 5 cases, and grey means the store has no more cases.
+- **Excel:** the same layout (`lib/checkOffXlsx.ts`), from its own link in the list. The weights are numbers, so they add up in Excel.
+- **UVL contact** is the first paperwork contact with a phone (Setup > Routes > Paperwork); with none it's a blank line.

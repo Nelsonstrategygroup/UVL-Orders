@@ -96,6 +96,13 @@ export function longDate(date: string | null | undefined): string {
   return `${DAYS[parse(date).getUTCDay()]}, ${niceDate(date)}`;
 }
 
+/** "Tue 12/8/26" */
+export function shortDate(date: string | null | undefined): string {
+  if (!date) return "";
+  const d = parse(date);
+  return `${DAYS[d.getUTCDay()].slice(0, 3)} ${d.getUTCMonth() + 1}/${d.getUTCDate()}/${date.slice(2, 4)}`;
+}
+
 /** "today", "yesterday", "5 days ago", or "Sep 2" for older. */
 export function ago(at: string | Date | null | undefined, now: Date = new Date()): string {
   if (!at) return "";

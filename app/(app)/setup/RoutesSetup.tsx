@@ -48,7 +48,7 @@ import {
   type Party,
   type PartyDocRow,
 } from "@/lib/db/routes";
-import { DOC_TICKS, partyGets, TICK_WORDS, type DocTick } from "@/lib/calc/shippingDocs";
+import { DOC_TICKS, isCustomerDoc, partyGets, TICK_WORDS, type DocTick } from "@/lib/calc/shippingDocs";
 
 type Loc = { id: string; name: string; active: boolean; parent_customer_id: string | null; route_id: string | null; delivery_day: string | null };
 type Change = { id: number; table_name: string; action: string; at: string; who: string; what: string };
@@ -891,8 +891,8 @@ function PartyRow({
  * ticked by default as usual for its place on the routes. Invoices show
  * prices: ticking them asks why, and the reason is kept (12/2/26 price rule),
  * and whose, so one chain's invoices can go without everyone else's on the
- * route. The weight summary is always one customer's, and is offered only for
- * the last stop of a route (12/21/26).
+ * route. The check-off sheet and the weight summary are always one customer's,
+ * and are offered only for the last stop of a route (12/21/26, 12/22/26).
  */
 function PartyDocs({
   partyId,
@@ -911,12 +911,12 @@ function PartyDocs({
 }) {
   const db = getDb();
   const choices = docs.map((d) => ({ partyId: d.party_id, customerId: d.customer_id, kind: d.kind, gets: d.gets, reason: d.reason, onlyCustomerId: d.only_customer_id ?? null }));
-  const [asking, setAsking] = useState<"invoices" | "weight_summary" | null>(null);
+  const [asking, setAsking] = useState<"invoices" | "check_off" | "weight_summary" | null>(null);
   const [reason, setReason] = useState("");
   const [whose, setWhose] = useState("");
   const state = (k: DocTick) => partyGets(partyId, k, { choices, routes });
   const invoices = state("invoices");
-  const summary = state("weight_summary");
+  const aboutOne = (["check_off", "weight_summary"] as const).map((k) => ({ k, ...state(k) })).filter((x) => x.gets);
   const save = (k: DocTick, gets: boolean, why = "", only: string | null = null) => void setPartyDocument(db, partyId, k, gets, why, only).then(after("Saved"));
   // The customers on its routes: a chain once, for all its stores.
   const mine = routes.filter((r) => r.active && r.legs.some((l) => l.to_party_id === partyId));
@@ -935,14 +935,14 @@ function PartyDocs({
     <div>
       <span className="lbl">Shipping documents they get</span>
       <div className="flex flex-wrap gap-x-4">
-        {DOC_TICKS.filter((k) => k !== "weight_summary" || isLast || summary.gets).map((k) => (
+        {DOC_TICKS.filter((k) => !isCustomerDoc(k) || isLast || state(k).gets).map((k) => (
           <label key={k} className="flex min-h-[44px] items-center gap-2">
             <input
               type="checkbox"
               checked={state(k).gets || asking === k}
               disabled={!canEdit}
               onChange={(e) => {
-                if (k !== "invoices" && k !== "weight_summary") return save(k, e.target.checked);
+                if (k !== "invoices" && !isCustomerDoc(k)) return save(k, e.target.checked);
                 close();
                 if (e.target.checked) return setAsking(k);
                 save(k, false);
@@ -957,7 +957,14 @@ function PartyDocs({
           Gets {invoices.onlyCustomerId ? `only ${nameOf(invoices.onlyCustomerId)}` : "every location's"} invoices because: {invoices.reason}
         </p>
       )}
-      {summary.gets && asking !== "weight_summary" && <p className="small muted m-0">Weight summary for: {nameOf(summary.onlyCustomerId)}</p>}
+      {aboutOne.map(
+        (x) =>
+          asking !== x.k && (
+            <p key={x.k} className="small muted m-0">
+              {x.k === "check_off" ? "Check-off sheet" : "Weight summary"} for: {nameOf(x.onlyCustomerId)}
+            </p>
+          ),
+      )}
       {asking && (
         <form
           className="mt-1 flex flex-wrap items-end gap-2"
