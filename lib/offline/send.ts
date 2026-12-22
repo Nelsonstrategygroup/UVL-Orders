@@ -134,6 +134,12 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
       const r = await withTimeout(db.from("gtin_products").upsert({ gtin: a.gtin, product_id: a.product_id }, { onConflict: "gtin" }).setHeader(SOURCE_HEADER, src));
       return classify(r.error, r.status);
     }
+    case "day-lot": {
+      const r = await withTimeout(
+        db.from("day_lots").upsert({ id: a.id, day: a.day, lot: a.lot, set_at: a.set_at }, { onConflict: "id", ignoreDuplicates: true }).setHeader(SOURCE_HEADER, src),
+      );
+      return classify(r.error, r.status);
+    }
     case "pallet-add": {
       const r = await withTimeout(
         db

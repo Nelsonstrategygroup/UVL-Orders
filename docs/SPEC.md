@@ -418,9 +418,16 @@ Packing today uses manual weight entry only. This section adds scanning Mohawk's
 
 ### 11.4 Lots
 
-- Every box has a lot. The lot is printed on the label but not in the barcode. Never default it to the scan date or the pack date.
-- On scan, look up a known lot for the same GTIN + pack date. If found, fill it in and show it on the confirmation.
-- If not found, ask for the 6-digit lot from the label (number keypad, one field) and save it so later boxes with that GTIN + pack date fill in by themselves.
+- Every box has a lot. The lot is printed on the label but not in the barcode. Never work it out from the scan date or the pack date: someone types it.
+- The day's lot (Lucas, 12/21/26). Scan boxes asks "What's today's lot?" once at the start of a packing day, or at the first fresh box. Every fresh box that day uses it, whatever the product. It resets each morning (Pacific time), every phone shares it, and it works with no signal.
+  - A fresh box is one packed today, by the pack date in its barcode. From 10/26 to 12/21/26 every fresh box had that day's pack date.
+  - A freezer box keeps the lot on its freezer record, whatever the day's lot is.
+  - A box packed another day never takes the day's lot. A lot already known for the same GTIN + pack date fills in; if there is none, the app says when the box was packed and asks for the 6-digit lot, and remembers it for later boxes.
+  - "Different lot for this box" on the card changes one box. If the last box of the same barcode today had another lot, the card says so and offers that lot with one tap; it never fills it in by itself (three ground lamb boxes on 12/21/26 were 121626 on a 121826 day). With Lock to a customer, that box stops for the card instead of saving straight away; any other box saves at once, and its lot is fixed with Change lot in the list.
+  - "Label won't scan" starts with the day's lot filled in.
+  - The day's lot shows on the scan screen with who set it and Change. Each change shows who, when, the old lot and the new one. A change applies to the next boxes; boxes already scanned keep theirs. The lots remembered that day for each barcode follow the change.
+  - A lot field takes 6 digits only. A longer entry is refused, not cut short: a scanner can type a whole barcode into it.
+  - `day_lots` (migration 20261226000100): one row each time it's set or changed (day, lot, old_lot, set_by, set_at). Rows are only added. The latest set_at is the day's lot. Rules: `lib/scan/dayLot.ts` and `lotFor` in `lib/scan/flow.ts`.
 - Show the lot on every confirmation. A box's lot can be changed afterward, by an admin only; each change records who, when, and the old value.
 
 ### 11.5 Scan flow

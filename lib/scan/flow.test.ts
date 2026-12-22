@@ -10,6 +10,8 @@ const ctx = (over: Partial<ScanContext> = {}): ScanContext => ({
   gtinMap: new Map([["10698746488816", "rack"]]),
   lots: new Map(),
   known: new Map(),
+  today: "2026-10-19", // the boxes below were packed 10/14: not fresh
+  dayLot: "101626",
   onOrder: new Set(["rack"]),
   products: new Map([
     ["rack", { id: "rack", name: "French Rack", box_lb_min: 18, box_lb_max: 26 }],
@@ -75,6 +77,41 @@ describe("a scan, step by step", () => {
   it("the lot is never the scan or pack date", () => {
     const s = decideScan(RACK, ctx());
     expect(s.kind).toBe("need-lot");
+  });
+});
+
+describe("the day's lot (Lucas, 12/21/26)", () => {
+  const RACK_KEY = "10698746488816:2628710066";
+  const both = { onOrder: null, gtinMap: new Map([["10698746488816", "rack"], ["10698746489288", "fat"]]), today: "2026-10-14" };
+
+  it("is asked once, then fills in every product packed today", () => {
+    expect(decideScan(RACK, ctx({ ...both, dayLot: null })).kind).toBe("need-day-lot");
+    const set = ctx({ ...both, dayLot: "101226" });
+    expect(decideScan(RACK, set)).toMatchObject({ kind: "ready", productId: "rack", lot: "101226", lotFrom: "day" });
+    expect(decideScan(FAT, set)).toMatchObject({ kind: "ready", productId: "fat", lot: "101226", lotFrom: "day" });
+  });
+
+  it("a freezer box in the same session keeps its own lot, whatever its pack date", () => {
+    const freezerLots = new Map([[RACK_KEY, "092426"]]);
+    expect(decideScan(RACK, ctx({ ...both, freezerLots }))).toMatchObject({ lot: "092426", lotFrom: "freezer" });
+    expect(decideScan(RACK, ctx({ ...both, freezerLots, dayLot: null }))).toMatchObject({ lot: "092426", lotFrom: "freezer" });
+    expect(decideScan(RACK, ctx({ ...both, freezerLots }), { lot: "111111" })).toMatchObject({ lot: "092426", lotFrom: "freezer" });
+    expect(decideScan(FAT, ctx({ ...both, freezerLots }))).toMatchObject({ lot: "101626", lotFrom: "day" });
+  });
+
+  it("the day's lot wins over one remembered for today's boxes, so a change reaches the next box", () => {
+    const lots = new Map([[lotKey("10698746488816", "2026-10-14"), "101226"]]);
+    expect(decideScan(RACK, ctx({ ...both, lots, dayLot: "101326" }))).toMatchObject({ lot: "101326", lotFrom: "day" });
+  });
+
+  it("a box packed another day never takes the day's lot: remembered, or asked for, saying when it was packed", () => {
+    const s = decideScan(RACK, ctx());
+    expect(s.kind === "need-lot" && s.message).toContain("packed Oct 14, not today");
+  });
+
+  it("a different lot typed for one box is that box's", () => {
+    expect(decideScan(RACK, ctx(both), { lot: "121626" })).toMatchObject({ lot: "121626", lotFrom: "typed" });
+    expect(decideScan(RACK, ctx(both))).toMatchObject({ lot: "101626", lotFrom: "day" });
   });
 });
 

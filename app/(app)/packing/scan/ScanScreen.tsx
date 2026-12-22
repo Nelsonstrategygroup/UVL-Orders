@@ -76,12 +76,16 @@ import {
 } from "../MoveBox";
 import { setBoxLot, type BoxUpload } from "@/lib/db/scanning";
 import { freezerBoxFor, maybeFreezerBoxes, needsFreezerAsk, type ScanFreezerBox } from "@/lib/calc/freezerOut";
-import { niceDate } from "@/lib/dates";
+import { niceDate, todayISO } from "@/lib/dates";
 import { badScan, goodScan, unlockSound } from "@/lib/scan/feedback";
+import { currentDayLot, dayLotLog, nextDayLot, otherLotToday, type DayLotRow } from "@/lib/scan/dayLot";
+import { formatWhen } from "@/lib/format";
 import {
   decideScan,
   LOT_PATTERN,
+  lotFor,
   lotKey,
+  type LotFrom,
   type ScanContext,
   type ScanStep,
 } from "@/lib/scan/flow";
@@ -127,6 +131,10 @@ type Base = {
   >;
   photo?: { path: string; blob: Blob };
   warnings: string[];
+  /** Where its lot came from (12/21/26). Missing: typed with the box (Label won't scan). */
+  lotFrom?: LotFrom;
+  /** The last box of this product packed today had this lot, not the day's: offered with one tap. */
+  otherLot?: string | null;
   /** "GTIN:serial", to stop a second scan of the same box before it uploads. */
   serialKey: string | null;
   /**
@@ -210,6 +218,9 @@ export default function ScanScreen() {
   const savedHere = useRef(new Map<string, string>());
   // Boxes filled this session (order|product|slot), before the list reloads: the next scan takes the next box.
   const filledHere = useRef(new Set<string>());
+  // The day's lot set on this phone, before the list catches up, and the last lot saved for each barcode + pack date (12/21/26).
+  const dayLotsHere = useRef<DayLotRow[]>([]);
+  const lastLot = useRef(new Map<string, string>());
 
   const labels = useMemo(
     () => (data ? sheetLabels(data.packing, data.boxes) : []),
@@ -238,6 +249,22 @@ export default function ScanScreen() {
   const locked = data?.packing.orders.find((o) => o.id === lockId);
   const products = data?.packing.products;
 
+  /** Set or change the day's lot, for every phone. False: it couldn't be saved here. */
+  async function saveDayLot(lot: string): Promise<boolean> {
+    if (!data) return false;
+    const { by: _by, ...row } = nextDayLot([...data.dayLots, ...dayLotsHere.current], todayISO(), lot, crypto.randomUUID());
+    void _by;
+    if (row.old_lot === lot) return true;
+    try {
+      await enqueue({ type: "day-lot", ...row });
+    } catch {
+      toast("Couldn't save the lot on this phone. Try again.");
+      return false;
+    }
+    dayLotsHere.current.push({ ...row, by: null });
+    return true;
+  }
+
   // Built when a label is read (not during render): it includes boxes saved
   // moments ago that the list hasn't reloaded yet.
   const makeCtx = (): ScanContext | null => {
@@ -253,6 +280,9 @@ export default function ScanScreen() {
     return {
       gtinMap: new Map(data.gtins.map((g) => [g.gtin, g.product_id])),
       lots: new Map(data.lots.map((l) => [lotKey(l.gtin, l.pack_date), l.lot])),
+      today: todayISO(),
+      dayLot: currentDayLot([...data.dayLots, ...dayLotsHere.current], todayISO())?.lot ?? null,
+      freezerLots: new Map(data.freezerBoxes.filter((b) => b.gtin && b.serial).map((b) => [`${b.gtin}:${b.serial}`, b.lot])),
       known,
       usedBefore: new Map(
         data.earlierBoxes.map((b) => [
@@ -430,6 +460,7 @@ export default function ScanScreen() {
       if (base.serialKey)
         savedHere.current.set(base.serialKey, order.customerName);
       filledHere.current.add(`${order.id}|${countsAs}|${box.slot}`);
+      if (upload.gtin && !base.freezer) lastLot.current.set(lotKey(upload.gtin, upload.pack_date ?? null), upload.lot);
     } catch {
       return show({
         ok: false,
@@ -443,7 +474,7 @@ export default function ScanScreen() {
       ok: true,
       title: `${name} · ${fmt(base.upload.weight)} lb`,
       big: `→ ${tag}`,
-      detail: `${order.labelCustomer}${order.group ? ` · via ${order.group}` : ""}${base.freezer ? " · out of the freezer" : ""}${online ? "" : " · on this phone"}`,
+      detail: `${order.labelCustomer}${order.group ? ` · via ${order.group}` : ""} · Lot ${base.upload.lot}${base.freezer ? " · out of the freezer" : ""}${online ? "" : " · on this phone"}`,
       warnings: base.warnings,
     });
   }
@@ -480,6 +511,7 @@ export default function ScanScreen() {
       // a yes: ask with the card. Otherwise straight on.
       if (
         !palletFor(ro, base.productId, routePallets(data)) ||
+        base.otherLot ||
         overOrder(ro.need, base.upload.weight)
       )
         return setPending(p);
@@ -513,7 +545,7 @@ export default function ScanScreen() {
       return show({ ok: false, title: "Scan again", detail: step.message });
     // Locked, and the product isn't on the order: a freezer box gets its own question when it's saved (11/30/26).
     if (step.kind === "off-order" && data) {
-      const lot = step.box.lot ?? ctx.lots.get(lotKey(step.box.gtin, step.box.packDate)) ?? null;
+      const lot = lotFor(step.box, ctx, answers.lot)?.lot ?? null;
       const fromFreezer =
         !!freezerBoxFor(data.freezerBoxes, step.box.gtin, step.box.serial) ||
         (!!step.box.serial && maybeFreezerBoxes(data.freezerBoxes, { productId: step.productId, lot, weightLb: step.box.weightLb }, data.packing.products).length > 0);
@@ -571,10 +603,15 @@ export default function ScanScreen() {
           scanned_at: new Date().toISOString(),
         },
         warnings: step.warnings,
+        lotFrom: step.lotFrom,
+        otherLot:
+          step.lotFrom === "day"
+            ? otherLotToday(b, ctx.today, [...data!.dayLots, ...dayLotsHere.current], ctx.lots, lastLot.current)
+            : null,
         serialKey: b.serial ? `${b.gtin}:${b.serial}` : null,
       });
     }
-    if (step.kind !== "need-lot") badScan();
+    if (step.kind !== "need-lot" && step.kind !== "need-day-lot") badScan();
     setQuestion({ step, raw, answers });
   }
 
@@ -623,6 +660,8 @@ export default function ScanScreen() {
       </>
     );
 
+  const today = todayISO();
+  const dayLog = dayLotLog(data.dayLots, today);
   const pallets = routePallets(data);
   const openPallets = data.pallets.filter((p) => p.status === "open");
   const recent = locked
@@ -711,6 +750,8 @@ export default function ScanScreen() {
           current={lastProduct}
         />
       )}
+
+      {!pending && !question && <DayLotPanel key={today} log={dayLog} canPack={canPack} onSave={saveDayLot} />}
 
       {/* The scan area: the card or the result sits right above the camera, and the page scrolls here (Lucas, 10/26/26). */}
       <div ref={areaRef} className="scan-area">
@@ -971,6 +1012,9 @@ export default function ScanScreen() {
               busy.current = false;
             });
           }}
+          onDayLot={async (lot) => {
+            if (await saveDayLot(lot)) await handle(question.raw, question.answers);
+          }}
           onMap={async (gtin, productId) => {
             await enqueue({ type: "gtin-map", gtin, product_id: productId });
             const next = { ...question.answers, productId };
@@ -1063,6 +1107,7 @@ export default function ScanScreen() {
           products={products}
           onOrder={locked ? Object.keys(locked.lines) : null}
           week={week}
+          dayLot={dayLog[0]?.lot ?? null}
           onClose={() => setManual(false)}
           onReady={(base) => {
             setManual(false);
@@ -1071,6 +1116,110 @@ export default function ScanScreen() {
         />
       )}
     </>
+  );
+}
+
+/**
+ * A 6-digit lot. A Bluetooth scanner types like a keyboard, so a box scanned
+ * while this has the cursor would leave the barcode's first 6 digits as the
+ * lot: anything longer than 6 is refused instead of cut short (12/21/26).
+ */
+function LotForm({
+  label,
+  save,
+  autoFocus,
+  onSave,
+  onCancel,
+}: {
+  label: string;
+  save: string;
+  autoFocus?: boolean;
+  onSave: (lot: string) => void;
+  onCancel?: () => void;
+}) {
+  const [lot, setLot] = useState("");
+  const [long, setLong] = useState(false);
+  return (
+    <form
+      className="flex flex-wrap items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (LOT_PATTERN.test(lot)) return onSave(lot);
+        setLong(lot.length > 6);
+        setLot("");
+      }}
+    >
+      <input
+        className="field big num w-[10ch]"
+        inputMode="numeric"
+        autoComplete="off"
+        autoFocus={autoFocus}
+        aria-label={label}
+        placeholder="000000"
+        value={lot}
+        onChange={(e) => {
+          setLong(false);
+          setLot(e.target.value.replace(/\D/g, ""));
+        }}
+      />
+      <button type="submit" className="btn" disabled={!lot}>
+        {save}
+      </button>
+      {onCancel && (
+        <button type="button" className="btn ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      )}
+      {(long || lot.length > 6) && <p className="scanwarn m-0 w-full">A lot is 6 digits. That looks like a barcode.</p>}
+    </form>
+  );
+}
+
+/** The day's lot (12/21/26): asked for once, shown all day, with who set it and every change. */
+function DayLotPanel({ log, canPack, onSave }: { log: DayLotRow[]; canPack: boolean; onSave: (lot: string) => Promise<boolean> }) {
+  const [changing, setChanging] = useState(false);
+  const now = log[0];
+  const who = (r: DayLotRow) => `${r.by ?? "this phone"}, ${formatWhen(r.set_at)}`;
+  const changes = log.filter((r) => r.old_lot && r.old_lot !== r.lot);
+  return (
+    <div className="panel mt-3" aria-label="Today's lot">
+      {now ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-[1.15rem]">
+            Today&apos;s lot: <b className="text-[1.6rem] leading-none">{now.lot}</b>
+          </span>
+          <span className="small muted flex-1">Set by {who(now)}</span>
+          {canPack && !changing && (
+            <button type="button" className="btn ghost" onClick={() => setChanging(true)}>
+              Change
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <h3 className="mt-0 mb-1">What&apos;s today&apos;s lot?</h3>
+          <p className="small m-0 mb-2">Type the 6 digits on the labels. Every box packed today uses it. Freezer boxes keep their own lot.</p>
+          {canPack && <LotForm label="Today's lot" save="Save today's lot" onSave={(lot) => void onSave(lot)} />}
+        </>
+      )}
+      {now && changing && (
+        <div className="mt-2">
+          <LotForm
+            label="New lot for today"
+            save="Use for the next boxes"
+            autoFocus
+            onCancel={() => setChanging(false)}
+            onSave={(lot) => void onSave(lot).then((ok) => ok && setChanging(false))}
+          />
+          <p className="small muted m-0 mt-1">Boxes already scanned keep the lot they have. To fix one, use Change lot in the list below.</p>
+        </div>
+      )}
+      {changes.map((r) => (
+        <p key={r.id} className="small muted m-0 mt-1">
+          Changed from {r.old_lot} to {r.lot} by {who(r)}
+        </p>
+      ))}
+    </div>
   );
 }
 
@@ -1161,6 +1310,11 @@ function SuggestCard({
   onCancel: () => void;
 }) {
   const [picking, setPicking] = useState(false);
+  const [lotOpen, setLotOpen] = useState(false);
+  const setLot = (lot: string) => {
+    onChange({ ...p, base: { ...p.base, upload: { ...p.base.upload, lot }, lotFrom: "typed", otherLot: null } });
+    setLotOpen(false);
+  };
   const product = data.packing.products.get(p.base.productId);
   const weight = p.base.upload.weight;
   const order = p.pick
@@ -1205,6 +1359,29 @@ function SuggestCard({
       <p className="m-0 text-[1.1rem]">
         <b>{product ? boxName(product.id, data.packing.products, order?.lines) : "Box"}</b> · {fmt(weight)} lb
       </p>
+      {/* The box's lot (12/21/26): the day's, unless this box is different. A freezer box keeps its own. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-[1.1rem]">
+          Lot <b>{p.base.upload.lot}</b>
+          {p.base.lotFrom === "day" && " · today's lot"}
+          {p.base.lotFrom === "typed" && p.base.upload.pack_date === todayISO() && " · this box only"}
+          {p.base.lotFrom === "freezer" && " · its own lot, from the freezer"}
+        </span>
+        {!p.base.freezer && !lotOpen && (
+          <button type="button" className="copy text-[.9rem]" onClick={() => setLotOpen(true)}>
+            Different lot for this box
+          </button>
+        )}
+      </div>
+      {p.base.otherLot && !lotOpen && (
+        <div className="scanwarn">
+          ⚠ The last box of this product was lot {p.base.otherLot}. Check this label.{" "}
+          <button type="button" className="btn ghost" onClick={() => setLot(p.base.otherLot!)}>
+            This box is {p.base.otherLot} too
+          </button>
+        </div>
+      )}
+      {lotOpen && <LotForm label="Lot for this box" save="Use for this box" autoFocus onSave={setLot} onCancel={() => setLotOpen(false)} />}
       {p.base.freezer && (
         <div className="scanwarn">
           From the freezer (in since {niceDate(p.base.freezer.box.added_on)}). Saved to a store, it comes out of the freezer.
@@ -1754,6 +1931,7 @@ function QuestionCard({
   isAdmin,
   onCancel,
   onAnswer,
+  onDayLot,
   onMap,
 }: {
   q: Question;
@@ -1761,9 +1939,9 @@ function QuestionCard({
   isAdmin: boolean;
   onCancel: () => void;
   onAnswer: (a: Answers) => void;
+  onDayLot: (lot: string) => Promise<void>;
   onMap: (gtin: string, productId: string) => Promise<void>;
 }) {
-  const [lot, setLot] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [pick, setPick] = useState("");
   const s = q.step;
@@ -1859,42 +2037,20 @@ function QuestionCard({
       )}
 
       {s.kind === "need-lot" && (
-        <form
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (LOT_PATTERN.test(lot))
-              onAnswer({ lot, productId: s.productId });
-          }}
-        >
-          <input
-            className="field big num w-[10ch]"
-            inputMode="numeric"
-            pattern="[0-9]*"
-            maxLength={6}
-            autoFocus
-            aria-label="Lot from the label"
-            placeholder="000000"
-            value={lot}
-            onChange={(e) =>
-              setLot(e.target.value.replace(/\D/g, "").slice(0, 6))
-            }
-          />
-          <button
-            type="submit"
-            className="btn"
-            disabled={!LOT_PATTERN.test(lot)}
-          >
-            Save box
-          </button>
-          <button type="button" className="btn ghost" onClick={onCancel}>
-            Cancel
-          </button>
-          <p className="small muted m-0 w-full">
+        <>
+          <LotForm label="Lot from the label" save="Save box" autoFocus onSave={(lot) => onAnswer({ lot, productId: s.productId })} onCancel={onCancel} />
+          <p className="small muted m-0 mt-1">
             Later boxes of this product packed the same day fill this in by
             themselves.
           </p>
-        </form>
+        </>
+      )}
+
+      {s.kind === "need-day-lot" && (
+        <>
+          <LotForm label="Today's lot" save="Save today's lot" autoFocus onSave={(lot) => void onDayLot(lot)} onCancel={onCancel} />
+          <p className="small muted m-0 mt-1">Every box packed today uses it. Freezer boxes keep their own lot.</p>
+        </>
       )}
     </div>
   );
@@ -1997,6 +2153,7 @@ function ManualBox({
   products,
   onOrder,
   week,
+  dayLot,
   onClose,
   onReady,
 }: {
@@ -2004,6 +2161,8 @@ function ManualBox({
   /** The locked customer's products, listed first; null when routing. */
   onOrder: string[] | null;
   week: string;
+  /** The day's lot, filled in to start with (12/21/26). */
+  dayLot: string | null;
   onClose: () => void;
   onReady: (base: Base) => void;
 }) {
@@ -2012,7 +2171,7 @@ function ManualBox({
   const rest = onOrder ? active.filter((p) => !onOrder.includes(p.id)) : [];
   const [productId, setProductId] = useState(first[0]?.id ?? "");
   const [weight, setWeight] = useState("");
-  const [lot, setLot] = useState("");
+  const [lot, setLot] = useState(dayLot ?? "");
   const [photo, setPhoto] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const ok = !!productId && num(weight) > 0 && LOT_PATTERN.test(lot);
@@ -2091,6 +2250,7 @@ function ManualBox({
         value={lot}
         onChange={(e) => setLot(e.target.value.replace(/\D/g, "").slice(0, 6))}
       />
+      {dayLot && lot === dayLot && <p className="small muted m-0 mt-1">This is today&apos;s lot. If the label says something else, change it.</p>}
       <label className="lbl" htmlFor="mb-photo">
         Photo of the label (optional)
       </label>

@@ -41,6 +41,8 @@ type ActionBody =
   | { type: "pallet-text"; order_id: string; pallet: string }
   /** A scanned or typed box label (record_box). The photo, if any, uploads first. */
   | { type: "box"; box: BoxUpload; photo?: { path: string; blob: Blob } }
+  /** The day's lot, set or changed (12/21/26). One row each time, by the phone's id; the server notes who and the old lot. */
+  | { type: "day-lot"; id: string; day: string; lot: string; old_lot: string | null; set_at: string }
   /** An admin said which product a GTIN is. */
   | { type: "gtin-map"; gtin: string; product_id: string }
   /** A new pallet for a ship date. */
@@ -205,6 +207,8 @@ export function sourceOf(a: Action): string {
       return "pallet note (Packing)";
     case "gtin-map":
       return "barcode taught (Scan boxes)";
+    case "day-lot":
+      return a.old_lot ? "the day's lot changed (Scan boxes)" : "the day's lot set (Scan boxes)";
     case "box": {
       const b = a.box;
       if (b.source === "manual") return "typed on Scan boxes (label wouldn't scan)";
