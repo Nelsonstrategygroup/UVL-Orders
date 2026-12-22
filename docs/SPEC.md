@@ -436,7 +436,7 @@ Packing today uses manual weight entry only. This section adds scanning Mohawk's
 
 - Chris picks the customer location and the pallet, then scans continuously. Each scan becomes a box on that customer's order line for the matched product, with weight, GTIN, pack date, serial, serial date, case number, and lot.
 - A product not on that customer's order: warn, then let him assign it anyway or cancel.
-- A duplicate box (same GTIN + serial) is rejected with a clear message.
+- A duplicate box (same GTIN + serial) is rejected with a clear message, unless it came back to inventory first (17.10).
 - Built for a cold room and gloves: a large scan button, fast continuous scanning, a beep and a vibration on success, a different sound on an error. The running total against the amount ordered stays visible for the current line.
 - Manual entry for an unreadable label needs product, weight, and lot; a compressed photo is optional (Supabase Storage).
 - The existing manual weigh panel keeps working until scanning is proven on Chris's phone.
@@ -483,7 +483,7 @@ Stage 1 is the parser (11.2) with its tests, since it can be checked without a p
 - `pallets`: `week_id`, `ship_date`, `number` (X; Y is the count for that ship date), `pallet_group_id`, `label`, `note`.
 - `packing_weights` (one row per box): `source` (`weigh`, `scan`, `manual`), `gtin`, `serial`, `serial_date`, `case_no`, `pack_date`, `lot` (required for scan and manual), `pallet_id`, `raw_scan`, `photo_path`, `client_id` (unique; made on the phone so a retried upload saves once), `scanned_at`, `off_order`. GTIN + serial is unique. Only an admin changes a lot once set; the audit log keeps who, when, and the old value.
 - `packing_conflicts`: `kind` (`duplicate-box`, `order-changed`, `order-gone`, `lot-differs`, `gtin-differs`), `message`, the upload as sent (`details`), and resolution fields, for Kathy.
-- `record_box(p jsonb)`: saves one scanned or hand-entered box. Returns `saved`, `already` (same client_id), `duplicate` (same GTIN + serial; flagged, not saved) or `gone` (order deleted; flagged). A box for a product no longer on the order is saved and flagged unless the packer chose "add it anyway". A lot that differs from the one on file is saved and flagged.
+- `record_box(p jsonb)`: saves one scanned or hand-entered box. Returns `saved`, `already` (same client_id), `duplicate` (same GTIN + serial, and it hasn't come back since: 17.10; flagged, not saved) or `gone` (order deleted; flagged). A box for a product no longer on the order is saved and flagged unless the packer chose "add it anyway". A lot that differs from the one on file is saved and flagged.
 - Storage bucket `box-photos` (private) for photos of labels that would not scan.
 
 ## 12. Box types, box limits, the 45 lb cap, shank packs, and box labels (change request 10/20/26, part 2)
@@ -863,6 +863,21 @@ Found 12/8/26 (`docs/freezer-income-report-2026-12-08.md`): the P&L already coun
 - **Checks:** a freezer box whose product has no default price shows as "Freezer box with no price", linked to Setup > Prices; it's left out of the freezer lines, never valued at $0. No freezer percent links to P&L Setup.
 - **Data (Lucas OK'd 12/8/26, in the migration):** the four Raven boxes from 11/17 (lot 111326: Racks 39.85, 37.65 and 39.2 lb, BNLS Loins 39.1 lb) had been scanned in again on 12/7; the scanned copies were removed and their labels and counts moved to the typed boxes, so INV 3004 keeps them. The eight boxes packed 12/7 count as INV 3006 freezer income ($1,447.01). The 23 boxes packed 9/9 to 11/9 and scanned in on 12/7 are opening stock: no income, in the freezer value. The pre-app Mixed Shanks box (30.4 lb) sold on Emerson's Nov 16 order counts as Out of freezer in INV 3004 (−$206.57). Every other take-out in an open week counts.
 - A box packed Monday and put in the freezer Thursday or later falls in the next order week, so it doesn't count by itself (the week turns over Thursday). An admin can choose Count it.
+
+### 17.10 Return to inventory (Lucas, 12/21/26; migration 20261228000100; revert in `supabase/rollback`)
+A box that shipped and came back goes into freezer stock as itself.
+
+- **Where:** Scan boxes and Add to freezer. Scan the box again: next to what the card already offers, **Return to inventory** ("It shipped and came back"). The next card shows the box and who it came from, and asks how many are in it (optional; not asked for pounds or ground lamb cases). It works with no signal.
+- **Who:** anyone who can change Packing or the Freezer.
+- **Which boxes:** one with a barcode, packed for a store on an earlier day. One packed today hasn't shipped: Remove scan.
+- **What it keeps:** serial, lot, pack date and weight. Labels and pick lists use freezer boxes by pack date, so a returned box goes out by its original date. (Half and whole orders filled by count still take the box added first.)
+- **The record** (`box_returns`; Freezer page, "Returned to inventory"): the box, the customer, the shipment (INV number, packing week, pallet), when, who, and where it is now. No foreign keys. Nobody can edit it.
+- **The first order, shipment and invoice don't change.** Credits are separate. Nothing is written on the box's packing row, and that row can't be moved to another store or deleted while the return stands.
+- **Shipping it again:** scan it to a store like any freezer box. It gets a second `packing_weights` row; `return_no` counts how many times it had come back (0 the first time). One row per GTIN, serial and `return_no`, so scanning it twice for the same trip is still refused. It can come back more than once.
+- **P&L:** a return is never freezer income, for admins too. Its freezer value is 90% of the default price the day it came back, and it's Out of freezer at that value when it ships again.
+- **A mistake:** Remove on Add to freezer, or Take out on the Freezer page and "added by mistake", while nothing has been taken out. The box is with its store again and the record is kept, marked undone.
+- **Move it to this week** is different: it takes the box off the first store's order.
+- Server: `return_box_to_inventory`. Rules shared with the phone: `lib/calc/boxReturn.ts`.
 
 ## 18. Routes, standard shipping documents, other invoices and the print center (Lucas, 12/2/26)
 

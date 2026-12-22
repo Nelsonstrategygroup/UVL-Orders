@@ -6,6 +6,7 @@
 // Every action carries an id made on the phone, so sending it twice (a retry
 // after the signal dropped mid-upload) saves it once.
 
+import type { ReturnableBox } from "../calc/boxReturn";
 import { boxLabelProduct, onOrderAs } from "../calc/packTogether";
 import type { LineMark, PackingData, PackWeight } from "../db/packing";
 import type { BoxUpload } from "../db/scanning";
@@ -110,6 +111,8 @@ type ActionBody =
       lot: string | null;
       raw_scan: string | null;
     }
+  /** A box that shipped and came back goes into freezer stock (return_box_to_inventory, 12/22/26). The shipment it came from isn't changed. */
+  | { type: "box-return"; client_id: string; count_in_box: number | null; qty: number; at: string; box: ReturnableBox }
   /** Take back a box added by mistake (remove_freezer_box), by the phone's client_id. */
   | { type: "freezer-remove"; client_id: string }
   /**
@@ -229,6 +232,8 @@ export function sourceOf(a: Action): string {
       return a.box.source === "packing" ? "leftover put in the freezer (Packing)" : a.box.source === "scan" ? "scanned in (Add to freezer)" : "typed in (Add to freezer)";
     case "freezer-remove":
       return "taken back, added by mistake (Add to freezer)";
+    case "box-return":
+      return "returned to inventory";
     case "freezer-label":
       return "label matched to a freezer box (Scan boxes)";
     case "freezer-skip":

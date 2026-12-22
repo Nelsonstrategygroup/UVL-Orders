@@ -118,8 +118,9 @@ export function looseBoxes(data: PackingBundle): Manifest {
 export function weekDuplicates(data: PackingBundle): DuplicateBox[] {
   const p = data.packing;
   const tag = (id: string | null) => (id ? (data.pallets.find((x) => x.id === id)?.tag ?? "a pallet") : "no pallet");
+  // A box that came back and went out again the same week isn't a double scan.
   return duplicateBoxIds([
-    ...p.orders.flatMap((o) => o.weights.map((w) => ({ boxId: boxIdOf(w), where: `${o.labelCustomer} · ${boxName(w.product_id, p.products, o.lines)} · ${tag(w.pallet_id)}` }))),
+    ...p.orders.flatMap((o) => o.weights.filter((w) => !data.returned?.has(w.id)).map((w) => ({ boxId: boxIdOf(w), where: `${o.labelCustomer} · ${boxName(w.product_id, p.products, o.lines)} · ${tag(w.pallet_id)}` }))),
     ...p.unassigned.map((w) => ({ boxId: boxIdOf(w), where: `Unassigned · ${boxName(w.product_id, p.products)} · ${tag(w.pallet_id)}` })),
   ]);
 }

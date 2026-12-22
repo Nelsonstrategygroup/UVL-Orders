@@ -12,10 +12,12 @@ import OfflineStatus from "@/components/offline/OfflineStatus";
 import { useOutbox } from "@/components/offline/OutboxProvider";
 import FreezerScanner, { type ScanMode } from "@/components/freezer/FreezerScanner";
 import { BoxCard, countWord, freezerProducts, ProductSelect, Stepper, UnknownLabel } from "@/components/freezer/FreezerBits";
+import ReturnBox, { sendReturn } from "@/components/freezer/ReturnBox";
 import { useFreezerBundle } from "@/components/freezer/useFreezerBundle";
 import { ADD_REASONS, countsByDefault } from "@/lib/calc/freezer";
 import { decideFreezerScan, freezerKey, type FreezerScanStep } from "@/lib/calc/freezerScan";
 import { num } from "@/lib/calc/num";
+import { hasShipped, type ReturnableBox } from "@/lib/calc/boxReturn";
 import { todayISO, niceDate } from "@/lib/dates";
 import { isLocalBox } from "@/lib/offline/freezerQueue";
 import type { FreezerAdd } from "@/lib/offline/outbox";
@@ -43,6 +45,8 @@ export default function AddScreen() {
   const [mode, setMode] = useState<ScanMode>("");
   const [shown, setShown] = useState<Shown>(null);
   const [ready, setReady] = useState<Ready | null>(null);
+  /** A box that shipped, scanned here: it can be returned to inventory (12/22/26). */
+  const [back, setBack] = useState<ReturnableBox | null>(null);
   const [unknown, setUnknown] = useState<{ raw: string; box: Gs1Box } | null>(null);
   // This time: the boxes added (by client_id) and the last count per product.
   const [added, setAdded] = useState<string[]>([]);
@@ -148,6 +152,24 @@ export default function AddScreen() {
       return setReady(r);
     }
     badScan();
+    if (step.kind === "held") {
+      const h = data!.held.find((x) => x.gtin === step.box.gtin && x.serial === step.box.serial);
+      if (h?.weightId && h.productId && h.weight && h.at && hasShipped(h.at, todayISO())) {
+        setShown(null);
+        return setBack({
+          weightId: h.weightId,
+          productId: h.productId,
+          gtin: h.gtin,
+          serial: h.serial,
+          weight: h.weight,
+          lot: h.lot ?? null,
+          packDate: h.packDate ?? null,
+          customer: h.customer,
+          week: h.week_id,
+          at: h.at,
+        });
+      }
+    }
     if (step.kind === "unknown-gtin") {
       setShown(null);
       return setUnknown({ raw, box: step.box });
@@ -231,6 +253,34 @@ export default function AddScreen() {
             {shown.detail}
           </div>
         )}
+        {tab === "scan" && back && (
+          <>
+            <p className="note bad mt-0">Packed for {back.customer}. It isn&apos;t added as a new box.</p>
+            <ReturnBox
+              b={back}
+              product={productById.get(back.productId)}
+              onCancel={() => {
+                setBack(null);
+                setShown({ ok: false, title: "Not added", detail: "Scan the next box." });
+              }}
+              onReturn={(count) => {
+                const b = back;
+                const p = productById.get(b.productId);
+                sendReturn(enqueue, b, p, count, "Add to freezer")
+                  .then((id) => {
+                    setBack(null);
+                    setAdded((a) => [id, ...a]);
+                    goodScan();
+                    setShown({ ok: true, title: `Returned to inventory: ${p?.name ?? "box"}`, detail: `${b.weight} lb · From ${b.customer} · Serial ${b.serial}` });
+                  })
+                  .catch(() => {
+                    setBack(null);
+                    setShown({ ok: false, title: "Couldn't save on this phone.", detail: "Scan it again." });
+                  });
+              }}
+            />
+          </>
+        )}
         {tab === "scan" && unknown && (
           <UnknownLabel
             products={products}
@@ -269,7 +319,7 @@ export default function AddScreen() {
             }}
           />
         )}
-        {tab === "scan" && <FreezerScanner mode={mode} setMode={setMode} paused={!!ready || !!unknown} onRead={(t) => handle(t)} />}
+        {tab === "scan" && <FreezerScanner mode={mode} setMode={setMode} paused={!!ready || !!unknown || !!back} onRead={(t) => handle(t)} />}
         {tab === "type" && <TypeIn products={products} disabled={!reasonOk} onSave={(v) => save(v)} />}
       </div>
 

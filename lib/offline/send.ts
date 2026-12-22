@@ -223,6 +223,16 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
       if (r.error?.code === "P0002" || r.error?.code === "55000") return { kind: "done", note: `Not put in the freezer: ${r.error.message}` };
       return classify(r.error, r.status);
     }
+    case "box-return": {
+      const r = await withTimeout(
+        db
+          .rpc("return_box_to_inventory", { p: { client_id: a.client_id, weight_id: a.box.weightId, count_in_box: a.count_in_box, at: a.at } })
+          .setHeader(SOURCE_HEADER, src),
+      );
+      // Returned already (another phone), gone, or not shipped: nothing to do.
+      if (r.error && ["23505", "P0002", "55000"].includes(r.error.code)) return { kind: "done", note: `Not returned to inventory: ${r.error.message}` };
+      return classify(r.error, r.status);
+    }
     case "freezer-label": {
       const { type: _t, ...p } = a;
       void _t;

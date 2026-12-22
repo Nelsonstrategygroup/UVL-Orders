@@ -181,6 +181,9 @@ export type EarlierBox = {
   lot: string | null;
   caseNo: string | null;
   at: string;
+  /** Missing on a phone's older copy. */
+  packDate?: string | null;
+  labelProductId?: string | null;
 };
 
 const EARLIER_DAYS = 56;
@@ -199,6 +202,8 @@ type EarlierRow = {
   weight: number | string;
   lot: string | null;
   case_no: string | null;
+  pack_date: string | null;
+  label_product_id: string | null;
   created_at: string;
   gtin: string | null;
   serial: string | null;
@@ -219,7 +224,7 @@ export async function loadEarlierBoxes(db: SupabaseClient, week: string): Promis
   for (let from = 0; ; from += EARLIER_PAGE) {
     const { data, error } = await db
       .from("packing_weights")
-      .select("id, product_id, weight, lot, case_no, created_at, gtin, serial, week_id, orders(week_id, customers(name))")
+      .select("id, product_id, weight, lot, case_no, pack_date, label_product_id, created_at, gtin, serial, week_id, orders(week_id, customers(name))")
       .not("serial", "is", null)
       .gte("created_at", since)
       .order("id")
@@ -240,6 +245,8 @@ export async function loadEarlierBoxes(db: SupabaseClient, week: string): Promis
           lot: r.lot,
           caseNo: r.case_no,
           at: r.created_at,
+          packDate: r.pack_date,
+          labelProductId: r.label_product_id,
         });
     }
     if (page.length < EARLIER_PAGE) break;

@@ -64,6 +64,43 @@ export type FreezerCountRow = {
 
 export type CountDevice = { device_id: string; person_name: string; waiting: number; last_seen: string };
 
+/** A box packed for a customer (it can come back: Return to inventory). The extra fields are missing on a phone's older copy. */
+export type HeldBox = {
+  gtin: string;
+  serial: string;
+  customer: string;
+  week_id: string;
+  weightId?: string;
+  productId?: string;
+  weight?: number;
+  lot?: string | null;
+  packDate?: string | null;
+  at?: string;
+};
+
+/** A box that shipped and came back: the record (box_returns, 12/22/26). */
+export type BoxReturnRow = {
+  id: string;
+  freezer_box_id: string;
+  product_id: string;
+  serial: string;
+  lot: string | null;
+  pack_date: string | null;
+  weight_lb: number | null;
+  customer_name: string;
+  week_id: string;
+  invoice_number: string | null;
+  pallet_tag: string | null;
+  returned_at: string;
+  returned_by_name: string;
+};
+
+/** Packing rows whose box came back to inventory: they no longer hold it. */
+export async function loadReturnedIds(db: SupabaseClient): Promise<string[]> {
+  const rows = await all<{ packing_weight_id: string }>((a, b) => db.from("box_returns").select("packing_weight_id").is("undone_at", null).order("id").range(a, b));
+  return rows.map((r) => r.packing_weight_id);
+}
+
 /** Everything Add to freezer and a count need, kept on the phone. */
 export type FreezerBundle = {
   products: FreezerProduct[];
@@ -74,7 +111,7 @@ export type FreezerBundle = {
   /** On hand per product (the freezer log). */
   onHand: Record<string, number>;
   /** Boxes packed for a customer (recent weeks), by label. */
-  held: { gtin: string; serial: string; customer: string; week_id: string }[];
+  held: HeldBox[];
   /** The open count, its items and phones. */
   count: FreezerCountRow | null;
   items: CountItem[];
@@ -108,16 +145,29 @@ export function toItem(r: Record<string, unknown>): CountItem {
 
 export async function loadFreezerBundle(db: SupabaseClient): Promise<FreezerBundle> {
   const since = new Date(Date.now() - HELD_DAYS * 86400000).toISOString();
-  const [products, gtins, lots, boxes, log, held, counts, people] = await Promise.all([
+  type HeldRow = {
+    id: string;
+    product_id: string;
+    label_product_id: string | null;
+    weight: number | string;
+    lot: string | null;
+    pack_date: string | null;
+    scanned_at: string | null;
+    created_at: string;
+    gtin: string;
+    serial: string;
+    orders: { week_id: string; customers: { name: string } | null } | null;
+  };
+  const [products, gtins, lots, boxes, log, held, counts, people, returned] = await Promise.all([
     all<FreezerProduct>((a, b) => db.from("products").select("id, name, unit, lb_per_unit, active, fresh_only, sort, packed_with, case_of").order("sort").range(a, b)),
     all<{ gtin: string; product_id: string }>((a, b) => db.from("gtin_products").select("gtin, product_id").range(a, b)),
     all<{ gtin: string; pack_date: string; lot: string }>((a, b) => db.from("lots").select("gtin, pack_date, lot").range(a, b)),
     all<Record<string, unknown>>((a, b) => db.from("freezer_boxes").select(BOX_COLS).gt("qty_left", 0).order("added_on").range(a, b)),
     all<{ product_id: string; qty: number | string }>((a, b) => db.from("freezer_log").select("product_id, qty").range(a, b)),
-    all<{ gtin: string; serial: string; orders: { week_id: string; customers: { name: string } | null } | null }>((a, b) =>
+    all<HeldRow>((a, b) =>
       db
         .from("packing_weights")
-        .select("gtin, serial, orders(week_id, customers(name))")
+        .select("id, product_id, label_product_id, weight, lot, pack_date, scanned_at, created_at, gtin, serial, orders(week_id, customers(name))")
         .not("serial", "is", null)
         .not("order_id", "is", null)
         .gte("created_at", since)
@@ -127,7 +177,10 @@ export async function loadFreezerBundle(db: SupabaseClient): Promise<FreezerBund
     db.from("freezer_counts").select(COUNT_COLS).eq("status", "open").limit(1),
     // Names only label who started a count; a phone that can't read them still works.
     all<{ id: string; display_name: string }>((a, b) => db.from("profiles").select("id, display_name").range(a, b)).catch(() => []),
+    loadReturnedIds(db),
   ]);
+  const cameBack = new Set(returned);
+  const caseIds = new Set(products.filter((p) => p.case_of).map((p) => p.id));
   if (counts.error) throw new Error(counts.error.message);
   const count = ((counts.data ?? [])[0] as FreezerCountRow | undefined) ?? null;
   let items: CountItem[] = [];
@@ -150,8 +203,19 @@ export async function loadFreezerBundle(db: SupabaseClient): Promise<FreezerBund
     boxes: boxes.map(toBox),
     onHand,
     held: held
-      .filter((h) => h.orders)
-      .map((h) => ({ gtin: h.gtin, serial: h.serial, customer: h.orders?.customers?.name ?? "a customer", week_id: h.orders!.week_id })),
+      .filter((h) => h.orders && !cameBack.has(h.id))
+      .map((h) => ({
+        gtin: h.gtin,
+        serial: h.serial,
+        customer: h.orders?.customers?.name ?? "a customer",
+        week_id: h.orders!.week_id,
+        weightId: h.id,
+        productId: caseIds.has(h.product_id) ? h.product_id : (h.label_product_id ?? h.product_id),
+        weight: Number(h.weight),
+        lot: h.lot,
+        packDate: h.pack_date,
+        at: h.scanned_at ?? h.created_at,
+      })),
     count,
     items,
     devices,
@@ -167,12 +231,14 @@ export type FreezerScreenData = {
   boxes: (FreezerBoxRow & Partial<Pick<ValuedBox, "price" | "price_unit" | "percent" | "value">> & { value_note: string })[];
   takes: (ValuedTake & { note: string; count_id: string | null; created_at: string; packing_weight_id: string | null })[];
   counts: FreezerCountRow[];
+  /** Boxes that shipped and came back, newest first. */
+  returns: BoxReturnRow[];
   /** Admins (and the P&L) only: the freezer value percent from dates on. */
   rates: { id: string; effective_from: string; percent: number; note: string }[];
 };
 
 export async function loadFreezerScreen(db: SupabaseClient, withValues: boolean): Promise<FreezerScreenData> {
-  const [boxes, takes, counts, values, rates] = await Promise.all([
+  const [boxes, takes, counts, values, rates, returns] = await Promise.all([
     all<Record<string, unknown>>((a, b) => db.from("freezer_boxes").select(BOX_COLS).order("added_on", { ascending: false }).range(a, b)),
     all<ValuedTake & { note: string; count_id: string | null; created_at: string; packing_weight_id: string | null }>((a, b) =>
       db.from("freezer_takes").select("id, box_id, qty, taken_on, week_id, reason, note, counts_in_pnl, count_id, created_at, packing_weight_id").range(a, b),
@@ -188,6 +254,15 @@ export async function loadFreezerScreen(db: SupabaseClient, withValues: boolean)
           db.from("freezer_value_rates").select("id, effective_from, percent, note").order("effective_from").range(a, b),
         )
       : Promise.resolve([]),
+    all<BoxReturnRow>((a, b) =>
+      db
+        .from("box_returns")
+        .select("id, freezer_box_id, product_id, serial, lot, pack_date, weight_lb, customer_name, week_id, invoice_number, pallet_tag, returned_at, returned_by_name")
+        .is("undone_at", null)
+        .order("returned_at", { ascending: false })
+        .order("id")
+        .range(a, b),
+    ),
   ]);
   const byBox = new Map(values.map((v) => [v.box_id, v]));
   return {
@@ -197,6 +272,7 @@ export async function loadFreezerScreen(db: SupabaseClient, withValues: boolean)
     }),
     takes: takes.map((t) => ({ ...t, qty: Number(t.qty) })),
     counts,
+    returns: returns.map((r) => ({ ...r, weight_lb: numOrNull(r.weight_lb) })),
     rates: rates.map((r) => ({ ...r, percent: Number(r.percent) })),
   };
 }

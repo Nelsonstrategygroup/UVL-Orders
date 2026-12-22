@@ -26,6 +26,9 @@ export function todayISO(now: Date = new Date()): string {
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
 
+/** The Pacific date of a moment ("2026-12-22T03:00:00Z" is Dec 21). */
+export const pacificDate = (at: string): string => todayISO(new Date(at));
+
 /** Today's weekday name in Pacific time, e.g. "Tuesday". */
 export function todayName(now: Date = new Date()): DayName {
   return DAYS[parse(todayISO(now)).getUTCDay()];

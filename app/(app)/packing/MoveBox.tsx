@@ -72,7 +72,7 @@ export type FoundBox = {
   w: PackWeight;
   orderId: string | null;
   /** Set for a box recorded in an earlier week: where it is now. */
-  earlier?: { customer: string | null; week: string };
+  earlier?: { customer: string | null; week: string; packDate?: string | null };
 };
 
 /** A box from an earlier week, ready to move into this one (11/18/26). */
@@ -94,9 +94,10 @@ export function earlierFound(b: EarlierBox): FoundBox {
       client_id: null,
       slot: null,
       label_no: null,
+      label_product_id: b.labelProductId ?? null,
     },
     orderId: null,
-    earlier: { customer: b.customer, week: b.week },
+    earlier: { customer: b.customer, week: b.week, packDate: b.packDate ?? null },
   };
 }
 /** Where a box moves to: a store's order and a pallet, or Unassigned (both null). */
@@ -109,9 +110,10 @@ export function findBox(
   serial: string | null,
   id?: string,
 ): FoundBox | null {
+  // By barcode: not a shipment the box came back from (it's in the freezer now).
   const hit = (w: PackWeight) =>
     (id && w.id === id) ||
-    (!!gtin && !!serial && w.gtin === gtin && w.serial === serial);
+    (!!gtin && !!serial && w.gtin === gtin && w.serial === serial && !data.returned?.has(w.id));
   for (const o of data.packing.orders) {
     const w = o.weights.find(hit);
     if (w) return { w, orderId: o.id };

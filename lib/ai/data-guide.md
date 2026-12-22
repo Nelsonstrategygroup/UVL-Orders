@@ -340,6 +340,12 @@ Boxes put in the freezer, each with its weight, lot and barcode. `qty` is NOT a 
 Columns: id (uuid), product_id (text), qty (numeric), qty_left (numeric), weight_lb (numeric), gtin (text), serial (text), serial_date (date), case_no (text), pack_date (date), lot (text), product_confirmed (boolean), source (text), reason (text), note (text), added_on (date), week_id (date), counts_as_income (boolean), count_id (uuid), created_by (uuid), count_in_box (numeric)
 <!-- /columns -->
 
+### box_returns
+Boxes that shipped to a customer and came back into freezer stock (Return to inventory): the box, the customer and shipment it came from (`customer_name`, `week_id`, `invoice_number`, `pallet_tag`), when and by whom. The original order, shipment and invoice don't change, so the box's first `packing_weights` row stays; when it ships again it has a second row with the same serial. Rows with `undone_at` were mistakes: leave them out. A return is never freezer income.
+<!-- columns -->
+Columns: id (uuid), packing_weight_id (uuid), freezer_box_id (uuid), product_id (text), gtin (text), serial (text), lot (text), pack_date (date), weight_lb (numeric), customer_id (uuid), customer_name (text), week_id (date), invoice_number (text), pallet_tag (text), returned_at (timestamp with time zone), returned_by_name (text), undone_at (timestamp with time zone)
+<!-- /columns -->
+
 ### freezer_takes
 What was taken out of freezer boxes, when and why (packed for an order, a half or whole order, a count).
 <!-- columns -->
