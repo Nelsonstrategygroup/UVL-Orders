@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drivesLambCount, findProducts, groupProducts, needsChecking, partAmountQty, partAmountRow, placeProduct } from "./products";
+import { drivesLambCount, aliasFor, findProducts, groupProducts, needsChecking, partAmountQty, partAmountRow, placeProduct } from "./products";
 
 describe("part amounts, either way round", () => {
   it("shows small amounts per part and big ones per unit", () => {
@@ -74,6 +74,16 @@ describe("Add a product picker", () => {
     expect(ids("fs")).toEqual(["e"]);
     expect(ids("lab hind")).toEqual(["c"]);
     expect(ids("HIND")).toEqual(["b", "c"]);
+  });
+
+  it("finds by another name for it, and says which: Pet Mix is Organ Grind (12/28/26)", () => {
+    const og = { id: "og", name: "Organ Grind", short_name: "", active: true, aliases: ["Pet Mix", "Petmix"] };
+    const pet = { id: "cp-pet", name: "Pet Mix", short_name: "", active: false };
+    const find = (q: string) => findProducts([...list, pet, og], q).map((x) => x.id);
+    for (const q of ["Pet Mix", "pet", "petmix", "organ"]) expect(find(q)).toEqual(["og"]);
+    expect(aliasFor(og, "pet mix")).toBe("Pet Mix");
+    expect(aliasFor(og, "organ")).toBeNull();
+    expect(aliasFor(og, "")).toBeNull();
   });
 
   it("never shows retired products, and nothing for an empty box", () => {

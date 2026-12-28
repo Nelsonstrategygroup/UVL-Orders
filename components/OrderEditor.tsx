@@ -9,7 +9,7 @@ import { addDays, ago, niceDate, weekName } from "@/lib/dates";
 import { fmt, num } from "@/lib/calc/num";
 import { logContact, setOrder } from "@/lib/db/save";
 import { lineUnit, unitWord } from "@/lib/calc/units";
-import { findProducts, groupProducts } from "@/lib/calc/products";
+import { aliasFor, findProducts, groupProducts } from "@/lib/calc/products";
 import { orderBoxes, orderBoxesText } from "@/lib/calc/boxes";
 import type { CatalogProduct, Customer, Order, OrderStatus, OrderUnit, Qty, Units } from "@/lib/db/types";
 import type { LastOrder } from "@/lib/calc/lastOrder";
@@ -621,6 +621,7 @@ export default function OrderEditor(props: OrderEditorProps) {
                   <span>
                     {p.name}
                     {p.short_name ? <span className="small muted"> ({p.short_name})</span> : null}
+                    {aliasFor(p, search) ? <span className="small muted"> (you may know it as {aliasFor(p, search)})</span> : null}
                   </span>
                   <span className="small muted">{(lines[p.id] ?? 0) > 0 ? "on this order" : unitWord(p.unit)}</span>
                 </button>

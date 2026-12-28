@@ -65,8 +65,9 @@ export function needsChecking(products: ProductLite[], parts: Pick<Part, "id" | 
 /**
  * The "Add a product" picker on the order form: active products whose name
  * or short name contains every word typed, names that start with it first.
+ * Another name for it counts too ("Pet Mix" finds Organ Grind; Lucas, 12/28/26).
  */
-export function findProducts<P extends Pick<Product, "id" | "name" | "short_name" | "active">>(
+export function findProducts<P extends Pick<Product, "id" | "name" | "short_name" | "active"> & { aliases?: string[] }>(
   products: P[],
   query: string,
   limit = 8,
@@ -77,9 +78,17 @@ export function findProducts<P extends Pick<Product, "id" | "name" | "short_name
   const starts = (x: P) =>
     x.name.toLowerCase().startsWith(words[0]) || (x.short_name ?? "").toLowerCase().startsWith(words[0]);
   return products
-    .filter((x) => x.active && words.every((w) => text(x).includes(w)))
+    .filter((x) => x.active && (words.every((w) => text(x).includes(w)) || !!aliasFor(x, query)))
     .sort((a, b) => Number(starts(b)) - Number(starts(a)))
     .slice(0, limit);
+}
+
+/** The other name a search found the product by, when its own name doesn't have the words typed; else null. */
+export function aliasFor(p: { name: string; short_name?: string | null; aliases?: string[] }, query: string): string | null {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const has = (t: string) => words.every((w) => t.toLowerCase().includes(w));
+  if (!words.length || has(`${p.name} ${p.short_name ?? ""}`)) return null;
+  return (p.aliases ?? []).find(has) ?? null;
 }
 
 /**
