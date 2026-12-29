@@ -183,11 +183,13 @@ export type LabelLayout = {
   freezerMark?: { cx: number; cy: number; r: number; text: TextLine };
   /** Freezer label: which box to pull (or Short), small, in the top middle between the pallet and INV#. */
   pullLine?: TextLine & { bold: boolean };
+  /** The rest of it ("packed 10/19/26 · lot 111326") on a second line, when it doesn't fit on one. */
+  pullMore?: TextLine;
   /** Freezer label: the light blue edge down the left. */
   edge?: Rect;
   /** "INV# 3001" (or "INV# ______" to write in), bold, on its own in the top right corner (Lucas, 10/31/26). */
   inv: TextLine & { w: number };
-  /** The store's planned pallet ("P3", or "P___" to write in), bold, top left, the same size (Lucas, 11/6/26). */
+  /** The store's planned pallet ("P3", or "P___" to write in), bold, top left (Lucas, 11/6/26), large since 12/22/26. */
   pallet: TextLine & { w: number };
   /** The box type in an outlined tag on the right; left off when the box type isn't known ("?"). */
   typeTag: Rect | null;
@@ -212,6 +214,11 @@ export const LAYOUT = {
   tagRadius: 4,
   /** The INV# in the top right corner: bold, readable at arm's length. */
   invSize: 12,
+  /** The pallet number in the top left corner: as big as fits above a full size customer name. The blank is a little smaller, so its line clears the name. */
+  palletSize: 28,
+  palletBlankSize: 24,
+  /** A customer name that can't sit under the pallet number on one line at this size goes beside it. */
+  destUnderMin: 16,
   /** Write-in label: a taller green band, a line for each product: names up to 14 pt, "Sent:" and a white write-in box 0.95 in wide. */
   writeH: 0.86 * IN,
   writeMax: 14,
@@ -268,28 +275,25 @@ export function layoutLabel(l: PrintLabel, m: Measure): LabelLayout {
   const invW = m.bold(invText, invSize);
   const inv = { text: invText, x: W - PAD - invW, y: PAD + invSize * ASCENT, size: invSize, w: invW };
   const invBottom = inv.y + DESCENT * invSize;
-  // Top left, mirroring it: the store's planned pallet ("P3"), or "P___" to write in (Lucas, 11/6/26).
-  const palletText = plain(l.pallet?.trim() || "P___");
-  const palletW = m.bold(palletText, invSize);
-  const pallet = { text: palletText, x: PAD, y: inv.y, size: invSize, w: palletW };
+  // Top left: the store's planned pallet ("P3"), or "P___" to write in (Lucas, 11/6/26), large (12/22/26).
+  const planned = plain(l.pallet?.trim() ?? "");
+  const palletText = planned || "P___";
+  const palletSize = planned ? LAYOUT.palletSize : LAYOUT.palletBlankSize;
+  const pallet = { text: palletText, x: PAD, y: PAD + palletSize * ASCENT, size: palletSize, w: m.bold(palletText, palletSize) };
 
-  // Destination: "PCC #10 Issaquah", wrapped to two lines before shrinking, sitting just above the rule.
+  // Destination: "PCC #10 Issaquah", sitting just above the rule: on one line under the pallet number.
+  // A long name, or a write-in label's shorter top, has no room there: it goes beside the pallet number, under INV#.
   const destText = plain([l.name, l.location].filter((x) => x.trim()).join(" "));
-  const destRoom = ruleY - 3 - PAD;
-  const place = (width: number) => {
-    const d = fitLines(destText, LAYOUT.destMax, LAYOUT.destMin, width, destRoom, 2, m.bold);
-    const lastBase = ruleY - 3 - DESCENT * d.size;
-    return d.lines.map((text, i) => ({ text, x: PAD, y: lastBase - (d.lines.length - 1 - i) * d.size * 1.05, size: d.size }));
-  };
-  let dest = place(inner);
-  // The pallet sits top left, where the name starts: a name reaching up into the top line fits below it instead.
-  const clash = dest.some((t) => t.y - t.size * ASCENT < invBottom + 2);
-  if (clash) {
-    const room = ruleY - 3 - (invBottom + 2);
-    const d = fitLines(destText, LAYOUT.destMax, LAYOUT.destMin, inner, room, 2, m.bold);
-    const lastBase = ruleY - 3 - DESCENT * d.size;
-    dest = d.lines.map((text, i) => ({ text, x: PAD, y: lastBase - (d.lines.length - 1 - i) * d.size * 1.05, size: d.size }));
+  const destBottom = ruleY - 3;
+  let destX: number = PAD;
+  let d = fitLines(destText, LAYOUT.destMax, LAYOUT.destMin, inner, destBottom - (pallet.y + 3), 1, m.bold);
+  const beside = d.size < LAYOUT.destUnderMin;
+  if (beside) {
+    destX = PAD + pallet.w + 10;
+    d = fitLines(destText, LAYOUT.destMax, LAYOUT.destMin, W - PAD - destX, destBottom - (invBottom + 2), 2, m.bold);
   }
+  const destBase = destBottom - DESCENT * d.size;
+  const dest = d.lines.map((text, i) => ({ text, x: destX, y: destBase - (d.lines.length - 1 - i) * d.size * 1.05, size: d.size }));
 
   // The label number, small in the middle of the bottom line (a freezer label places it after its snowflake mark, below).
   const no = `label ${l.number}`;
@@ -372,16 +376,23 @@ export function layoutLabel(l: PrintLabel, m: Measure): LabelLayout {
   // Top middle, between the pallet and INV#: which box to pull, or Short. Only what's known.
   const pullRaw = plain(l.short ?? l.pull ?? "");
   let pullLine: (TextLine & { bold: boolean }) | undefined;
+  let pullMore: TextLine | undefined;
   if (pullRaw) {
     const bold = !!l.short;
     const width = (t: string, s: number) => (bold ? m.bold(t, s) : m.regular(t, s));
     const from = pallet.x + pallet.w + 8;
     const to = inv.x - 8;
+    const mid = (t: string, s: number) => from + Math.max(0, (to - from - width(t, s)) / 2);
+    // Two lines rather than small print, when the customer is below the pallet number and leaves room.
+    const cut = pullRaw.indexOf(" \u00b7 ");
+    const two = !beside && cut > 0 && width(pullRaw, 7.5) > to - from;
+    const lines = two ? [pullRaw.slice(0, cut), pullRaw.slice(cut + 3)] : [pullRaw];
     let s = 7.5;
-    while (s > 5.5 && width(pullRaw, s) > to - from) s -= 0.25;
-    pullLine = { text: pullRaw, x: from + Math.max(0, (to - from - width(pullRaw, s)) / 2), y: inv.y, size: s, bold };
+    while (s > 5.5 && lines.some((t) => width(t, s) > to - from)) s -= 0.25;
+    pullLine = { text: lines[0], x: mid(lines[0], s), y: inv.y, size: s, bold };
+    if (two) pullMore = { text: lines[1], x: mid(lines[1], s), y: inv.y + s * 1.2, size: s };
   }
-  return { ...base, labelNo: freezerNo, freezerMark, ...(pullLine ? { pullLine } : {}), edge: { x: 2.5, y: 4, w: 4.5, h: H - 8 } };
+  return { ...base, labelNo: freezerNo, freezerMark, ...(pullLine ? { pullLine } : {}), ...(pullMore ? { pullMore } : {}), edge: { x: 2.5, y: 4, w: 4.5, h: H - 8 } };
 }
 
 /**
@@ -545,6 +556,7 @@ function drawLabel(page: PDFPage, box: ReturnType<typeof slotBox>, l: PrintLabel
     text(L.freezerMark.text, f.bold);
   }
   if (L.pullLine) text(L.pullLine, L.pullLine.bold ? f.bold : f.regular);
+  if (L.pullMore) text(L.pullMore, L.pullLine?.bold ? f.bold : f.regular);
   text(L.inv, f.bold);
   text(L.pallet, f.bold);
   if (L.typeTag && L.typeText) {

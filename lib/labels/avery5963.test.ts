@@ -256,24 +256,27 @@ describe("the label layout (10/24/26)", async () => {
 
   for (const [name, location] of names)
     for (const kind of ["box", "organs"] as const)
-      it(`the pallet number never touches the customer: ${name} ${location} (${kind} label)`, () => {
-        const l = L({ name, location, inv: "3002", pallet: "P12", ...(kind === "organs" ? { writeIn } : {}) });
-        const tag = { right: l.pallet.x + l.pallet.w, bottom: l.pallet.y + l.pallet.size * 0.207 };
+      it.each(["P3", "P12", null])(`the pallet number (%s) never touches the customer: ${name} ${location} (${kind} label)`, (pallet) => {
+        const l = L({ name, location, inv: "3002", pallet, ...(kind === "organs" ? { writeIn } : {}) });
+        // A number has nothing below its baseline; the blank's line does.
+        const tag = { right: l.pallet.x + l.pallet.w, bottom: l.pallet.y + (pallet ? 0 : l.pallet.size * 0.15) };
         for (const d of l.dest) {
           const top = d.y - d.size * 0.718;
-          // Below the pallet number (the name starts at the same left edge).
-          expect(top).toBeGreaterThan(tag.bottom);
+          // Below the pallet number, or beside it; inside the label either way.
+          if (d.x < tag.right) expect(top).toBeGreaterThan(tag.bottom + 2);
+          else expect(d.x).toBeGreaterThan(tag.right + 6);
+          expect(d.x + m.bold(d.text, d.size)).toBeLessThanOrEqual(288 - 0.18 * 72 + 0.01);
           expect(d.y + d.size * 0.207).toBeLessThan(l.ruleY);
         }
         expect(tag.right).toBeLessThan(l.inv.x - 20);
       });
 
-  it("the planned pallet sits top left, bold, the INV#'s size, inside the padding; none planned prints P___", () => {
+  it("the planned pallet sits top left, large and bold (12/22/26), inside the padding; none planned prints P___", () => {
     const l = L({ pallet: "P3", inv: "3002" });
     expect(l.pallet.text).toBe("P3");
     expect(l.pallet.x).toBeCloseTo(0.18 * 72);
-    expect(l.pallet.y).toBe(l.inv.y);
-    expect(l.pallet.size).toBe(l.inv.size);
+    expect(l.pallet.y - l.pallet.size * 0.718).toBeCloseTo(0.18 * 72); // its top lines up with the INV#'s
+    expect(l.pallet.size).toBe(28);
     expect(L({ pallet: null }).pallet.text).toBe("P___");
     expect(L({ pallet: "  " }).pallet.text).toBe("P___");
   });
@@ -337,12 +340,26 @@ describe("freezer labels (12/13/26, Option A)", async () => {
     for (const pallet of ["P3", "P___", "P12"]) {
       const l = L({ fromFreezer: true, pull, inv: "3006", pallet, name: "PCC", location: "#24 Central District" });
       const p = l.pullLine!;
-      expect(p.text).toBe("Pull 2629210156 · packed 10/19/26 · lot 111326");
-      expect(p.size).toBeGreaterThanOrEqual(5.5);
-      expect(p.x).toBeGreaterThan(l.pallet.x + l.pallet.w);
-      expect(p.x + measure.regular(p.text, p.size)).toBeLessThan(l.inv.x);
-      for (const d of l.dest) expect(d.y - d.size * 0.718).toBeGreaterThan(p.y + 2);
+      const more = l.pullMore!;
+      // Two lines beside the large pallet number, at full size.
+      expect([p.text, more.text]).toEqual(["Pull 2629210156", "packed 10/19/26 · lot 111326"]);
+      for (const t of [p, more]) {
+        expect(t.size).toBe(7.5);
+        expect(t.x).toBeGreaterThan(l.pallet.x + l.pallet.w);
+        expect(t.x + measure.regular(t.text, t.size)).toBeLessThan(l.inv.x);
+        for (const d of l.dest) expect(d.y - d.size * 0.718).toBeGreaterThan(t.y + 2);
+      }
     }
+  });
+
+  it("a name too long to go under the pallet number: the box to pull stays on one line, above it", () => {
+    const l = L({ fromFreezer: true, pull, inv: "3006", pallet: "P12", name: "Preservation Meat Collective", location: "Portland" });
+    const p = l.pullLine!;
+    expect(l.pullMore).toBeUndefined();
+    expect(p.text).toBe(pull);
+    expect(p.x).toBeGreaterThan(l.pallet.x + l.pallet.w);
+    expect(p.x + measure.regular(p.text, p.size)).toBeLessThan(l.inv.x);
+    for (const d of l.dest) expect(d.y - d.size * 0.718).toBeGreaterThan(p.y + 2);
   });
 
   it("the snowflake and PREVIOUSLY FROZEN fit between the box count and the box type, even the widest", () => {
