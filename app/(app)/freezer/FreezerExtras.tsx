@@ -217,7 +217,7 @@ export function FreezerExtras({
                       <td>
                         {r.customer_name}
                         <span className="small muted block">
-                          {[r.invoice_number ? `INV ${r.invoice_number}` : "", `packing ${weekName(r.week_id)}`, r.pallet_tag ? `pallet ${r.pallet_tag}` : ""].filter(Boolean).join(" · ")}
+                          {r.freezer_take_id ? `Sold with no order, week of ${niceDate(r.week_id)}` : [r.invoice_number ? `INV ${r.invoice_number}` : "", `packing ${weekName(r.week_id)}`, r.pallet_tag ? `pallet ${r.pallet_tag}` : ""].filter(Boolean).join(" · ")}
                         </span>
                       </td>
                       <td className="small">

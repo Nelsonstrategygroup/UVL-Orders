@@ -153,7 +153,7 @@ export default function PackingScreen() {
         {/* Packing is only for packing (change request 10/21/26): scan, progress, filter, then the customers. */}
         <h2 className="sr-only">Packing</h2>
         {canFreezer && (
-          <Link href="/freezer/scan" className="btn big scanbtn alt mb-2.5 grid place-items-center">
+          <Link href="/freezer/scan" className="btn big scanbtn alt mt-2 mb-2.5 grid place-items-center">
             Scan a box
           </Link>
         )}

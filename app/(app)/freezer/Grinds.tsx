@@ -26,14 +26,14 @@ export default function Grinds({ data, nameOf, canChange, refresh }: { data: Fre
       const takes = data.takes.filter((t) => t.grind_id === g.id);
       const list = (ts: Take[]) => ts.map((t) => ({ take: t, box: boxById.get(t.box_id)! })).filter((x) => x.box);
       const out = list(takes.filter((t) => !t.put_back_at));
-      return { g, out, back: takes.length - out.length, lb: Math.round(out.reduce((s, x) => s + (x.box.weight_lb ?? 0), 0) * 100) / 100 };
+      return { g, out, back: new Set(takes.map((t) => t.box_id)).size - out.length, lb: Math.round(out.reduce((s, x) => s + (x.box.weight_lb ?? 0), 0) * 100) / 100 };
     });
   if (!rows.length) return null;
   const shown = rows.find((r) => r.g.id === open?.id);
   return (
     <section className="panel mt-4">
       <h3>Out for grinding or combining</h3>
-      <ul className="fz-boxes">
+      <ul className="fz-boxes mt-2">
         {rows.map(({ g, out, back, lb }) => (
           <li key={g.id}>
             <div className="fz-boxline">

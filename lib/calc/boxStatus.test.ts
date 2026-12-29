@@ -42,7 +42,7 @@ describe("where a scanned box is", () => {
 });
 
 describe("grind or combine", () => {
-  const x = { boxes: [box(), box({ id: "b2", serial: "2" })], pulls: [], holds: [], needs: {}, onHand: { trim: 2 }, unit: "pack" };
+  const x = { pulls: [], holds: [], needs: {}, onHand: { trim: 2 } };
   const hold = { orderId: "o", productId: "trim", customer: "Emerson", qty: 1 };
   test("named on a From freezer label, and the line still needs a box: asks", () => {
     const pulls = [{ box_id: "b", order_id: "o", product_id: "trim", customer: "Emerson" }];
@@ -51,15 +51,11 @@ describe("grind or combine", () => {
     expect(setAsideFor(box(), { ...x, pulls })).toBeNull();
   });
   test("held with none to spare asks; with one to spare it doesn't", () => {
-    const counted = [box({ count_in_box: 1 }), box({ id: "b2", serial: "2", count_in_box: 1 })];
-    expect(setAsideFor(counted[0], { ...x, boxes: counted, holds: [hold] })).toBeNull();
-    expect(setAsideFor(counted[0], { ...x, boxes: counted, holds: [{ ...hold, qty: 2 }] })).toEqual({ who: "Emerson", named: false });
-    expect(setAsideFor(counted[0], { ...x, boxes: counted, needs: { trim: 2 } })).toEqual({ who: "a half or whole order", named: false });
+    expect(setAsideFor(box(), { ...x, holds: [hold] })).toBeNull();
+    expect(setAsideFor(box(), { ...x, holds: [{ ...hold, qty: 2 }] })).toEqual({ who: "Emerson", named: false });
+    expect(setAsideFor(box(), { ...x, needs: { trim: 2 } })).toEqual({ who: "a half or whole order", named: false });
   });
-  test("boxes not counted: it can't be told, so it asks", () => {
-    expect(setAsideFor(box(), { ...x, holds: [hold] })).toEqual({ who: "Emerson", named: false });
-    expect(setAsideFor(box(), x)).toBeNull();
-  });
+  test("nothing held: nothing to ask", () => expect(setAsideFor(box(), x)).toBeNull());
   test("an older box is named; the oldest one isn't", () => {
     const old = box({ id: "old", serial: "9", pack_date: "2026-10-19" });
     expect(olderBox(box(), [box(), old])?.id).toBe("old");

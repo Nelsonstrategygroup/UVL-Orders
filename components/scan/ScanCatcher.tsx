@@ -5,7 +5,7 @@
 // while a note has the focus is taken back out of the note.
 
 import { useEffect, useRef } from "react";
-import { addKey, isScan, NO_BURST, type Burst } from "@/lib/scan/catcher";
+import { addKey, NO_BURST, scanned, type Burst } from "@/lib/scan/catcher";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 const fieldOf = (t: EventTarget | null): Field | null => (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement ? t : null);
@@ -29,16 +29,15 @@ export default function ScanCatcher({ onRead }: { onRead: (text: string) => void
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const button = e.target instanceof Element && !!e.target.closest("button, a, summary");
       if (e.key === "Enter") {
-        const scan = isScan(burst, performance.now());
-        const text = burst.text;
+        const scan = scanned(burst, performance.now());
         const field = before;
         burst = NO_BURST;
         before = null;
         if (scan) {
           e.preventDefault();
           e.stopPropagation();
-          if (field) setText(field.el, field.value);
-          read.current(text);
+          if (field) setText(field.el, field.value + scan.typed);
+          read.current(scan.text);
         } else if (button) e.preventDefault();
         return;
       }

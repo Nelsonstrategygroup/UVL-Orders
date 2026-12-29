@@ -24,7 +24,7 @@ import { countsByDefault, REMOVE_CHOICES } from "@/lib/calc/freezer";
 import { startingCount } from "@/lib/calc/freezerScan";
 import { boxCount, daysIn } from "@/lib/calc/freezerView";
 import { fmt } from "@/lib/calc/num";
-import { currentWeek, niceDate, pacificDate, todayISO, weekName } from "@/lib/dates";
+import { currentWeek, niceDate, pacificDate, todayISO } from "@/lib/dates";
 import { findBoxRecords, type FreezerBoxRow, type FreezerProduct } from "@/lib/db/freezer";
 import { formatWhen } from "@/lib/format";
 import type { Action } from "@/lib/offline/outbox";
@@ -52,6 +52,9 @@ type Shown = { ok: boolean; title: string; detail?: string } | null;
 const MODE_KEY = "uvl-scan-a-box-mode";
 /** The camera keeps seeing the same label: not read again until it's been out of view this long. */
 const SAME_LABEL_MS = 6000;
+
+/** "Mon, Dec 28" */
+const dayName = (iso: string) => `${new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" })}, ${niceDate(iso)}`;
 
 function readMode(): ScanMode {
   try {
@@ -102,12 +105,13 @@ export default function ScanBoxScreen() {
 
   const products = useMemo(() => new Map((data?.products ?? []).map((p) => [p.id, p])), [data]);
 
+  const show = () => area.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   function openCard(c: Omit<Card, "key">) {
     typed.current = false;
     setLot("");
     setView("card");
     setCard({ ...c, key: seq.current });
-    setTimeout(() => area.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+    setTimeout(show, 50);
   }
   function close(s: Shown) {
     typed.current = false;
@@ -116,6 +120,9 @@ export default function ScanBoxScreen() {
     setView("card");
     setShown(s);
   }
+
+  /** Saved. A box scanned meanwhile keeps its card; the line shows above it. */
+  const finish = (mine: number, s: Shown) => (seq.current === mine ? close(s) : setShown(s));
 
   /** A label, from the scanner, the camera or typed. Saves nothing. */
   function onRead(raw: string) {
@@ -126,7 +133,9 @@ export default function ScanBoxScreen() {
     if (mode === "camera" && again) return;
     if (card && typed.current && raw !== card.raw) {
       badScan();
-      return setNext(raw);
+      setNext(raw);
+      setTimeout(show, 50);
+      return;
     }
     void read(raw);
   }
@@ -197,9 +206,13 @@ export default function ScanBoxScreen() {
   async function save(a: Action, ok: Shown) {
     if (saving.current) return false;
     saving.current = true;
+    const mine = seq.current;
+    const had = typed.current;
+    typed.current = false;
     try {
       await enqueue(a);
     } catch {
+      typed.current = had;
       badScan();
       setShown({ ok: false, title: "Couldn't save on this phone.", detail: " Try again." });
       return false;
@@ -207,7 +220,7 @@ export default function ScanBoxScreen() {
       saving.current = false;
     }
     goodScan();
-    close(ok);
+    finish(mine, ok);
     return true;
   }
 
@@ -236,7 +249,7 @@ export default function ScanBoxScreen() {
     );
   }
   const setAside = (box: FreezerBoxRow) =>
-    setAsideFor(box, { boxes: data.boxes, pulls: scan.pulls, holds: scan.holds, needs: scan.needs, onHand: data.onHand, unit: products.get(box.product_id)?.unit ?? "each" });
+    setAsideFor(box, { pulls: scan.pulls, holds: scan.holds, needs: scan.needs, onHand: data.onHand });
 
   async function startGrind(box: FreezerBoxRow, into: string, note: string) {
     // The same thing again today: these boxes go on the same record.
@@ -349,7 +362,7 @@ export default function ScanBoxScreen() {
       </div>
     ) : null;
   };
-  const takenOut = (t: TakenBox) => `Taken out ${niceDate(t.taken_on)}${t.by ? ` by ${t.by}` : ""}${takeWhy(t)}`;
+  const takenOut = (t: TakenBox) => `Taken out ${dayName(t.taken_on)}${t.by ? ` by ${t.by}` : ""}${takeWhy(t)}`;
 
   const cardBody = () => {
     if (!card || !status) return null;
@@ -466,7 +479,7 @@ export default function ScanBoxScreen() {
             {where(
               <>
                 <b>Packed for {status.box.customer}</b> today{status.box.pallet ? `, pallet ${status.box.pallet}` : ""}
-                {status.box.week_id ? `, packing ${weekName(status.box.week_id)}` : ""}.
+                {status.box.week_id ? `; week of ${niceDate(status.box.week_id)}` : ""}.
               </>,
               "warn",
             )}
@@ -481,10 +494,11 @@ export default function ScanBoxScreen() {
               product={product}
               onCancel={() => setView("card")}
               onReturn={(count) => {
+                const mine = seq.current;
                 sendReturn(enqueue, status.back, product, count, "Scan a box")
                   .then(() => {
                     goodScan();
-                    close({ ok: true, title: `Returned to inventory: ${product?.name ?? "box"}`, detail: ` ${fmt(status.back.weight)} lb · From ${status.back.customer} · Serial ${status.back.serial}` });
+                    finish(mine, { ok: true, title: `Returned to inventory: ${product?.name ?? "box"}`, detail: ` ${fmt(status.back.weight)} lb · From ${status.back.customer} · Serial ${status.back.serial}` });
                   })
                   .catch(() => close({ ok: false, title: "Couldn't save on this phone.", detail: " Scan it again." }));
               }}
@@ -495,7 +509,7 @@ export default function ScanBoxScreen() {
             {where(
               <>
                 <b>Packed for {status.box.customer}</b>, {niceDate(pacificDate(status.back.at))}
-                {status.box.week_id ? `, packing ${weekName(status.box.week_id)}` : ""}
+                {status.box.week_id ? `; week of ${niceDate(status.box.week_id)}` : ""}
                 {status.box.invoice ? `, INV ${status.box.invoice}` : ""}.
               </>,
               "warn",
@@ -629,7 +643,7 @@ export default function ScanBoxScreen() {
 
       {grind && totals && (
         <div className="scanmode mt-3 bg-ok!" role="status">
-          <span className="flex-1 text-[1.1rem]">
+          <span className="min-w-0 flex-1 text-[1.1rem] [overflow-wrap:anywhere]">
             <b>Out for {grind.into}:</b> {grindText(totals)}
             {canFreezer && noting == null && totals.boxes.length > 0 && (
               <button type="button" className="copy block min-h-[44px] p-0 text-left" onClick={() => setNoting(scan.grinds.find((g) => g.id === grind.id)?.note ?? grind.note)}>
@@ -685,7 +699,7 @@ export default function ScanBoxScreen() {
           </div>
         )}
         {card && status && (
-          <div key={card.key} className="route-card" role="dialog" aria-label="This box" onInput={() => (typed.current = true)}>
+          <div key={card.key} className={view === "return" && status.kind === "shipped" ? "" : "route-card"} role="dialog" aria-label="This box" onInput={() => (typed.current = true)}>
             {!(view === "return" && status.kind === "shipped") && facts()}
             {cardBody()}
             {bundle.fromPhone && !card.unsure && (

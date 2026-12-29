@@ -107,6 +107,8 @@ export type BoxReturnRow = {
   pallet_tag: string | null;
   returned_at: string;
   returned_by_name: string;
+  /** Sold straight from the freezer, with no order (12/29/26). */
+  freezer_take_id: string | null;
 };
 
 /** Packing rows whose box came back to inventory: they no longer hold it. */
@@ -440,7 +442,7 @@ export async function loadFreezerScreen(db: SupabaseClient, withValues: boolean)
     all<BoxReturnRow>((a, b) =>
       db
         .from("box_returns")
-        .select("id, freezer_box_id, product_id, serial, lot, pack_date, weight_lb, customer_name, week_id, invoice_number, pallet_tag, returned_at, returned_by_name")
+        .select("id, freezer_box_id, product_id, serial, lot, pack_date, weight_lb, customer_name, week_id, invoice_number, pallet_tag, returned_at, returned_by_name, freezer_take_id")
         .is("undone_at", null)
         .order("returned_at", { ascending: false })
         .order("id")

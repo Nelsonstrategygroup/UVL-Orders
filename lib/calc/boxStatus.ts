@@ -137,11 +137,12 @@ export type PulledBox = { box_id: string; order_id: string; product_id: string; 
 /**
  * Who this box is set aside for, if anyone. named: a From freezer label names
  * this very box and its line still needs one. Else: its product is held for
- * orders with none to spare (or it can't be told, because boxes weren't counted).
+ * orders with none to spare. A box nobody counted is one in On hand, so what's
+ * left without this box is never overstated.
  */
 export function setAsideFor(
   box: FreezerBoxRow,
-  x: { boxes: FreezerBoxRow[]; pulls: PulledBox[]; holds: Hold[]; needs: Record<string, number>; onHand: Record<string, number>; unit: string },
+  x: { pulls: PulledBox[]; holds: Hold[]; needs: Record<string, number>; onHand: Record<string, number> },
 ): { who: string; named: boolean } | null {
   const holds = x.holds.filter((h) => h.productId === box.product_id && h.qty > 0);
   const pull = x.pulls.find((p) => p.box_id === box.id && x.holds.some((h) => h.orderId === p.order_id && h.qty > 0));
@@ -149,9 +150,7 @@ export function setAsideFor(
   const need = x.needs[box.product_id] ?? 0;
   const held = need + holds.reduce((s, h) => s + h.qty, 0);
   if (!(held > 0)) return null;
-  const mine = x.boxes.filter((b) => b.product_id === box.product_id && b.qty_left > 0);
-  const counted = x.unit === "lb" || mine.every((b) => b.count_in_box != null);
-  if (counted && (x.onHand[box.product_id] ?? 0) - held - box.qty_left >= 0) return null;
+  if ((x.onHand[box.product_id] ?? 0) - held - box.qty_left >= 0) return null;
   const who = [...new Set(holds.map((h) => h.customer))];
   if (need > 0) who.push(who.length ? "half and whole orders" : "a half or whole order");
   return { who: who.join(", "), named: false };

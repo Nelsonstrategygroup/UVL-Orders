@@ -14,11 +14,24 @@ export function addKey(b: Burst, key: string, now: number): Burst {
   return b.text && now - b.at <= GAP_MS ? { text: b.text + key, from: b.from, at: now } : { text: key, from: now, at: now };
 }
 
-/** Whether what was typed before this Enter came from the scanner: a long run of mostly digits, or faster than anyone types. */
-export function isScan(b: Burst, now: number): boolean {
+/** A label's Enter can come a little late over Bluetooth. */
+export const LATE_MS = 1500;
+/** Where a box label starts: 01 and its 14 digits. */
+const LABEL = /(?:\]C1|\(01\)|01)\d{14}/;
+
+/**
+ * What the scanner typed before this Enter, or null when a person typed it: a
+ * box label, a long run of mostly digits, or faster than anyone types. typed
+ * is what a person had typed just before it, with no pause between.
+ */
+export function scanned(b: Burst, now: number): { text: string; typed: string } | null {
   const n = b.text.length;
-  if (!n || now - b.at > GAP_MS) return false;
+  const wait = now - b.at;
+  if (!n || wait > LATE_MS) return null;
+  const at = b.text.search(LABEL);
+  if (at >= 0) return { text: b.text.slice(at), typed: b.text.slice(0, at) };
+  if (wait > GAP_MS) return null;
   const digits = b.text.replace(/\D/g, "").length;
-  if (n >= 16 && digits / n >= 0.7) return true;
-  return n >= 6 && (b.at - b.from) / (n - 1) < 35;
+  if ((n >= 16 && digits / n >= 0.7) || (n >= 6 && (b.at - b.from) / (n - 1) < 35)) return { text: b.text, typed: "" };
+  return null;
 }

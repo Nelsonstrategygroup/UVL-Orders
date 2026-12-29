@@ -233,7 +233,6 @@ declare
   v_unit text;
   v_who text;
   v_box uuid;
-  v_inv text;
   v_count numeric;
 begin
   select * into t from public.freezer_takes where id = p_take for update;
@@ -251,7 +250,6 @@ begin
   select unit into v_unit from public.products where id = b.product_id;
   v_who := coalesce(nullif(btrim(t.note), ''), 'a sale with no order');
   v_count := case when v_unit = 'lb' then null else coalesce(nullif(p_count, 0), b.count_in_box) end;
-  select wk.invoice_number::text into v_inv from public.weeks wk where wk.id = t.week_id;
   insert into public.freezer_boxes (client_id, product_id, qty, count_in_box, weight_lb, gtin, serial, serial_date, case_no,
     pack_date, lot, raw_scan, product_confirmed, source, reason, note, added_on, counts_as_income)
   values (p_client, b.product_id, t.qty, v_count, b.weight_lb, b.gtin, b.serial, b.serial_date, b.case_no,
@@ -259,8 +257,8 @@ begin
     (v_at at time zone 'America/Los_Angeles')::date, false)
   returning id into v_box;
   insert into public.box_returns (client_id, freezer_take_id, freezer_box_id, product_id, gtin, serial, lot, pack_date, weight_lb,
-    customer_name, week_id, invoice_number, returned_at, returned_by, returned_by_name)
-  values (p_client, t.id, v_box, b.product_id, b.gtin, b.serial, b.lot, b.pack_date, b.weight_lb, v_who, t.week_id, v_inv, v_at, auth.uid(), public.freezer_person());
+    customer_name, week_id, returned_at, returned_by, returned_by_name)
+  values (p_client, t.id, v_box, b.product_id, b.gtin, b.serial, b.lot, b.pack_date, b.weight_lb, v_who, t.week_id, v_at, auth.uid(), public.freezer_person());
   return v_box;
 end $$;
 
