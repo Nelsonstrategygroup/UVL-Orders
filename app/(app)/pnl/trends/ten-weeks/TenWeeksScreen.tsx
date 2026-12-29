@@ -1,19 +1,19 @@
 "use client";
 
 // The ten-week trend (Lucas, 12/28/26; SPEC 23): where the business stands,
-// one row per finished week, with two plain charts. Read only. The figures are
+// in two parts: the graphs, then the numbers (one row per finished week). Read only. The figures are
 // the Weekly P&L's own; lib/calc/tenWeeks.ts lays them out.
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { money } from "@/lib/calc/pnlTrends";
-import { HOW_IT_ADDS, killText, rowFlags, signed, subtitle, tenths, tenWeeks, type ExpenseLine, type FuelNote, type KillDate } from "@/lib/calc/tenWeeks";
-import { carcassChart, moneyChart, type Shape, type Tone } from "@/lib/calc/tenWeeksChart";
+import { FREEZER_VALUE, HOW_IT_ADDS, killText, rowFlags, signed, subtitle, tenths, tenWeeks, type ExpenseLine, type FreezerFigures, type FuelNote, type KillDate } from "@/lib/calc/tenWeeks";
+import { headlines, leftRoom, RIGHT_ROOM, tenGraphs, underGraphs, type Graph, type Shape, type Tone } from "@/lib/calc/tenWeeksChart";
 import { currentWeek, niceDate } from "@/lib/dates";
 import { fromSummaryRow, type SummaryRow } from "@/lib/pnl/trends";
 import { useWidth } from "../Charts";
 
-type Loaded = { rows: SummaryRow[]; failed: string[]; kills: KillDate[]; fuelNotes: FuelNote[] };
+type Loaded = { rows: SummaryRow[]; failed: string[]; kills: KillDate[]; fuelNotes: FuelNote[]; freezer: FreezerFigures };
 
 async function fetchFigures(saved: boolean): Promise<Loaded> {
   const res = await fetch(`/api/pnl-trends/ten-weeks${saved ? "?saved=1" : ""}`, { cache: "no-store" });
@@ -24,8 +24,9 @@ async function fetchFigures(saved: boolean): Promise<Loaded> {
 
 const COLOR: Record<Tone, string> = { ink: "var(--ink)", soft: "var(--ink-soft)", grid: "var(--wool)", income: "var(--forest)", paper: "var(--paper)" };
 
-function Drawing({ shapes, w, h, label, tips }: { shapes: Shape[]; w: number; h: number; label: string; tips: string[] }) {
-  const col = (w - 60) / Math.max(1, tips.length);
+function Drawing({ shapes, w, h, size, label, tips }: { shapes: Shape[]; w: number; h: number; size: number; label: string; tips: string[] }) {
+  const left = leftRoom(size);
+  const col = (w - left - RIGHT_ROOM) / Math.max(1, tips.length);
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="block h-auto w-full" role="img" aria-label={label}>
       {shapes.map((s, i) =>
@@ -42,11 +43,47 @@ function Drawing({ shapes, w, h, label, tips }: { shapes: Shape[]; w: number; h:
         ),
       )}
       {tips.map((t, i) => (
-        <rect key={`t${i}`} x={54 + col * i} y={0} width={col} height={h} fill="transparent">
+        <rect key={`t${i}`} x={left + col * i} y={0} width={col} height={h} fill="transparent">
           <title>{t}</title>
         </rect>
       ))}
     </svg>
+  );
+}
+
+function GraphCard({ g }: { g: Graph }) {
+  const [box, W] = useWidth();
+  // On a phone the words stay readable and the graph scrolls sideways.
+  const w = Math.max(W, 400);
+  const size = w < 470 ? 9.5 : 12;
+  const swatch = "mr-1 inline-block h-3 w-3 align-[-1px]";
+  return (
+    <section className="panel" aria-label={g.title} style={{ breakInside: "avoid" }}>
+      <h3 className="m-0">{g.title}</h3>
+      {g.key === "money" ? (
+        <p className="small mt-0.5 mb-1 flex flex-wrap gap-x-4">
+          <span>
+            <span className={swatch} style={{ background: "var(--forest)", printColorAdjust: "exact" }} />
+            Income
+          </span>
+          <span>
+            <span className={`${swatch} border`} style={{ borderColor: "var(--ink)" }} />
+            Expenses
+          </span>
+          <span>
+            <span className="mr-1 inline-block w-5 border-t-2 align-[4px]" style={{ borderColor: "var(--ink)" }} />
+            Net
+          </span>
+        </p>
+      ) : (
+        <p className="small muted mt-0.5 mb-1">{g.about}</p>
+      )}
+      <div ref={box} className="overflow-x-auto">
+        <div style={{ minWidth: 400 }}>
+          <Drawing shapes={g.shapes(w, 200, size)} w={w} h={200} size={size} label={`${g.title}. ${g.tips.join(". ")}`} tips={g.tips} />
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -73,7 +110,7 @@ export default function TenWeeksScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [opened, setOpened] = useState<Set<string>>(new Set());
-  const [box, W] = useWidth();
+  const [show, setShow] = useState<"graphs" | "numbers">("graphs");
 
   // The saved figures first (quick), then the open weeks brought up to date.
   useEffect(() => {
@@ -90,7 +127,7 @@ export default function TenWeeksScreen() {
   }, []);
 
   const current = currentWeek();
-  const t = useMemo(() => (data ? tenWeeks({ weeks: data.rows.map(fromSummaryRow), kills: data.kills, fuelNotes: data.fuelNotes, current }) : null), [data, current]);
+  const t = useMemo(() => (data ? tenWeeks({ weeks: data.rows.map(fromSummaryRow), kills: data.kills, fuelNotes: data.fuelNotes, freezer: data.freezer, current }) : null), [data, current]);
   const now = data?.rows.find((r) => r.week_id === current);
   const toggle = (k: string) =>
     setOpened((s) => {
@@ -108,9 +145,9 @@ export default function TenWeeksScreen() {
           <Link className="btn ghost" href="/pnl/trends/whats-missing">
             What&apos;s missing
           </Link>
-          <button type="button" className="btn ghost" onClick={() => window.print()}>
+          <a className="btn ghost" href="/api/pnl-trends/ten-weeks?as=pdf&show=1" target="_blank" rel="noreferrer">
             Print
-          </button>
+          </a>
           <a className="btn ghost" href="/api/pnl-trends/ten-weeks?as=pdf" download>
             PDF
           </a>
@@ -129,23 +166,19 @@ export default function TenWeeksScreen() {
 
   if (!t)
     return (
-      <div className="max-w-[1000px]">
+      <div className="max-w-[1240px]">
         {head}
         {error ? <p className="note bad">Couldn&apos;t load the report: {error}</p> : <p className="small muted">Loading... This can take a minute.</p>}
       </div>
     );
   if (!t.rows.length)
     return (
-      <div className="max-w-[1000px]">
+      <div className="max-w-[1240px]">
         {head}
         <p className="note">No finished weeks yet.</p>
       </div>
     );
 
-  const size = W < 560 ? 9 : 12;
-  const chartW = Math.max(W, 560);
-  const tip = (r: (typeof t.rows)[number]) =>
-    `INV# ${r.label}: income ${money(r.income)}, expenses ${r.expense == null ? "missing" : money(r.expense)}, net ${r.net == null ? "not yet" : signed(r.net)}`;
   const expenseButton = (key: string, v: string) => (
     <button type="button" className="num -my-[11px] min-h-[44px] cursor-pointer align-top border-0 bg-transparent p-0 text-inherit underline decoration-dotted underline-offset-4" aria-expanded={opened.has(key)} title="Show each expense" onClick={() => toggle(key)}>
       {v}
@@ -154,48 +187,49 @@ export default function TenWeeksScreen() {
   const a = t.average;
 
   return (
-    <div className="max-w-[1000px]">
+    <div className="max-w-[1240px]">
       {head}
       {error && <p className="note warn">Couldn&apos;t bring the numbers up to date ({error}). The last saved numbers are shown.</p>}
       {!!data?.failed.length && <p className="note warn">Couldn&apos;t bring some weeks up to date ({data.failed.map(niceDate).join(", ")}). Their last saved numbers are shown.</p>}
 
-      <section className="panel" aria-labelledby="ten-money">
-        <h3 id="ten-money">Income, expenses and net</h3>
-        <p className="small mt-1 mb-1 flex flex-wrap gap-x-4 gap-y-1">
-          <span>
-            <span className="mr-1 inline-block h-3 w-3 align-[-1px]" style={{ background: "var(--forest)", printColorAdjust: "exact" }} />
-            Income
-          </span>
-          <span>
-            <span className="mr-1 inline-block h-3 w-3 border align-[-1px]" style={{ borderColor: "var(--ink)" }} />
-            Expenses
-          </span>
-          <span>
-            <span className="mr-1 inline-block w-5 border-t-2 align-[4px]" style={{ borderColor: "var(--ink)" }} />
-            Net
-          </span>
-        </p>
-        <div ref={box} className="overflow-x-auto">
-          <div style={{ minWidth: 560 }}>
-            <Drawing shapes={moneyChart(t.rows, chartW, 280, size)} w={chartW} h={280} label="Income and expenses as bars and net as a line, by week" tips={t.rows.map(tip)} />
-            <h4 className="mt-3 mb-0">
-              Average carcass weight (lb) <span className="small muted">The scale doesn&apos;t start at 0.</span>
-            </h4>
-            <Drawing
-              shapes={carcassChart(t.rows, chartW, 120, size)}
-              w={chartW}
-              h={120}
-              label="Average carcass weight by week"
-              tips={t.rows.map((r) => `INV# ${r.label}: ${r.avgCarcass == null ? "carcass weights missing" : `${tenths(r.avgCarcass)} lb average, ${r.lambs} lambs`}`)}
-            />
-          </div>
-        </div>
-      </section>
+      <div className="seg noprint mt-1 mb-3" role="group" aria-label="Show">
+        <button type="button" aria-pressed={show === "graphs"} onClick={() => setShow("graphs")}>
+          Graphs
+        </button>
+        <button type="button" aria-pressed={show === "numbers"} onClick={() => setShow("numbers")}>
+          Numbers
+        </button>
+      </div>
 
-      <section className="panel mt-3" aria-labelledby="ten-table">
+      {show === "graphs" && (
+        <>
+          <dl className="mt-0 mb-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+            {headlines(t).map((h) => (
+              <div key={h.label} className="panel">
+                <dt className="small muted">{h.label}</dt>
+                <dd className="num m-0 text-[1.35rem] font-bold">{h.value}</dd>
+                {h.note && <dd className="small muted m-0">{h.note}</dd>}
+              </div>
+            ))}
+          </dl>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {tenGraphs(t).map((g) => (
+              <GraphCard key={g.key} g={g} />
+            ))}
+          </div>
+          {underGraphs(t).map((n) => (
+            <p key={n} className="small mt-2 mb-0">
+              {n}
+            </p>
+          ))}
+        </>
+      )}
+
+      {show === "numbers" && (
+      <section className="panel" aria-labelledby="ten-table">
         <h3 id="ten-table">Week by week</h3>
         <p className="small muted mt-1 mb-1">
-          {HOW_IT_ADDS} <span className="noprint">Tap a week&apos;s expenses to see each one.</span>
+          {HOW_IT_ADDS} {FREEZER_VALUE} <span className="noprint">Tap a week&apos;s expenses to see each one.</span>
         </p>
         <div className="overflow-x-auto">
           <table className="simple">
@@ -203,7 +237,7 @@ export default function TenWeeksScreen() {
               <tr>
                 <th>INV#</th>
                 <th>Kill date</th>
-                {["Lambs", "Avg carcass (lb)", "Income", "Expenses", "Freezer change", "Net", "Net per lamb"].map((h) => (
+                {["Lambs", "Avg carcass (lb)", "Income", "Expenses", "Freezer change", "Net", "Net per lamb", "Mohawk", "Mohawk per lamb", "Freezer value"].map((h) => (
                   <th key={h} style={{ textAlign: "right" }}>
                     {h}
                   </th>
@@ -245,10 +279,15 @@ export default function TenWeeksScreen() {
                     <td className="num text-right" style={{ ...under, ...netStyle }}>
                       {r.netPerLamb == null ? "" : signed(r.netPerLamb)}
                     </td>
+                    {[r.mohawk == null ? "Missing" : money(r.mohawk), r.mohawkPerLamb == null ? "" : money(r.mohawkPerLamb), money(r.freezerValue)].map((v, i) => (
+                      <td key={i} className="num text-right" style={under}>
+                        {v}
+                      </td>
+                    ))}
                   </tr>
                   {(flags.length > 0 || opened.has(r.week)) && (
                     <tr>
-                      <td colSpan={9} className="small" style={{ background: "transparent", paddingTop: 0 }}>
+                      <td colSpan={12} className="small" style={{ background: "transparent", paddingTop: 0 }}>
                         {flags.length > 0 && (
                           <span>
                             <b>Check:</b> {flags.join("; ")}
@@ -267,7 +306,7 @@ export default function TenWeeksScreen() {
                   <td colSpan={2} style={{ borderTop: "2px solid var(--ink)" }}>
                     Total{t.incomplete && " (incomplete)"}
                   </td>
-                  {[String(t.total.lambs), "", money(t.total.income), null, signed(t.total.freezer), signed(t.total.net), ""].map((v, i) => (
+                  {[String(t.total.lambs), "", money(t.total.income), null, signed(t.total.freezer), signed(t.total.net), "", money(t.mohawk.total), "", ""].map((v, i) => (
                     <td key={i} className="num text-right" style={{ borderTop: "2px solid var(--ink)" }}>
                       {v ?? expenseButton("total", money(t.total.expense))}
                     </td>
@@ -275,7 +314,7 @@ export default function TenWeeksScreen() {
                 </tr>
                 {opened.has("total") && (
                   <tr>
-                    <td colSpan={9} className="small" style={{ fontWeight: 400 }}>
+                    <td colSpan={12} className="small" style={{ fontWeight: 400 }}>
                       <Breakdown lines={t.total.lines} />
                     </td>
                   </tr>
@@ -283,18 +322,23 @@ export default function TenWeeksScreen() {
 
                   <tr>
                     <td colSpan={2}>Average{t.incomplete && " (incomplete)"}</td>
-                    {[tenths(a.lambs), a.avgCarcass == null ? "" : tenths(a.avgCarcass), money(a.income), money(a.expense), signed(a.freezer), signed(a.net), a.netPerLamb == null ? "" : signed(a.netPerLamb)].map((v, i) => (
+                    {[tenths(a.lambs), a.avgCarcass == null ? "" : tenths(a.avgCarcass), money(a.income), money(a.expense), signed(a.freezer), signed(a.net), a.netPerLamb == null ? "" : signed(a.netPerLamb), "", t.mohawk.perLamb == null ? "" : money(t.mohawk.perLamb), ""].map((v, i) => (
                       <td key={i} className="num text-right">
                         {v}
                       </td>
                     ))}
                   </tr>
-
               </tbody>
             )}
+            <tbody style={{ fontWeight: 700 }}>
+              <tr>
+                <td colSpan={11}>In the freezer now</td>
+                <td className="num text-right">{money(t.freezerNow)}</td>
+              </tr>
+            </tbody>
           </table>
         </div>
-        <p className="small muted mt-1">Average carcass weight and net per lamb are across all the lambs.</p>
+        <p className="small muted mt-1">Average carcass weight and net per lamb are across all the lambs. Mohawk per lamb is across the weeks that have a charge.</p>
         {t.notes.length > 0 && (
           <>
             <h4 className="mt-3 mb-0">Missing or estimated</h4>
@@ -306,6 +350,7 @@ export default function TenWeeksScreen() {
           </>
         )}
       </section>
+      )}
     </div>
   );
 }

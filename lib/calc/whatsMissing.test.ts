@@ -76,10 +76,10 @@ describe("what's missing: costs", () => {
     });
     expect(items(m, "fuel").map((i) => [weeksText(i), i.canCheck])).toEqual([["3002", true], ["3003", false], ["3004", true]]);
   });
-  it("lists lines at $0 in every week, not Mohawk, fuel or Other, and not one with a single entry", () => {
-    expect(items(run([week(tw(0))]), "zero").map((i) => i.what)).toEqual(["Supplies", "Truck, maintenance"]);
+  it("lists lines at $0 in every week, not Mohawk, fuel or Other, and not one with a single entry; truck runs are set aside", () => {
+    expect(items(run([week(tw(0))]), "zero").map((i) => i.what)).toEqual(["Supplies"]);
     const bought = CATS.map((c) => (c.categoryId === "sup" ? { ...c, total: B(4000), entries: 1 } : c));
-    expect(items(run([week(tw(0), { categories: bought }), week(tw(1))]), "zero").map((i) => i.what)).toEqual(["Truck, maintenance"]);
+    expect(items(run([week(tw(0), { categories: bought }), week(tw(1))]), "zero")).toEqual([]);
   });
   it("says the set amounts in words", () => {
     const m = items(run([week(tw(0))]), "set");
@@ -156,7 +156,7 @@ describe("the accountant's PDF", () => {
     const m = run([week(tw(0, { lines: [] }), { orderedBy: [] }), week(tw(1))]);
     const { pages } = await whatsMissingPdf(m, [checkRow("zero:sup")], "2026-12-28");
     const said = pages.flatMap((p) => p.text).join("\n");
-    for (const s of ["Mohawk processing cost", "Truck fuel", "Truck, maintenance", "Already checked", "Lucas Nelson", "Actual bill"]) expect(said).toContain(s);
+    for (const s of ["Mohawk processing cost", "Truck fuel", "Already checked", "Lucas Nelson", "Actual bill"]) expect(said).toContain(s);
     expect(said).not.toContain("Supplies");
   });
   it("still prints when nothing is missing", async () => {

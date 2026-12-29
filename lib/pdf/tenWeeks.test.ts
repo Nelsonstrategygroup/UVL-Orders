@@ -26,16 +26,18 @@ const busy = (i: number): TrendWeek => ({
 });
 
 describe("the ten-week PDF", () => {
-  it("is one Letter page with ten weeks, however much is flagged, and nothing runs off it", async () => {
-    const t = tenWeeks({ weeks: Array.from({ length: 10 }, (_, i) => busy(i)), kills: [], fuelNotes: [], current: "2027-06-07" });
+  it("is two landscape Letter pages, graphs then numbers, however much is flagged, and nothing runs off", async () => {
+    const t = tenWeeks({ weeks: Array.from({ length: 10 }, (_, i) => busy(i)), kills: [], fuelNotes: [], freezer: { weeks: [{ week_id: "2026-10-26", change: 2453457, stock: 1166845 }], noValue: 5 }, current: "2027-06-07" });
     expect(t.rows).toHaveLength(10);
     const { bytes, pages, end, limit } = await tenWeeksPdf(t, "2027-01-08");
     const doc = await PDFDocument.load(bytes);
-    expect(doc.getPageCount()).toBe(1);
-    expect(doc.getPage(0).getSize()).toEqual({ width: LETTER.w, height: LETTER.h });
+    expect(doc.getPageCount()).toBe(2);
+    for (const i of [0, 1]) expect(doc.getPage(i).getSize()).toEqual({ width: LETTER.h, height: LETTER.w });
     expect(end).toBeLessThanOrEqual(limit);
-    const said = pages[0].text.join("\n");
-    for (const w of ["3001", "3010", "Total", "Average", "incomplete", "Page 1 of 1"]) expect(said).toContain(w);
+    const graphs = pages[0].text.join("\n");
+    for (const w of ["Income, expenses and net", "Net per lamb", "Average carcass weight (lb)", "Mohawk charges", "Freezer change", "Freezer value", "In the freezer now", "$24,534.57", "Page 1 of 2"]) expect(graphs).toContain(w);
+    const said = pages[1].text.join("\n");
+    for (const w of ["3001", "3010", "Total", "Average", "incomplete", "In the freezer now", "$24,534.57", "Page 2 of 2"]) expect(said).toContain(w);
     expect(said).not.toContain("?");
   });
 });

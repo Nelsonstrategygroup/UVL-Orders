@@ -58,6 +58,8 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "truck_drivers", order: ["id"] },
   { table: "truck_driver_rates", order: ["id"] },
   { table: "truck_runs", order: ["id"] },
+  { table: "fuel_charges", order: ["id"] },
+  { table: "fuel_settings", order: ["id"] },
   { table: "pnl_owners", order: ["id"] },
   { table: "freezer_value_rates", order: ["id"] },
   { table: "freezer_counts", order: ["id"] },

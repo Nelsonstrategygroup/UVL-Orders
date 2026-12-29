@@ -127,6 +127,27 @@ const fig = weekFigures({ week: WEEK, inv: 3004, p, carcass: pay.carcass, ii, ch
 
 const sumSide = (w: Pick<TrendWeek, "lines">, side: TrendLine["side"]) => w.lines.filter((l) => l.side === side).reduce((s, l) => s + l.cents, ZERO);
 
+describe("truck fuel is the same amount everywhere (12/29/26)", () => {
+  const fuel = { ...cat("fuel", "Truck fuel (estimate)", "Delivery", "fixed_weekly", 120), truck_part: "fuel" as const, delivery_kind: "truck" as const, skip_no_processing: true };
+  const fuelRates: CategoryRate[] = [
+    ...rates,
+    { id: "f1", category_id: "fuel", effective_from: "2026-10-08", amount: null, percent: null, parts: [{ label: "", amount: 175, per: "week" }], note: "" },
+    { id: "f2", category_id: "fuel", effective_from: "2026-11-30", amount: null, percent: null, parts: [{ label: "", amount: 190, per: "week" }], note: "" },
+  ];
+  const week = (id: string, noProcessing = false) => {
+    const wp = weekPnl({ week: id, pay, income: [{ id: "i", entry_date: id, week_id: id, customer_id: null, customer_name: "Cash", amount: "2000", note: "" } as never], expenses: [], categories: [...categories, fuel], rates: fuelRates, noProcessing });
+    return { wp, t: weekFigures({ week: id, inv: 3004, p: wp, carcass: pay.carcass, ii, checks: [], status: "open", product: () => null, customerName: (x) => x }) };
+  };
+  it("the Weekly P&L, Trends by week and Trends by month agree, a later rate leaves earlier weeks alone, and no processing is /usr/bin/bash", () => {
+    const all = [week("2026-11-09"), week("2026-11-16"), week("2026-11-23", true), week("2026-11-30")];
+    const want = [17500, 17500, 0, 19000].map(B);
+    expect(all.map((w) => w.wp.categories.find((l) => l.categoryId === "fuel")!.total)).toEqual(want);
+    expect(all.map((w) => w.t.lines.find((l) => l.key === "category:fuel")?.cents ?? ZERO)).toEqual(want);
+    const [nov] = rollup(all.map((w) => w.t), "month");
+    expect(nov.lines.find((l) => l.key === "category:fuel")!.cents).toBe(want.reduce((a, b) => a + b, ZERO));
+  });
+});
+
 describe("weekFigures: the Weekly P&L's numbers, as lines", () => {
   it("income lines add up to income, expense lines to expense, and net is the P&L's profit", () => {
     expect(fig.income).toBe(p.incomeCents);

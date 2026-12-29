@@ -355,7 +355,7 @@ export default function PrintScreen({ trends }: { trends: boolean }) {
                 </div>
               }
             >
-              Lambs, carcass weight, income, expenses and net for the last ten finished weeks.
+              Graphs, then numbers, for the last ten finished weeks: profit, carcass weight, Mohawk and the freezer. The PDF is two pages.
             </Item>
           )}
           {trends && (

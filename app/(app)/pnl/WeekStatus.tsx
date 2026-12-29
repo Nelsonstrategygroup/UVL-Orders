@@ -14,9 +14,11 @@ import { useState } from "react";
 import { getDb } from "@/components/data/StaffData";
 import { useCan, useMe } from "@/components/CurrentUser";
 import { useToast } from "@/components/Toast";
+import { WEEK_CHANGED } from "@/components/Week";
 import type { PnlCheck } from "@/lib/calc/pnlDetail";
 import { stamp } from "@/lib/calc/pnlDetail";
-import { weekName } from "@/lib/dates";
+import { niceDate, weekName } from "@/lib/dates";
+import { saveWeek } from "@/lib/db/save";
 import { closeWeek, reopenWeek, reviewWeek, type WeekEvent, type WeekStatus as Status } from "@/lib/db/pnl";
 
 const ACTION: Record<WeekEvent["action"], string> = {
@@ -32,6 +34,8 @@ export function WeekHeader({
   status,
   checks,
   snapshot,
+  noProcessing,
+  packed,
   refresh,
   onHelp,
 }: {
@@ -41,6 +45,10 @@ export function WeekHeader({
   checks: PnlCheck[];
   /** What closing saves; null when the week is closed. */
   snapshot: (() => Record<string, unknown>) | null;
+  /** The week is marked "No processing this week". */
+  noProcessing: boolean;
+  /** Boxes are packed for the week. */
+  packed: boolean;
   refresh: () => void;
   onHelp: () => void;
 }) {
@@ -72,6 +80,24 @@ export function WeekHeader({
       : "Close this week? Its P&L is saved as it is now, and its orders, packing, invoices, carcass weights, expenses and adjustments can't change until it's reopened.";
     if (!confirm(ask)) return;
     void run(() => closeWeek(db, week, snapshot(), missing), "Week closed");
+  };
+  // "No processing this week" (Lucas, 12/29/26): the same mark as on This week.
+  const canMark = useCan("week").change;
+  const setNoProcessing = (on: boolean) => {
+    let note = "";
+    if (on) {
+      const why = prompt(
+        `No orders, cutting or packing for the week of ${niceDate(week)}?${packed ? "\n\nBoxes are already packed for this week. They still count." : ""}\n\nTruck and driver costs become $0 for the week.\n\nWhy, in a few words:`,
+        "",
+      );
+      if (why == null) return;
+      note = why.trim();
+    } else if (!confirm("Turn processing back on? The week's truck and driver costs count again.")) return;
+    void run(async () => {
+      const err = await saveWeek(db, week, { no_processing: on, no_processing_note: note });
+      window.dispatchEvent(new Event(WEEK_CHANGED));
+      return err;
+    }, on ? "Marked: no processing" : "Processing is back on");
   };
   const reopen = () => {
     const why = prompt("Why is this week being reopened? (required)");
@@ -107,6 +133,11 @@ export function WeekHeader({
           ) : (
             <button type="button" className="btn ghost" disabled={busy || !snapshot} onClick={close}>
               Close week
+            </button>
+          )}
+          {!closed && canMark && (
+            <button type="button" className="btn ghost" disabled={busy} onClick={() => setNoProcessing(!noProcessing)}>
+              {noProcessing ? "Turn processing back on" : "No processing this week"}
             </button>
           )}
           {!closed && canChange && (

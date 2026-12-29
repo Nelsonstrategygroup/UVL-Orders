@@ -7,7 +7,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentWeek } from "@/lib/dates";
-import type { FuelNote, KillDate } from "@/lib/calc/tenWeeks";
+import type { ValuedBox, ValuedTake } from "@/lib/calc/freezer";
+import { freezerWeeks, type FreezerFigures, type FuelNote, type KillDate } from "@/lib/calc/tenWeeks";
 import { weeksToRefresh } from "@/lib/calc/pnlTrendsView";
 import { loadPnlShared } from "@/lib/pnl/weekResult";
 import { loadTrendWeeks, toSummaryRow, type SummaryRow } from "@/lib/pnl/trends";
@@ -94,4 +95,27 @@ export async function loadTenWeekExtras(db: SupabaseClient): Promise<{ kills: Ki
     kills: (kills.data ?? []) as KillDate[],
     fuelNotes: (notes.data ?? []).filter((n) => !fuelCats.has(n.category_id as string)).map((n) => ({ week_id: n.week_id as string, amount: n.amount as string, note: n.note as string })),
   };
+}
+
+/** Every row of a table, a thousand at a time (the most the server gives at once). */
+async function everyRow<T>(db: SupabaseClient, table: string, columns: string, order: string): Promise<T[]> {
+  const out: T[] = [];
+  for (;;) {
+    const { data, error } = await db.from(table).select(columns).order(order).range(out.length, out.length + 999);
+    if (error) throw new Error(`Couldn't read the freezer's value: ${error.message}`);
+    out.push(...((data ?? []) as T[]));
+    if ((data ?? []).length < 1000) return out;
+  }
+}
+
+/** What the freezer was worth week by week: every box at the value it went in at, less what came out. */
+export async function loadFreezerWeeks(db: SupabaseClient): Promise<FreezerFigures> {
+  type Box = ValuedBox & { qty_left: number | string };
+  const [boxes, values, takes] = await Promise.all([
+    everyRow<Box>(db, "freezer_boxes", "id, qty, qty_left, week_id, counts_as_income", "id"),
+    everyRow<{ box_id: string; value: string | number | null }>(db, "freezer_box_values", "box_id, value", "box_id"),
+    everyRow<ValuedTake>(db, "freezer_takes", "id, box_id, qty, week_id", "id"),
+  ]);
+  const byBox = new Map(values.map((v) => [v.box_id, v.value]));
+  return freezerWeeks(boxes.map((b) => ({ ...b, value: byBox.get(b.id) ?? null })), takes);
 }

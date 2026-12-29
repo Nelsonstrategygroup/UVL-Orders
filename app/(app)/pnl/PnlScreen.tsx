@@ -16,6 +16,7 @@ import { useWeek, WeekBar } from "@/components/Week";
 import { averageLbText, carcassText, centsText, factorText, fixedRounded, liveText, rateText } from "@/lib/calc/lambCost";
 import { categoryKey, type CategoryLine, type IncomeStatus, type InvoiceIncome, type LocationIncome, type PnlAdjustment, type WeekPnl } from "@/lib/calc/pnl";
 import type { PnlCheck } from "@/lib/calc/pnlDetail";
+import { TRUCK_RUNS_ON } from "@/lib/calc/truck";
 import { niceDate, weekDays } from "@/lib/dates";
 import { LineSheet } from "./Detail";
 import { usePnlWeek } from "./usePnlWeek";
@@ -84,7 +85,7 @@ export default function PnlScreen() {
           onClose={() => setOpen(null)}
         />
       )}
-      <WeekHeader week={week} inv={data.inv} status={status} checks={checks} snapshot={snapshot} refresh={refresh} onHelp={() => setHelp(!help)} />
+      <WeekHeader week={week} inv={data.inv} status={status} checks={checks} snapshot={snapshot} noProcessing={p.noProcessing} packed={p.lbShipped > BigInt(0)} refresh={refresh} onHelp={() => setHelp(!help)} />
       {help && <Help week={week} />}
 
       {!closed && <Checks checks={checks} />}
@@ -217,7 +218,7 @@ function Summary({ p, onOpen }: { p: WeekPnl; onOpen: OnOpen }) {
       <h3 id="pnl-summary" className="flex items-center gap-2">
         Summary {projected && <span className="tag callback">Projected</span>}
       </h3>
-      {p.noProcessing && <p className="small m-0">No processing this week: fixed weekly costs still count.</p>}
+      {p.noProcessing && <p className="small m-0">No processing this week: truck and driver costs are $0. Anything typed in for the week still counts.</p>}
       {waits.length > 0 && <p className="small m-0">{waits.join(" ")} Profit waits for both.</p>}
       <table className="simple mt-1">
         <tbody>
@@ -243,7 +244,7 @@ function Summary({ p, onOpen }: { p: WeekPnl; onOpen: OnOpen }) {
 /** A group's detail: the group, and for Delivery its per-pallet, per-stop and per-lb lines. */
 function groupKeys(p: WeekPnl, name: string): string[] {
   if (name !== "Delivery") return [`group:${name}`];
-  return [`group:${name}`, ...(p.freightIncome ? ["netdelivery"] : []), "perpallet", "perstop", "deliverylb"];
+  return [`group:${name}`, ...(p.freightIncome ? ["netdelivery"] : []), "perpallet", ...(TRUCK_RUNS_ON ? ["perstop"] : []), "deliverylb"];
 }
 
 const STATUS: Record<IncomeStatus, { label: string; cls: string }> = {
@@ -441,6 +442,7 @@ const producerKeys = (p: WeekPnl) => p.categories.filter((l) => l.method === "we
 /** What a category's number is, in a few words. */
 function methodText(l: CategoryLine, p: WeekPnl): string {
   if (l.waiting) return l.waiting;
+  if (l.skipped) return ["No processing this week", l.entries ? `+ ${plural(l.entries, "entry", "entries")}` : "", l.adj ? `${signed(l.adj)} adjustments` : ""].filter(Boolean).join("; ");
   const entries = l.entries ? `${l.entries} ${l.entries === 1 ? "entry" : "entries"}` : "";
   const r = l.rate;
   let s = "";
@@ -526,7 +528,17 @@ function Expenses({ p, checks, onOpen }: { p: WeekPnl; checks: PnlCheck[]; onOpe
                     <td className="pl-3">
                       <Tap onClick={() => onOpen([categoryKey(l.categoryId)])}>{l.name}</Tap>
                       {!l.active && <span className="tag ml-2">Retired</span>}
-                      <span className="small muted block">{methodText(l, p)}</span>
+                      <span className="small muted block">
+                        {methodText(l, p)}
+                        {l.method === "fixed_weekly" && /fuel/i.test(l.name) && (
+                          <>
+                            {" "}
+                            <Link href="/pnl/fuel" className="noprint underline">
+                              Compare with actual
+                            </Link>
+                          </>
+                        )}
+                      </span>
                     </td>
                     <td className="num text-right align-top">
                       {notEntered ? <span className="tag callback">Not entered</span> : l.total != null ? centsText(l.total) : missing}

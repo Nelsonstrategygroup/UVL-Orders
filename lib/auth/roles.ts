@@ -3,6 +3,7 @@
 // the same levels (migration 20261014000100), so hiding a screen is never
 // the only lock.
 
+import { TRUCK_RUNS_ON } from "../calc/truck";
 import { SETUP_SECTIONS } from "../setupSections";
 
 export type Role = "admin" | "office" | "packing" | "viewer" | "billing";
@@ -59,7 +60,7 @@ export const AREA_INFO: Record<Area, { label: string; sub: string }> = {
   setup: { label: "Operations setup", sub: "Products, parts per lamb, boxes, lamb sizes, box labels, routes" },
   invoices: { label: "Invoices", sub: "Invoices, payments, invoice codes and terms" },
   prices: { label: "Prices", sub: "Product prices (Setup > Prices)" },
-  trucks: { label: "Truck runs", sub: "Delivery runs: driver, stops, fuel" },
+  trucks: { label: "Truck fuel", sub: "Fuel charges on the cards (and truck runs, set aside for now)" },
   pnl: { label: "Weekly P&L", sub: "Income, costs and profit for the week; its entries and adjustments" },
   carcass: { label: "Carcass weights", sub: "Mohawk's carcass weights per producer and kill, and what producers are paid" },
 };
@@ -188,14 +189,16 @@ export const TABS: TabDef[] = [
     short: "Office",
     icon: "$",
     bottom: false,
-    sub: "Invoices, shipping documents, the Weekly P&L, carcass weights and truck runs",
+    sub: "Invoices, shipping documents, the Weekly P&L, carcass weights and fuel charges",
     sections: [
       { href: "/invoices", label: "Invoices", area: "invoices" },
       // 12/8/26: whoever sees Reports or Invoices (shippingDocsAccess); invoices inside only for Invoices.
       { href: "/shipping-docs", label: "Shipping documents", anyOf: ["invoices", "downloads"] },
       { href: "/pnl", label: "Weekly P&L", area: "pnl" },
       { href: "/carcass-weights", label: "Carcass weights", area: "carcass" },
-      { href: "/truck-runs", label: "Truck runs", area: "trucks" },
+      { href: "/fuel-charges", label: "Fuel charges", area: "trucks" },
+      // Set aside for now (12/29/26); the page still opens by its address.
+      ...(TRUCK_RUNS_ON ? [{ href: "/truck-runs", label: "Truck runs", area: "trucks" as Area }] : []),
     ],
   },
   {
@@ -238,6 +241,7 @@ export const PRINT: Section = { href: "/print", label: "Reports", area: "downloa
 const ROUTES: Section[] = [
   ...TABS.flatMap((t) => t.sections),
   { href: "/downloads", label: "Reports", area: "downloads" },
+  { href: "/truck-runs", label: "Truck runs", area: "trucks" },
   { href: "/weigh-sheets", label: "Carcass weights", area: "carcass" },
   { href: "/pnl/activity", label: "P&L activity", adminOnly: true },
   { href: "/setup/prices", label: "Prices", area: "prices" },
