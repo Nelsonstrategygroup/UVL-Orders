@@ -167,7 +167,7 @@ paper copy.
 35. **Thick Chops and Chop Ready Rack:** still sold? (Kathy called them not
     relevant.)
 36. **Pet Mix and Organ Grind:** are they the same product or two different
-    ones?
+    ones? *Answered (Lucas, 12/28/26): the same. It's called Organ Grind.*
 37. **Box and pallet sizes (for later).** For the app to plan pallets one
     day, it will need each box's length, width and height and the most it
     holds, and a pallet's footprint and how high and heavy it can go. Can

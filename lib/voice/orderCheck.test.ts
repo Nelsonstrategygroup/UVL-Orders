@@ -201,6 +201,24 @@ describe("spoken names (Setup > Products, 12/14/26)", () => {
   });
 });
 
+describe("Pet Mix is Organ Grind (12/28/26)", () => {
+  const cat: CatalogProduct[] = [
+    ...CATALOG,
+    P("cp-pet", "Pet Mix", "lb", { active: false }),
+    P("og", "Organ Grind", "lb", { alt_unit: "each", lb_per_unit: 18 }),
+  ];
+  const names: Alias[] = [...ALIASES, { product_id: "og", alias: "Pet Mix" }, { product_id: "og", alias: "Petmix" }];
+  it("said by the old name, it's saved and read back as Organ Grind", () => {
+    for (const s of ["Pet Mix", "pet mix", "petmix", "Organ Grind"]) {
+      const r = checkOrder([{ product: s, quantity: 18, unit: "pounds" }], cat, names, ctx());
+      expect(r.problems).toEqual([]);
+      expect(r.lines).toEqual([{ product_id: "og", product: "Organ Grind", qty: 18, unit: "lb" }]);
+      expect(r.readback).toMatch(/Organ Grind/);
+      expect(r.readback).not.toMatch(/pet/i);
+    }
+  });
+});
+
 describe("ground lamb by the case (12/22/26)", () => {
   const cat: CatalogProduct[] = [
     P("g1", "Ground Lamb 1 lb", "pack", { lb_per_unit: 1, spoken_name: "one-pound Ground Lamb", hide_from_orders: true }),

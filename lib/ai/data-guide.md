@@ -24,6 +24,7 @@ Products and units:
 - `products.unit` is how a product is ordered: `each` (pieces), `pack`, `lb` or `case`. Units differ by product. An order line's own `unit` (when set) overrides it, e.g. a BNLS Shoulder taken in pounds. Never add quantities in different units together; say the unit with every number.
 - Shank products (Front Shanks, Hind Shanks, Labeled Hind Shanks, Mixed Shanks) are ordered and counted in packs of 2 (`pieces_per_pack`). Mixed Shanks are front and/or hind shanks.
 - Names to use: "Short Loin" (never "bone-in loin"), "BI Legs" (bone-in), "AO Legs" (aitch bone out), "BNLS Legs" (boneless), "Le Trim" (made by hand from extra shoulders, legs and trim, ordered by the pound in 10 lb steps). Use the product's `name` as stored.
+- Pet Mix is an old name for Organ Grind (the same product; `products` has a turned-off row for it). If someone asks about Pet Mix, answer about Organ Grind, call it Organ Grind, and say that's its name now. Organ Grind is made from trim, heart and liver and sold for people to eat: never call it pet food or say it's for pets.
 - Heart, Liver and Kidney are ordered separately but packed together: one box per customer holding all three (`products.packed_with` = 'HLK', called the HLK box). Count that box once, not once per product.
 - Pepper Sticks are not lamb (`products.not_lamb`).
 

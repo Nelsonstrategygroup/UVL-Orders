@@ -90,6 +90,8 @@ export type CatalogProduct = Product & {
   label_name: string;
   /** How the voice assistant says it; blank means the name. */
   spoken_name: string;
+  /** Other names people say for it (Setup > Products); order search finds it by them. */
+  aliases?: string[];
   /** Normal box weight range in lb; a scanned box outside it is warned about. Null: no warning. */
   box_lb_min: number | null;
   box_lb_max: number | null;
