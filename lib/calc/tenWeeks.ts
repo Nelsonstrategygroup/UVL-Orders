@@ -8,6 +8,7 @@
 // missing is guessed at: it's flagged on its row and in the notes.
 
 import { divRound, money, type TrendWeek } from "./pnlTrends";
+import { takeValue, type ValuedBox, type ValuedTake } from "./freezer";
 import { niceDate } from "../dates";
 
 const ZERO = BigInt(0);
@@ -46,6 +47,11 @@ export type TenRow = {
   freezer: bigint;
   net: bigint | null;
   netPerLamb: bigint | null;
+  /** The Mohawk charge, already in Expenses. Null: none entered. */
+  mohawk: bigint | null;
+  mohawkPerLamb: bigint | null;
+  /** What the freezer was worth when the week was over. */
+  freezerValue: bigint;
   lines: ExpenseLine[];
   flags: Flag[];
 };
@@ -56,6 +62,12 @@ export type TenWeeks = {
   counted: number;
   total: { lambs: number; carcassLb: bigint; income: bigint; expense: bigint; freezer: bigint; net: bigint; lines: ExpenseLine[] };
   average: { lambs: bigint; avgCarcass: bigint | null; income: bigint; expense: bigint; freezer: bigint; net: bigint; netPerLamb: bigint | null } | null;
+  /** Mohawk, for the weeks that have it (`weeks` of them). Per lamb is across those weeks' lambs. */
+  mohawk: { weeks: number; total: bigint; perLamb: bigint | null };
+  /** What's in the freezer now. */
+  freezerNow: bigint;
+  /** Why the freezer's value went up by more than the freezer change. */
+  stockNote: string | null;
   /** Something is missing in a week, so the totals will change. */
   incomplete: boolean;
   /** One line per thing missing or estimated, with its weeks. */
@@ -65,6 +77,35 @@ export type TenWeeks = {
 /** An expense whose note mentions fuel, entered in a category that isn't a fuel one (the flat $175 in Other). */
 export type FuelNote = { week_id: string; amount: string | number; note: string };
 export type KillDate = { week_id: string; kill_date: string };
+
+/**
+ * What went in and out of the freezer in a week, in cents, at the value each
+ * box went in at. `stock`: the part put in that isn't freezer income (boxes
+ * already owned, recorded later). It raises the value and isn't in net.
+ */
+export type FreezerWeek = { week_id: string; change: number; stock: number };
+export type FreezerFigures = { weeks: FreezerWeek[]; noValue: number };
+
+/** The freezer's value by week, from the boxes themselves: added up, it's the Freezer page's value. */
+export function freezerWeeks(boxes: (ValuedBox & { qty_left: number | string })[], takes: Pick<ValuedTake, "box_id" | "qty" | "week_id">[]): FreezerFigures {
+  const by = new Map<string, FreezerWeek>();
+  const add = (week_id: string, change: bigint | null, stock = false) => {
+    if (change == null) return;
+    const w = by.get(week_id) ?? { week_id, change: 0, stock: 0 };
+    w.change += Number(change);
+    if (stock) w.stock += Number(change);
+    by.set(week_id, w);
+  };
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const value = (b: ValuedBox, qty: number | string) => takeValue(b.value == null || b.value === "" ? null : cents(b.value), b.qty, qty);
+  for (const b of boxes) add(b.week_id, value(b, b.qty), !b.counts_as_income);
+  for (const t of takes) {
+    const b = byId.get(t.box_id);
+    const v = b && value(b, t.qty);
+    if (v != null) add(t.week_id, -v);
+  }
+  return { weeks: [...by.values()].sort((a, b) => a.week_id.localeCompare(b.week_id)), noValue: boxes.filter((b) => Number(b.qty_left) > 0 && (b.value == null || b.value === "")).length };
+}
 
 const cents = (v: string | number) => BigInt(Math.round(Number(v) * 100));
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -126,10 +167,14 @@ const addLines = (all: ExpenseLine[][]): ExpenseLine[] => {
 export const isSale = (w: TrendWeek) => w.lambs > 0 || w.income - w.freezerIn !== ZERO;
 
 /** The last ten finished weeks (their order week is over), oldest first. `current`: the packing Monday of this week. */
-export function tenWeeks(input: { weeks: TrendWeek[]; kills: KillDate[]; fuelNotes: FuelNote[]; current: string }): TenWeeks {
+export function tenWeeks(input: { weeks: TrendWeek[]; kills: KillDate[]; fuelNotes: FuelNote[]; freezer: FreezerFigures; current: string }): TenWeeks {
   const all = input.weeks.filter((w) => w.week >= FIRST_WEEK && w.week < input.current).sort((a, b) => a.week.localeCompare(b.week));
   const picked = all.filter(isSale).slice(-HOW_MANY);
+  const valueAt = (week: string | null) => BigInt(input.freezer.weeks.reduce((s, f) => (week == null || f.week_id <= week ? s + f.change : s), 0));
   const rows: TenRow[] = picked.map((w) => {
+    const lines = expenseLines(w);
+    const billed = lines.filter((l) => /mohawk/i.test(l.name));
+    const mohawk = billed.length ? billed.reduce((s, l) => s + l.cents, ZERO) : null;
     const income = w.income - w.freezerIn;
     const expense = w.expense == null ? null : w.expense - w.freezerOut;
     return {
@@ -145,7 +190,10 @@ export function tenWeeks(input: { weeks: TrendWeek[]; kills: KillDate[]; fuelNot
       freezer: w.netFreezer,
       net: w.net,
       netPerLamb: w.net != null && w.lambs ? divRound(w.net, BigInt(w.lambs)) : null,
-      lines: expenseLines(w),
+      mohawk,
+      mohawkPerLamb: mohawk != null && w.lambs ? divRound(mohawk, BigInt(w.lambs)) : null,
+      freezerValue: valueAt(w.week),
+      lines,
       flags: weekFlags(w, input.fuelNotes),
     };
   });
@@ -197,7 +245,16 @@ export function tenWeeks(input: { weeks: TrendWeek[]; kills: KillDate[]; fuelNot
     const c = expenseLines(w).reduce((s, l) => s + l.cents, ZERO);
     if (c !== ZERO) notes.push(`The week of ${niceDate(w.week)} had no invoices. Its ${money(c)} of costs isn't in the table.`);
   }
-  return { rows, counted: inTotal.length, total, average, incomplete: left.length > 0 || rows.some((r) => r.flags.some((f) => f.kind === "missing")), notes };
+  // The freezer's value can move for reasons that aren't in net.
+  const stock = rows.flatMap((r) => input.freezer.weeks.filter((f) => f.week_id === r.week && f.stock).map((f) => `${r.label} (${money(BigInt(f.stock))})`));
+  const stockNote = stock.length ? `Freezer value also went up when boxes you already had were added to the app: ${stock.join(", ")}. That isn't in freezer change or net.` : null;
+  if (stockNote) notes.push(stockNote);
+  if (input.freezer.noValue) notes.push(`Not in the freezer value now: ${count(input.freezer.noValue, "box", "boxes")} with no price.`);
+  const withMohawk = rows.filter((r) => r.mohawk != null);
+  const mohawkTotal = withMohawk.reduce((s, r) => s + r.mohawk!, ZERO);
+  const mohawkLambs = withMohawk.reduce((s, r) => s + r.lambs, 0);
+  const mohawk = { weeks: withMohawk.length, total: mohawkTotal, perLamb: mohawkLambs ? divRound(mohawkTotal, BigInt(mohawkLambs)) : null };
+  return { rows, counted: inTotal.length, total, average, mohawk, freezerNow: valueAt(null), stockNote, incomplete: left.length > 0 || rows.some(willChange), notes };
 }
 
 // ---------------------------------------------------------------------------
@@ -209,6 +266,8 @@ export const signed = (c: bigint) => `${c > ZERO ? "+" : ""}${money(c)}`;
 /** Tenths: 643 → "64.3". */
 export const tenths = (v: bigint) => `${v / BigInt(10)}.${v % BigInt(10)}`;
 export const killText = (d: string[]) => (d.length ? d.map((x) => `${Number(x.slice(5, 7))}/${Number(x.slice(8))}`).join(", ") : "No date");
+/** Something is missing in the week, so its net will change. */
+export const willChange = (r: TenRow) => r.flags.some((f) => f.kind === "missing");
 /** The flags said on the row ("" for ones only in the notes). */
 export const rowFlags = (r: TenRow) => [...new Set(r.flags.map((f) => f.row).filter(Boolean))];
 
@@ -218,6 +277,7 @@ export function subtitle(t: TenWeeks): string {
   return t.rows.length < HOW_MANY ? `INV# ${span}. ${count(t.rows.length, "finished week", "finished weeks")} so far; it shows the last ten once there are ten.` : `INV# ${span}, the last ten finished weeks.`;
 }
 
+export const FREEZER_VALUE = "Mohawk is already in expenses. Freezer value is what was in the freezer when the week ended, at the value each box went in at (90% of its sale price that day).";
 export const HOW_IT_ADDS = "Income minus expenses, plus or minus the freezer change, is net. Freezer change is product put in the freezer less product taken out: it isn't cash.";
 
 // ---------------------------------------------------------------------------
@@ -247,12 +307,15 @@ export function csvRows(t: TenWeeks): Record<string, string | number>[] {
     "Freezer change": plain(r.freezer),
     Net: plain(r.net),
     "Net per lamb": plain(r.netPerLamb),
+    "Mohawk (in expenses)": plain(r.mohawk),
+    "Mohawk per lamb": plain(r.mohawkPerLamb),
+    "Freezer value, end of week": plain(r.freezerValue),
     ...lines(r.lines),
     "Missing or estimated": rowFlags(r).join("; "),
   }));
   if (t.average) {
     const note = t.incomplete ? "Incomplete: something is missing in a week above" : "";
-    out.push({ "INV#": "Total", Lambs: t.total.lambs, "Carcass (lb)": plain(t.total.carcassLb), Income: plain(t.total.income), Expenses: plain(t.total.expense), "Freezer change": plain(t.total.freezer), Net: plain(t.total.net), ...lines(t.total.lines), "Missing or estimated": note });
+    out.push({ "INV#": "Total", Lambs: t.total.lambs, "Carcass (lb)": plain(t.total.carcassLb), Income: plain(t.total.income), Expenses: plain(t.total.expense), "Freezer change": plain(t.total.freezer), Net: plain(t.total.net), "Mohawk (in expenses)": plain(t.mohawk.total), ...lines(t.total.lines), "Missing or estimated": note });
     out.push({
       "INV#": "Average",
       Lambs: tenths(t.average.lambs),
@@ -262,9 +325,11 @@ export function csvRows(t: TenWeeks): Record<string, string | number>[] {
       "Freezer change": plain(t.average.freezer),
       Net: plain(t.average.net),
       "Net per lamb": plain(t.average.netPerLamb),
+      "Mohawk per lamb": plain(t.mohawk.perLamb),
       ...lines(t.total.lines, BigInt(t.counted)),
       "Missing or estimated": note,
     });
+    out.push({ "INV#": "Freezer now", "Freezer value, end of week": plain(t.freezerNow) });
   }
   return out;
 }
