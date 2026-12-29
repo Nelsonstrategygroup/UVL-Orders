@@ -358,6 +358,22 @@ export default function PrintScreen({ trends }: { trends: boolean }) {
               Lambs, carcass weight, income, expenses and net for the last ten finished weeks.
             </Item>
           )}
+          {trends && (
+            <Item
+              heading
+              title="What's missing"
+              action={
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  {open("/pnl/trends/whats-missing")}
+                  <a className="btn ghost" href="/api/pnl-trends/whats-missing?as=pdf" download>
+                    PDF
+                  </a>
+                </div>
+              }
+            >
+              Costs, prices and questions the ten-week trend still needs. The PDF has blanks for the accountant.
+            </Item>
+          )}
           {seeInvoices && (
             <Item heading title="Open invoices" action={both("open-invoices")}>
               Finalized invoices with money still owed, and days overdue.

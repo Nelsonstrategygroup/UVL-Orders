@@ -105,6 +105,9 @@ export default function TenWeeksScreen() {
         <h2 className="m-0">Ten-week trend</h2>
         <span className="noprint flex flex-wrap items-center gap-2">
           {busy && <span className="small muted">Working out the latest numbers...</span>}
+          <Link className="btn ghost" href="/pnl/trends/whats-missing">
+            What&apos;s missing
+          </Link>
           <button type="button" className="btn ghost" onClick={() => window.print()}>
             Print
           </button>

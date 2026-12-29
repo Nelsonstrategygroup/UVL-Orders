@@ -105,7 +105,7 @@ export function weekFlags(w: TrendWeek, fuelNotes: FuelNote[]): Flag[] {
 }
 
 /** Expense lines by name, freezer left out; an adjustment is added to its own line. */
-function expenseLines(w: TrendWeek): ExpenseLine[] {
+export function expenseLines(w: TrendWeek): ExpenseLine[] {
   const by = new Map<string, ExpenseLine>();
   for (const l of w.lines) {
     if (l.side !== "expense" || l.freezer) continue;
@@ -123,7 +123,7 @@ const addLines = (all: ExpenseLine[][]): ExpenseLine[] => {
   return [...by.values()].sort((a, b) => (a.cents > b.cents ? -1 : a.cents < b.cents ? 1 : a.name.localeCompare(b.name)));
 };
 
-const isSale = (w: TrendWeek) => w.lambs > 0 || w.income - w.freezerIn !== ZERO;
+export const isSale = (w: TrendWeek) => w.lambs > 0 || w.income - w.freezerIn !== ZERO;
 
 /** The last ten finished weeks (their order week is over), oldest first. `current`: the packing Monday of this week. */
 export function tenWeeks(input: { weeks: TrendWeek[]; kills: KillDate[]; fuelNotes: FuelNote[]; current: string }): TenWeeks {

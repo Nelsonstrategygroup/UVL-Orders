@@ -120,6 +120,7 @@ export const EXPORT_TABLES: { table: string; order: string[] }[] = [
   { table: "pnl_week_summaries", order: ["week_id"] },
   { table: "pl_notes", order: ["id"] },
   { table: "pl_trends_prefs", order: ["user_id"] },
+  { table: "pnl_checked_items", order: ["id"] },
   { table: "voice_pin_attempts", order: ["id"] },
   { table: "voice_unlocks", order: ["id"] },
   { table: "voice_calls", order: ["id"] },
