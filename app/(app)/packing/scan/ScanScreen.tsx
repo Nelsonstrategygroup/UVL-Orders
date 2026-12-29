@@ -76,7 +76,7 @@ import {
   type FoundBox,
   type MoveTarget,
 } from "../MoveBox";
-import { setBoxLot, type BoxUpload } from "@/lib/db/scanning";
+import { findShippedBox, setBoxLot, type BoxUpload } from "@/lib/db/scanning";
 import { freezerBoxFor, maybeFreezerBoxes, needsFreezerAsk, type ScanFreezerBox } from "@/lib/calc/freezerOut";
 import { niceDate, todayISO } from "@/lib/dates";
 import { badScan, goodScan, unlockSound } from "@/lib/scan/feedback";
@@ -92,6 +92,7 @@ import {
   type ScanStep,
 } from "@/lib/scan/flow";
 import type { Gs1Box } from "@/lib/scan/gs1";
+import { lookInTime, needsLookup, notCheckedNote } from "@/lib/scan/lookup";
 import { qtyText } from "@/lib/orders";
 import { weekName } from "@/lib/dates";
 import { useLabelNumbers } from "../useLabelNumbers";
@@ -103,7 +104,8 @@ type Shown = {
   detail?: string;
   warnings?: string[];
 };
-type Answers = { addOffOrder?: boolean; productId?: string; lot?: string };
+/** `asked`: the server was asked about this label already; `note`: it couldn't answer, and the box is older than the phone's copy. */
+type Answers = { addOffOrder?: boolean; productId?: string; lot?: string; asked?: boolean; note?: string | null };
 type Question = {
   step: Exclude<
     ScanStep,
@@ -218,6 +220,8 @@ export default function ScanScreen() {
   const [lastProduct, setLastProduct] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const busy = useRef(false);
+  /** Asking the server about a label the phone doesn't know (12/29/26). */
+  const [checking, setChecking] = useState(false);
   // Boxes saved this session, before the list reloads: no double scans in between.
   const savedHere = useRef(new Map<string, string>());
   // Boxes filled this session (order|product|slot), before the list reloads: the next scan takes the next box.
@@ -581,6 +585,26 @@ export default function ScanScreen() {
       }
       return show({ ok: false, title: "Label already used", detail: step.message });
     }
+    // It looks new. One not packed today may have shipped before the phone's copy starts, so ask the server (12/29/26).
+    if (!answers.asked) {
+      let note: string | null = null;
+      if (needsLookup(step.box, { today: ctx.today, inFreezer: !!freezerBoxFor(data!.freezerBoxes, step.box.gtin, step.box.serial) })) {
+        setChecking(true);
+        const r = await lookInTime(online, (signal) => findShippedBox(db, step.box.gtin, step.box.serial!, signal));
+        setChecking(false);
+        if (!r.checked) note = notCheckedNote(step.box.packDate, ctx.today);
+        else if (r.found && !data!.returned.has(r.found.id)) {
+          if (r.found.week === week) {
+            refresh();
+            return show({ ok: false, title: "Already scanned", detail: `This box is already scanned for ${r.found.customer ?? "unassigned boxes"}. Don't pack it twice.` });
+          }
+          badScan();
+          setShown(null);
+          return setDup(earlierFound(r.found));
+        }
+      }
+      answers = { ...answers, asked: true, note };
+    }
     if (step.kind === "ready") {
       setQuestion(null);
       const b = step.box;
@@ -607,7 +631,7 @@ export default function ScanScreen() {
           raw_scan: raw,
           scanned_at: new Date().toISOString(),
         },
-        warnings: step.warnings,
+        warnings: answers.note ? [...step.warnings, answers.note] : step.warnings,
         lotFrom: step.lotFrom,
         otherLot:
           step.lotFrom === "day"
@@ -683,6 +707,8 @@ export default function ScanScreen() {
   }
 
   const onRead = (text: string) => {
+    // The last label is still being checked: this one isn't read, so don't let it pass quietly.
+    if (busy.current && checking) return badScan();
     if (busy.current || question || manual || pending || dup || moving) return;
     busy.current = true;
     void handle(text).finally(() => {
@@ -754,6 +780,7 @@ export default function ScanScreen() {
             <button
               type="button"
               className="btn ghost"
+              disabled={checking}
               onClick={() => {
                 setLockId("");
                 setLastProduct(null);
@@ -770,6 +797,7 @@ export default function ScanScreen() {
             <select
               className="field big"
               value=""
+              disabled={checking}
               onChange={(e) => {
                 setLockId(e.target.value);
                 setShown(null);
@@ -800,6 +828,11 @@ export default function ScanScreen() {
 
       {/* The scan area: the card or the result sits right above the camera, and the page scrolls here (Lucas, 10/26/26). */}
       <div ref={areaRef} className="scan-area">
+        {checking && (
+          <p className="note" role="status">
+            Checking this label...
+          </p>
+        )}
         {pending && (
           <SuggestCard
             p={pending}

@@ -3,10 +3,10 @@
 // freezer and counts work with no signal (the freezer has none).
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { COPY_DAYS } from "../scan/lookup";
 import type { CountItem, InBox, ValuedBox, ValuedTake } from "../calc/freezer";
 
 const PAGE = 1000;
-const HELD_DAYS = 120;
 
 async function all<T>(page: (a: number, b: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<T[]> {
   const out: T[] = [];
@@ -144,7 +144,7 @@ export function toItem(r: Record<string, unknown>): CountItem {
 }
 
 export async function loadFreezerBundle(db: SupabaseClient): Promise<FreezerBundle> {
-  const since = new Date(Date.now() - HELD_DAYS * 86400000).toISOString();
+  const since = new Date(Date.now() - COPY_DAYS * 86400000).toISOString();
   type HeldRow = {
     id: string;
     product_id: string;
