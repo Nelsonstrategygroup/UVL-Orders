@@ -99,6 +99,7 @@ export type TrendWeek = {
   freightIncome: bigint;
   oneOffIncome: bigint;
   freezerIn: bigint;
+  /** Less what was put back for a closed week (12/29/26). */
   freezerOut: bigint;
   /** Into − Out, with their adjustments. */
   netFreezer: bigint;
@@ -164,6 +165,7 @@ export function weekFigures(x: WeekFiguresInput): TrendWeek {
     add({ key: `adj:category:${l.categoryId}`, name: `Adjustments to ${l.name}`, side: "expense", bar: "adjustments", freezer: false, cents: a });
   }
   add({ key: "freezer_out", name: "Out of freezer", side: "expense", bar: "freezer", freezer: true, cents: fOut });
+  add({ key: "freezer_back", name: "Put back in the freezer", side: "expense", bar: "freezer", freezer: true, cents: -(p.freezerBack?.cents ?? ZERO) });
   add({ key: "adj:freezer_out", name: "Adjustments to Out of freezer", side: "expense", bar: "adjustments", freezer: true, cents: freezerOutAdj });
   add({ key: "one_off_expense", name: "One-off expenses", side: "expense", bar: "adjustments", freezer: false, cents: p.oneOffExpenseCents });
 
@@ -219,7 +221,7 @@ export function weekFigures(x: WeekFiguresInput): TrendWeek {
     freightIncome: p.freightIncome,
     oneOffIncome: p.oneOffIncomeCents,
     freezerIn: p.freezerIn?.total ?? ZERO,
-    freezerOut: p.freezerOut?.total ?? ZERO,
+    freezerOut: (p.freezerOut?.total ?? ZERO) - (p.freezerBack?.cents ?? ZERO),
     netFreezer: p.freezerCents ?? ZERO,
     donated: p.donatedCents ?? ZERO,
     productMoved: p.productMovedCents ?? p.salesCents + p.freightIncome + (p.donatedCents ?? ZERO),

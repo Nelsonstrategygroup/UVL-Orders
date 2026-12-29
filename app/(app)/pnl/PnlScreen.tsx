@@ -227,11 +227,12 @@ function Summary({ p, onOpen }: { p: WeekPnl; onOpen: OnOpen }) {
             <Fragment key={g.name}>{row(g.complete ? g.name : `${g.name} so far`, centsText(g.total), false, groupKeys(p, g.name))}</Fragment>
           ))}
           {p.freezerOut && p.freezerOut.total !== BigInt(0) && row("Out of freezer", centsText(p.freezerOut.total), false, ["freezer_out"])}
+          {!!p.freezerBack?.rows.length && row("Put back in the freezer", `−${centsText(p.freezerBack.cents)}`, false, ["freezer_back"])}
           {p.oneOffExpenseCents !== BigInt(0) && row("One-off expenses", centsText(p.oneOffExpenseCents), false, ["oneoff-expense"])}
           {row("Total expense", p.totalExpense != null ? centsText(p.totalExpense) : missing, false, ["total"])}
           {row("Profit", p.profit != null ? centsText(p.profit) : missing, true, ["profit"])}
           {p.freezerCents != null &&
-            (p.freezerIn?.total !== BigInt(0) || p.freezerOut?.total !== BigInt(0)) &&
+            (p.freezerIn?.total !== BigInt(0) || p.freezerOut?.total !== BigInt(0) || !!p.freezerBack?.rows.length) &&
             row("Net freezer change", signedOrZero(p.freezerCents), false, ["freezer_net"])}
           {row("Profit per head", p.profitPerHead != null ? `${centsText(p.profitPerHead)} (${p.head} head)` : missing, false, ["perhead"])}
           {row("Income per carcass lb", p.incomePerCarcassLb != null ? `$${fixedRounded(p.incomePerCarcassLb, 4, 2)}` : missing, false, ["incomelb"])}
@@ -566,6 +567,17 @@ function Expenses({ p, checks, onOpen }: { p: WeekPnl; checks: PnlCheck[]; onOpe
                 </span>
               </td>
               <td className="num pt-3 text-right">{centsText(p.freezerOut.total)}</td>
+            </tr>
+          )}
+          {!!p.freezerBack?.rows.length && (
+            <tr className="font-bold">
+              <td className="pt-3">
+                <Tap onClick={() => onOpen(["freezer_back"])}>Put back in the freezer</Tap>
+                <span className="small muted block font-normal">
+                  {plural(p.freezerBack.rows.length, "box", "boxes")} that came out in a closed week. That week keeps the expense; this week gets it back.
+                </span>
+              </td>
+              <td className="num pt-3 text-right">−{centsText(p.freezerBack.cents)}</td>
             </tr>
           )}
           {p.oneOffExpense.length > 0 && (

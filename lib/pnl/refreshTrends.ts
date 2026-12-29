@@ -114,7 +114,7 @@ export async function loadFreezerWeeks(db: SupabaseClient): Promise<FreezerFigur
   const [boxes, values, takes] = await Promise.all([
     everyRow<Box>(db, "freezer_boxes", "id, qty, qty_left, week_id, counts_as_income", "id"),
     everyRow<{ box_id: string; value: string | number | null }>(db, "freezer_box_values", "box_id, value", "box_id"),
-    everyRow<ValuedTake>(db, "freezer_takes", "id, box_id, qty, week_id", "id"),
+    everyRow<ValuedTake>(db, "freezer_takes", "id, box_id, qty, week_id, put_back_at, put_back_week, put_back_credit", "id"),
   ]);
   const byBox = new Map(values.map((v) => [v.box_id, v.value]));
   return freezerWeeks(boxes.map((b) => ({ ...b, value: byBox.get(b.id) ?? null })), takes);

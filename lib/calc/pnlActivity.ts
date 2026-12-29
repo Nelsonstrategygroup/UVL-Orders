@@ -243,8 +243,11 @@ function spec(table: string, n: Names): FieldSpec[] {
       return [
         ["qty", "Count"],
         ["taken_on", "Date", date],
-        ["reason", "Why", (v) => ({ packed: "packed for an order", half_whole: "half or whole order" })[s(v)] ?? s(v)],
+        ["reason", "Why", (v) => ({ packed: "packed for an order", half_whole: "half or whole order", combined: "ground or combined", not_found: "not found in a count" })[s(v)] ?? s(v)],
         ["counts_in_pnl", "Counts as Out of freezer", (v) => (v ? "yes" : "no")],
+        ["put_back_by_name", "Put back by"],
+        ["put_back_week", "Credit goes in the week of", date],
+        ["put_back_credit", "Credit", (v) => `$${Number(v).toFixed(2)}`],
       ];
     default:
       return [];

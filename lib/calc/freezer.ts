@@ -14,6 +14,7 @@
 
 import { toFixedInt } from "./prices";
 import { roundToCents } from "./lambCost";
+import { pacificDate } from "../dates";
 
 const ZERO = BigInt(0);
 
@@ -101,6 +102,10 @@ export type ValuedTake = {
   counts_in_pnl: boolean;
   /** The packed box it went out as (packed for an order): a donation's cost basis uses it (12/14/26). */
   packing_weight_id?: string | null;
+  /** Put back in the freezer unused (12/29/26). With a week: its take-out's week was closed, so that week gets this fixed credit instead. */
+  put_back_at?: string | null;
+  put_back_week?: string | null;
+  put_back_credit?: number | string | null;
 };
 
 export type FreezerLineRow = {
@@ -173,6 +178,38 @@ export function freezerOut(week: string, takes: ValuedTake[], boxes: ValuedBox[]
       reason: t.reason,
     });
   }
+  rows.sort((a, b) => a.date.localeCompare(b.date) || a.productId.localeCompare(b.productId));
+  return total(rows);
+}
+
+/**
+ * Put back in the freezer (Lucas, 12/29/26): boxes put back this week whose
+ * take-out counted in a week that was closed. That week keeps the expense; this
+ * one gets the same amount back, as it was fixed when it was saved. Positive.
+ */
+export function freezerBack(week: string, takes: ValuedTake[], boxes: ValuedBox[]): FreezerLine {
+  const byId = new Map(boxes.map((b) => [b.id, b]));
+  const rows = takes
+    .filter((t) => t.put_back_week === week)
+    .flatMap<FreezerLineRow>((t) => {
+      const b = byId.get(t.box_id);
+      if (!b) return [];
+      return {
+        id: t.id,
+        boxId: b.id,
+        productId: b.product_id,
+        date: t.put_back_at ? pacificDate(t.put_back_at) : week,
+        qty: Number(t.qty),
+        weightLb: n(b.weight_lb) == null ? null : (Number(b.weight_lb) * Number(t.qty)) / Number(b.qty),
+        serial: b.serial,
+        price: str(b.price),
+        priceUnit: b.price_unit,
+        percent: str(b.percent),
+        cents: t.put_back_credit == null || t.put_back_credit === "" ? null : toFixedInt(String(t.put_back_credit), 2),
+        note: b.note,
+        reason: t.week_id,
+      };
+    });
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.productId.localeCompare(b.productId));
   return total(rows);
 }

@@ -87,7 +87,7 @@ export type FreezerWeek = { week_id: string; change: number; stock: number };
 export type FreezerFigures = { weeks: FreezerWeek[]; noValue: number };
 
 /** The freezer's value by week, from the boxes themselves: added up, it's the Freezer page's value. */
-export function freezerWeeks(boxes: (ValuedBox & { qty_left: number | string })[], takes: Pick<ValuedTake, "box_id" | "qty" | "week_id">[]): FreezerFigures {
+export function freezerWeeks(boxes: (ValuedBox & { qty_left: number | string })[], takes: Pick<ValuedTake, "box_id" | "qty" | "week_id" | "put_back_at" | "put_back_week" | "put_back_credit">[]): FreezerFigures {
   const by = new Map<string, FreezerWeek>();
   const add = (week_id: string, change: bigint | null, stock = false) => {
     if (change == null) return;
@@ -100,6 +100,9 @@ export function freezerWeeks(boxes: (ValuedBox & { qty_left: number | string })[
   const value = (b: ValuedBox, qty: number | string) => takeValue(b.value == null || b.value === "" ? null : cents(b.value), b.qty, qty);
   for (const b of boxes) add(b.week_id, value(b, b.qty), !b.counts_as_income);
   for (const t of takes) {
+    // Put back unused (12/29/26): as if it never left. Its week was closed: out that week, back in the credit's week.
+    if (t.put_back_at && !t.put_back_week) continue;
+    if (t.put_back_week && t.put_back_credit != null) add(t.put_back_week, cents(t.put_back_credit));
     const b = byId.get(t.box_id);
     const v = b && value(b, t.qty);
     if (v != null) add(t.week_id, -v);

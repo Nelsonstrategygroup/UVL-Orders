@@ -473,7 +473,9 @@ export type WeekPnl = {
   freezerIn?: FreezerLine & { adj: bigint; total: bigint };
   /** cents and total positive (an expense); its rows keep negative cents. */
   freezerOut?: FreezerLine & { adj: bigint; total: bigint };
-  /** Net freezer change: Into freezer − Out of freezer, with adjustments. Not cash: product sitting in the freezer. */
+  /** Put back in the freezer (12/29/26): what a closed week counted as out, given back this week. Positive; it lowers the expense. */
+  freezerBack?: FreezerLine;
+  /** Net freezer change: Into freezer − Out of freezer + Put back, with adjustments. Not cash: product sitting in the freezer. */
   freezerCents?: bigint;
   /** Invoice income only (finalized + packed), less freight, for a percent of sales. Never a donation. */
   salesCents: bigint;
@@ -584,7 +586,7 @@ export function weekPnl(input: {
   /** The week's boxes and pallets, for freight. */
   freight?: FreightInput;
   /** Into and Out of freezer for the week (freezerIn / freezerOut in lib/calc/freezer.ts). */
-  freezer?: { in: FreezerLine; out: FreezerLine };
+  freezer?: { in: FreezerLine; out: FreezerLine; back?: FreezerLine };
 }): WeekPnl {
   const adjustments = input.adjustments ?? [];
   const live = adjustments.filter((a) => !a.voided_at);
@@ -616,7 +618,8 @@ export function weekPnl(input: {
   const freezerIn = { ...fIn, adj: adj("freezer_in"), total: fIn.cents + adj("freezer_in") };
   // Out of freezer is an expense (Lucas, 12/8/26): positive here; its rows keep their negative cents.
   const freezerOut = { ...fOut, cents: -fOut.cents, adj: adj("freezer_out"), total: -fOut.cents + adj("freezer_out") };
-  const freezerCents = freezerIn.total - freezerOut.total;
+  const freezerBack = input.freezer?.back ?? empty;
+  const freezerCents = freezerIn.total - freezerOut.total + freezerBack.cents;
   const incomeCents = incomeCalc + incomeAdj + oneOffIncomeCents + freezerIn.total;
   const hasIncome =
     input.income.length > 0 ||
@@ -774,7 +777,7 @@ export function weekPnl(input: {
   const oneOffExpense = live.filter((a) => a.kind === "one_off" && a.side === "expense");
   const oneOffExpenseCents = oneOffExpense.reduce((s, a) => s + cents(a.amount), ZERO);
   const producerKnown = categories.filter((l) => l.method === "weigh_sheets").every((l) => l.total != null);
-  const totalExpense = producerKnown && lambsKnown ? groups.reduce((s, g) => s + g.total, ZERO) + oneOffExpenseCents + freezerOut.total : null;
+  const totalExpense = producerKnown && lambsKnown ? groups.reduce((s, g) => s + g.total, ZERO) + oneOffExpenseCents + freezerOut.total - freezerBack.cents : null;
 
   const netDelivery = groups.find((g) => g.name === "Delivery")!.total - freightIncome;
   const runs = input.runs ?? [];
@@ -822,6 +825,7 @@ export function weekPnl(input: {
     incomeCents,
     freezerIn,
     freezerOut,
+    freezerBack,
     freezerCents,
     salesCents,
     donatedCents: inv?.donatedCents ?? ZERO,

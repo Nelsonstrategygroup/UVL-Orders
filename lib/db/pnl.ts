@@ -350,7 +350,7 @@ const FZ_BOX = "id, product_id, qty, weight_lb, added_on, week_id, counts_as_inc
 export async function loadWeekFreezer(db: SupabaseClient, week: string): Promise<WeekFreezer> {
   const [inRes, takeRes] = await Promise.all([
     db.from("freezer_boxes").select(FZ_BOX).eq("week_id", week).eq("counts_as_income", true),
-    db.from("freezer_takes").select("id, box_id, qty, taken_on, week_id, reason, counts_in_pnl, packing_weight_id").eq("week_id", week).eq("counts_in_pnl", true),
+    db.from("freezer_takes").select("id, box_id, qty, taken_on, week_id, reason, counts_in_pnl, packing_weight_id, put_back_at, put_back_week, put_back_credit").or(`and(week_id.eq.${week},counts_in_pnl.eq.true),put_back_week.eq.${week}`),
   ]);
   if (inRes.error) throw new Error(inRes.error.message);
   if (takeRes.error) throw new Error(takeRes.error.message);

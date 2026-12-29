@@ -666,6 +666,7 @@ const OUT_REASON: Record<string, string> = {
   half_whole: "Half or whole order",
   sold: "Sold",
   used: "Used",
+  combined: "Ground or combined",
   discarded: "Discarded",
   not_found: "Not found in a freezer count",
   taken_out: "Taken out",
@@ -697,6 +698,7 @@ function freezerDetails(x: DetailInput): LineDetail[] {
   if (!p.freezerIn || !p.freezerOut) return [];
   const fi = p.freezerIn;
   const fo = p.freezerOut;
+  const back = p.freezerBack;
   return [
     {
       key: "freezer_in",
@@ -720,21 +722,43 @@ function freezerDetails(x: DetailInput): LineDetail[] {
       amount: centsText(fo.total),
       projected: false,
       how: [
-        "An expense: everything that came out of the freezer this week (packed for an order, sold, discarded, not found, used), at the value it went in at, never today's price. The sale itself is on the order's invoice, so it's counted once.",
+        "An expense: everything that came out of the freezer this week (packed for an order, sold, ground or combined, discarded, not found, used), at the value it went in at, never today's price. The sale itself is on the order's invoice, so it's counted once.",
+        "A box that was put back unused doesn't count, as if it never left.",
         "Boxes that were already in the freezer before (opening stock) come out at 90% of the default price too.",
         ...withAdjustments(fo.cents, fo.adj, fo.total, fo.adj !== BigInt(0)),
         `${plural(fo.rows.length, "box", "boxes")} = ${centsText(fo.cents)}`,
       ],
       items: [...fo.rows.map((r) => freezerItem(x, r, true)), ...adjustmentItems(adjustmentsOf(p, "freezer_out"))],
     },
+    ...(back?.rows.length
+      ? [
+          {
+            key: "freezer_back",
+            title: "Put back in the freezer",
+            amount: `−${centsText(back.cents)}`,
+            projected: false,
+            how: [
+              "Boxes put back this week that came out in a week that was already closed. That week keeps the expense, and this week gets the same amount back. It isn't freezer income.",
+              `${plural(back.rows.length, "box", "boxes")} = ${centsText(back.cents)}, set when it was put back`,
+            ],
+            items: back.rows.map((r) => ({
+              label: `${x.productName?.(r.productId) ?? r.productId}${r.serial ? ` · serial ${r.serial}` : ""}`,
+              tag: `Out the week of ${day(r.reason)}`,
+              amount: r.cents == null ? undefined : `−${centsText(r.cents)}`,
+              math: [r.cents == null ? "No freezer value." : "The value it came out at."],
+              note: day(r.date),
+            })),
+          },
+        ]
+      : []),
     {
       key: "freezer_net",
       title: "Net freezer change",
       amount: centsText(p.freezerCents ?? BigInt(0)),
       projected: false,
       how: [
-        "Into freezer − Out of freezer. How much of this week's result is product sitting in the freezer, not cash.",
-        `${centsText(fi.total)} − ${centsText(fo.total)} = ${centsText(p.freezerCents ?? BigInt(0))}`,
+        back?.rows.length ? "Into freezer − Out of freezer + Put back. How much of this week's result is product sitting in the freezer, not cash." : "Into freezer − Out of freezer. How much of this week's result is product sitting in the freezer, not cash.",
+        `${centsText(fi.total)} − ${centsText(fo.total)}${back?.rows.length ? ` + ${centsText(back.cents)}` : ""} = ${centsText(p.freezerCents ?? BigInt(0))}`,
       ],
       items: [],
     },

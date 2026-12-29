@@ -14,7 +14,7 @@ import { groupLead } from "@/lib/calc/packTogether";
 import { invoiceIncome, weekPnl, type ExpenseCategory } from "@/lib/calc/pnl";
 import { pnlChecks, pnlDetails } from "@/lib/calc/pnlDetail";
 import { fromSnapshot, toSnapshot } from "@/lib/calc/pnlSnapshot";
-import { freezerIn, freezerOut } from "@/lib/calc/freezer";
+import { freezerBack, freezerIn, freezerOut } from "@/lib/calc/freezer";
 import { donatedBoxes, type FreezerRate } from "@/lib/calc/donations";
 import { runPay } from "@/lib/calc/truck";
 import { loadWeekBoxes } from "@/lib/db/invoices";
@@ -197,7 +197,7 @@ export function pnlWeekResult({ week, data, setup, lc, customers, catalog, statu
         chainOf: Object.fromEntries(customers.list.map((c) => [c.id, c.parent_customer_id ?? null])),
       },
       lbShipped: data.boxes.reduce((s, b) => s + Number(b.weight), 0).toFixed(2),
-      freezer: { in: freezerIn(week, data.freezer.boxes), out: freezerOut(week, data.freezer.takes, data.freezer.boxes) },
+      freezer: { in: freezerIn(week, data.freezer.boxes), out: freezerOut(week, data.freezer.takes, data.freezer.boxes), back: freezerBack(week, data.freezer.takes, data.freezer.boxes) },
     });
   const p = pnlFor(pay);
   const producerName = (id: string) => lc.producers.find((x) => x.id === id)?.name ?? "Unknown producer";
