@@ -67,6 +67,7 @@ export default function PackingScreen() {
   const boxSetup = bundle.data?.boxes ?? { types: [], limits: new Map(), capLb: 45 };
   const { error } = bundle;
   const canPack = useCan("packing").change;
+  const canFreezer = useCan("freezer").view;
   const me = useMe();
   // Number the boxes while there is signal, so the copy kept on the phone prints with label numbers.
   useLabelNumbers(week, bundle.data, bundle.refresh, canPack);
@@ -151,6 +152,11 @@ export default function PackingScreen() {
 
         {/* Packing is only for packing (change request 10/21/26): scan, progress, filter, then the customers. */}
         <h2 className="sr-only">Packing</h2>
+        {canFreezer && (
+          <Link href="/freezer/scan" className="btn big scanbtn alt mb-2.5 grid place-items-center">
+            Scan a box
+          </Link>
+        )}
         {canPack && data.orders.length > 0 && (
           <Link href="/packing/scan" className="btn big scanbtn">
             Scan boxes

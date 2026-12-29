@@ -309,7 +309,7 @@ export async function loadPacking(db: SupabaseClient, week: string): Promise<Pac
     db.from("week_routes").select("customer_id, route_id, note").eq("week_id", week),
     // Deleted records (12/7/26). Before their migration these fail, and Packing works as before.
     db.rpc("restored_boxes", { p_week: week }),
-    db.from("freezer_takes").select("packing_weight_id").eq("week_id", week).not("packing_weight_id", "is", null),
+    db.from("freezer_takes").select("packing_weight_id").eq("week_id", week).is("put_back_at", null).not("packing_weight_id", "is", null),
     db.from("weeks").select("paperwork_printed_at").eq("id", week).maybeSingle(),
   ]);
   const freezerStock = await loadFreezerStock(db, week);

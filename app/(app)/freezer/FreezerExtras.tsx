@@ -10,7 +10,8 @@ import { useState } from "react";
 import { getDb, useStaffData } from "@/components/data/StaffData";
 import Sheet from "@/components/Sheet";
 import { useToast } from "@/components/Toast";
-import { freezerBalance, NO_PRICE, REMOVE_REASONS } from "@/lib/calc/freezer";
+import { freezerBalance, NO_PRICE, REMOVE_CHOICES } from "@/lib/calc/freezer";
+import GrindInto from "@/components/freezer/GrindInto";
 import { byOldest, countWord, HOW_WORD } from "@/lib/calc/freezerView";
 import { fmt } from "@/lib/calc/num";
 import { centsText } from "@/lib/calc/prices";
@@ -203,7 +204,7 @@ export function FreezerExtras({
               <tbody>
                 {data.returns.map((r) => {
                   const box = data.boxes.find((b) => b.id === r.freezer_box_id);
-                  const out = data.takes.filter((t) => t.box_id === r.freezer_box_id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+                  const out = data.takes.filter((t) => t.box_id === r.freezer_box_id && !t.put_back_at).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
                   return (
                     <tr key={r.id}>
                       <td>
@@ -309,14 +310,18 @@ export function TakeOut({
   name,
   onClose,
   onTake,
+  onGrind,
   onRemoveMistake,
 }: {
   b: Box;
   name: string;
   onClose: () => void;
   onTake: (qty: number, reason: string, note: string) => Promise<void>;
+  /** Grind or combine: the whole box. */
+  onGrind: (into: string, note: string) => Promise<void>;
   onRemoveMistake: () => Promise<void>;
 }) {
+  const [grinding, setGrinding] = useState(false);
   const [qty, setQty] = useState(String(b.qty_left));
   const [reason, setReason] = useState("sold");
   const [note, setNote] = useState("");
@@ -324,6 +329,12 @@ export function TakeOut({
   const ok = q > 0 && q <= b.qty_left && (reason !== "other" || note.trim() !== "");
   // A box that wasn't counted is 1: the whole box comes out (11/30/26).
   const whole = b.qty === 1 && b.count_in_box == null;
+  if (grinding)
+    return (
+      <Sheet title={`Grind or combine: ${name}`} onClose={onClose}>
+        <GrindInto onBack={() => setGrinding(false)} onSave={(into, extra) => void onGrind(into, extra)} />
+      </Sheet>
+    );
   return (
     <Sheet title={`Take out: ${name}`} onClose={onClose}>
       <p className="small muted mt-0">
@@ -331,6 +342,9 @@ export function TakeOut({
         {b.serial ? ` · Serial ${b.serial}` : ""}
         {b.lot ? ` · Lot ${b.lot}` : ""} · In {niceDate(b.added_on)}
       </p>
+      <button type="button" className="btn ghost min-h-[48px] w-full" onClick={() => setGrinding(true)}>
+        Grind or combine
+      </button>
       {!whole && (
         <>
           <label className="lbl" htmlFor="to-qty">
@@ -343,7 +357,7 @@ export function TakeOut({
         Why
       </label>
       <select id="to-reason" className="field" value={reason} onChange={(e) => setReason(e.target.value)}>
-        {REMOVE_REASONS.filter(([v]) => v !== "not_found").map(([v, label]) => (
+        {REMOVE_CHOICES.filter(([v]) => v !== "not_found").map(([v, label]) => (
           <option key={v} value={v}>
             {label}
           </option>

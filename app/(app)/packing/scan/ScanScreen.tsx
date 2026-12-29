@@ -16,6 +16,7 @@
 // customer's order, and a lot not seen before (typed from the label).
 
 import Link from "next/link";
+import { handOver, takeOver } from "@/lib/scan/handoff";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useCan, useMe } from "@/components/CurrentUser";
@@ -715,6 +716,21 @@ export default function ScanScreen() {
       busy.current = false;
     });
   };
+
+  // Opened from Scan a box (Pack for an order, 12/29/26): that label, already read, as if scanned here.
+  const ready = !!data;
+  const opened = useRef((h: { raw: string; mode: ScanMode }) => void h);
+  useEffect(() => {
+    opened.current = (h) => {
+      if (h.mode) setMode(h.mode);
+      onRead(h.raw);
+    };
+  });
+  useEffect(() => {
+    if (!ready) return;
+    const h = takeOver("pack");
+    if (h) opened.current(h);
+  }, [ready]);
 
   if (error)
     return (
@@ -1474,6 +1490,11 @@ function SuggestCard({
       {p.base.freezer && (
         <div className="scanwarn">
           From the freezer (in since {niceDate(p.base.freezer.box.added_on)}). Saved to a store, it comes out of the freezer.
+          {p.base.upload.raw_scan && (
+            <a href="/freezer/scan" className="copy block min-h-[44px] py-2" onClick={() => handOver("box", p.base.upload.raw_scan!, "")}>
+              Not for an order
+            </a>
+          )}
         </div>
       )}
       {p.base.warnings.map((w) => (

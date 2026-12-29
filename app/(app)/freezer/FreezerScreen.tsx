@@ -39,6 +39,8 @@ import { loadFreezerOrderLines, loadFreezerScreen, loadPackedFor, removeFreezerB
 import { addFreezerEntry, loadHalfWhole, removeFreezerEntry, type FreezerRow as LogRow } from "@/lib/db/halfwhole";
 import type { CatalogPart, CatalogProduct } from "@/lib/db/types";
 import { FreezerExtras, TakeOut } from "./FreezerExtras";
+import Grinds from "./Grinds";
+import { keepGrind, readGrind } from "@/components/freezer/openGrind";
 
 const RECENT = 5;
 type Box = FreezerScreenData["boxes"][number];
@@ -53,7 +55,7 @@ export default function FreezerScreen() {
   const load = useCallback((d: SupabaseClient) => loadHalfWhole(d), []);
   const { data, error, refresh } = useLive("freezer", load, ["freezer_log", "half_whole_orders"]);
   const loadBoxes = useCallback((d: SupabaseClient) => loadFreezerScreen(d, isAdmin), [isAdmin]);
-  const boxes = useLive(`freezer-extras:${isAdmin}`, loadBoxes, ["freezer_boxes", "freezer_takes", "freezer_counts"]);
+  const boxes = useLive(`freezer-extras:${isAdmin}`, loadBoxes, ["freezer_boxes", "freezer_takes", "freezer_counts", "freezer_grinds"]);
   // Order lines From freezer (12/11/26) hold stock too.
   const loadOrderLines = useCallback((d: SupabaseClient) => loadFreezerOrderLines(d, currentWeek()), []);
   const fzOrders = useLive("freezer-order-lines", loadOrderLines, ["order_lines", "packing_weights", "freezer_takes"]);
@@ -94,6 +96,10 @@ export default function FreezerScreen() {
 
   // The freezer buttons work with no signal (they open pages kept on the phone), so they show even if this can't load.
   const buttons = (
+    <>
+    <Link className="btn big scanbtn mb-2.5 grid place-items-center" href="/freezer/scan">
+      Scan a box
+    </Link>
     <div className="fz-actions mb-3">
       {canChange && (
         <Link className="btn" href="/freezer/add">
@@ -109,6 +115,7 @@ export default function FreezerScreen() {
         Print freezer sheet
       </Link>
     </div>
+    </>
   );
   if (loadError || error || boxes.error)
     return (
@@ -291,6 +298,8 @@ export default function FreezerScreen() {
         </p>
       </section>
 
+      <Grinds data={boxes.data} nameOf={nameOf} canChange={canChange} refresh={refreshAll} />
+
       <section className="panel mt-4">
         <h3>Recent changes</h3>
         {recent.length ? (
@@ -388,6 +397,14 @@ export default function FreezerScreen() {
           onTake={async (qty, reason, note) => {
             setTaking(null);
             await run(takeFromFreezer(db, { box_id: taking.id, qty, reason, note }), "Taken out of the freezer");
+          }}
+          onGrind={async (into, note) => {
+            // The same thing as the grind going on, on this phone: on that record.
+            const g = readGrind();
+            const same = g && g.into.toLowerCase() === into.toLowerCase() ? g : { id: crypto.randomUUID(), into, note, day: today };
+            setTaking(null);
+            const err = await run(takeFromFreezer(db, { box_id: taking.id, reason: "combined", note: "", grind: { id: same.id, into, note } }), `Out for ${into}`);
+            if (!err) keepGrind(same);
           }}
         />
       )}

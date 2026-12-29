@@ -27,6 +27,8 @@ import { LOT_PATTERN, lotKey } from "@/lib/scan/flow";
 import { badScan, goodScan } from "@/lib/scan/feedback";
 import type { Gs1Box } from "@/lib/scan/gs1";
 import { lookInTime, needsLookup, notCheckedNote } from "@/lib/scan/lookup";
+import { boxStatus, takeWhy, type TakenBox } from "@/lib/calc/boxStatus";
+import { findBoxRecords } from "@/lib/db/freezer";
 
 type Shown = { ok: boolean; title: string; detail?: string } | null;
 /** `note`: the box is older than the phone's copy, and the server couldn't be asked if it shipped. */
@@ -51,6 +53,8 @@ export default function AddScreen() {
   const [ready, setReady] = useState<Ready | null>(null);
   /** A box that shipped, scanned here: it can be returned to inventory (12/22/26). */
   const [back, setBack] = useState<ReturnableBox | null>(null);
+  /** A box that was taken out, scanned here: its own record goes back, not a second one (12/29/26). */
+  const [out, setOut] = useState<{ take: TakenBox; kind: "out" | "sold" } | null>(null);
   const [unknown, setUnknown] = useState<{ raw: string; box: Gs1Box; note: string | null } | null>(null);
   /** Asking the server about a label the phone doesn't know (12/29/26). */
   const [checking, setChecking] = useState(false);
@@ -144,6 +148,22 @@ export default function AddScreen() {
     }, r.note);
   }
 
+  /** Taken out before? Show it, instead of adding it again. */
+  function showOut(box: Gs1Box, rec: Parameters<typeof boxStatus>[1]): boolean {
+    const s = boxStatus(box, rec, todayISO());
+    if (s.kind === "out" || s.kind === "sold") {
+      badScan();
+      setShown(null);
+      setReady(null);
+      setOut({ take: s.take, kind: s.kind });
+      return true;
+    }
+    if (s.kind !== "fixed") return false;
+    badScan();
+    setShown({ ok: false, title: "This box was taken out before. It isn't added.", detail: " Scan it on Scan a box to see where it went." });
+    return true;
+  }
+
   function onRead(raw: string) {
     // The last label is still being checked: this one isn't read, so don't let it pass quietly.
     if (busy.current) return badScan();
@@ -160,24 +180,30 @@ export default function AddScreen() {
       return setShown({ ok: false, title: "Write a note for Other first." });
     }
     const step = decideFreezerScan(raw, ctx(), answers);
+    if ((step.kind === "ready" || step.kind === "unknown-gtin") && showOut(step.box, { boxes: data!.boxes, takes: data!.scan.takes, held: data!.held, loose: [] })) return;
     let note = answers.note ?? null;
     // It looks new. One not packed today may have shipped before the phone's copy starts, so ask the server (12/29/26).
     if ((step.kind === "ready" || step.kind === "unknown-gtin") && answers.note === undefined && needsLookup(step.box, { today: todayISO(), inFreezer: false })) {
       setReady(null);
       setChecking(true);
-      const r = await lookInTime(online, (signal) => findShippedBox(getDb(), step.box.gtin, step.box.serial!, signal));
+      const r = await lookInTime(online, async (signal) => {
+        const [shipped, rec] = await Promise.all([findShippedBox(getDb(), step.box.gtin, step.box.serial!, signal), findBoxRecords(getDb(), step.box.gtin, step.box.serial!, signal)]);
+        return shipped || rec ? { shipped, rec } : null;
+      });
       setChecking(false);
+      if (r.checked && !r.found?.shipped && r.found?.rec && showOut(step.box, r.found.rec)) return;
       if (!r.checked) note = notCheckedNote(step.box.packDate, todayISO());
-      else if (r.found) {
+      else if (r.found?.shipped) {
+        const shipped = r.found.shipped;
         badScan();
-        const b = foundReturnable(r.found, productById.get(r.found.productId), todayISO());
+        const b = foundReturnable(shipped, productById.get(shipped.productId), todayISO());
         if (b) {
           setShown(null);
           return setBack(b);
         }
         return setShown(
-          r.found.customer
-            ? { ok: false, title: `Packed for ${r.found.customer}. It isn't added.` }
+          shipped.customer
+            ? { ok: false, title: `Packed for ${shipped.customer}. It isn't added.` }
             : { ok: false, title: "This box is in Not assigned on Packing.", detail: 'Use "Leftover? Put in freezer" there.' },
         );
       }
@@ -325,6 +351,38 @@ export default function AddScreen() {
             />
           </>
         )}
+        {tab === "scan" && out && (
+          <div className="route-card" role="alertdialog" aria-label="Taken out before">
+            <h3 className="m-0 text-[1.4rem]">{productById.get(out.take.box.product_id)?.name ?? "Box"}</h3>
+            <p className="mt-2 mb-0 text-[1.05rem]">
+              {out.kind === "sold"
+                ? `This box was sold${out.take.note.trim() ? ` to ${out.take.note.trim()}` : ""} on ${niceDate(out.take.taken_on)}. If it came back, the sale stays and the invoice may need a credit. Tell Raven.`
+                : `This box was taken out ${niceDate(out.take.taken_on)}${out.take.by ? ` by ${out.take.by}` : ""}${takeWhy(out.take)}. Putting it back uses the same record, not a new one.`}
+            </p>
+            <div className="mt-3 grid gap-2">
+              <button
+                type="button"
+                className="bigbtn mt-0!"
+                onClick={() => {
+                  const o = out;
+                  setOut(null);
+                  enqueue({ type: "freezer-put-back", client_id: crypto.randomUUID(), take: o.take, at: new Date().toISOString(), via: "put back in the freezer (Add to freezer)" }).then(
+                    () => {
+                      goodScan();
+                      setShown({ ok: true, title: `${o.kind === "sold" ? "It came back" : "Put back"}: ${productById.get(o.take.box.product_id)?.name ?? "box"}`, detail: o.take.box.serial ? ` Serial ${o.take.box.serial}` : "" });
+                    },
+                    () => setShown({ ok: false, title: "Couldn't save on this phone.", detail: " Scan it again." }),
+                  );
+                }}
+              >
+                {out.kind === "sold" ? "It came back" : "Put it back in the freezer"}
+              </button>
+              <button type="button" className="bigbtn alt mt-0!" onClick={() => (setOut(null), setShown({ ok: false, title: "Not added", detail: " Scan the next box." }))}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         {tab === "scan" && unknown && (
           <UnknownLabel
             products={products}
@@ -363,7 +421,7 @@ export default function AddScreen() {
             }}
           />
         )}
-        {tab === "scan" && <FreezerScanner mode={mode} setMode={setMode} paused={!!ready || !!unknown || !!back || checking} onRead={onRead} />}
+        {tab === "scan" && <FreezerScanner mode={mode} setMode={setMode} paused={!!ready || !!unknown || !!back || !!out || checking} onRead={onRead} />}
         {tab === "type" && <TypeIn products={products} disabled={!reasonOk} onSave={(v) => save(v)} />}
       </div>
 

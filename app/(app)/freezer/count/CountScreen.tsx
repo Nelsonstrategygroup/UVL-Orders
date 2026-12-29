@@ -21,7 +21,7 @@ import { BoxCard, countWord, freezerProducts, ProductSelect, Stepper, UnknownLab
 import { useFreezerBundle } from "@/components/freezer/useFreezerBundle";
 import { SplitSheet } from "@/components/freezer/BoxEdits";
 import { useToast } from "@/components/Toast";
-import { countResults, itemsToAdd, REMOVE_REASONS, reviewCount, type CountReview, type InBox } from "@/lib/calc/freezer";
+import { countResults, itemsToAdd, REMOVE_CHOICES, reviewCount, type CountReview, type InBox } from "@/lib/calc/freezer";
 import { decideFreezerScan, freezerKey, type FreezerScanStep } from "@/lib/calc/freezerScan";
 import { isBulkLine } from "@/lib/calc/freezerView";
 import { num } from "@/lib/calc/num";
@@ -779,7 +779,7 @@ function Review({ data, fromPhone, onBack, onChanged, onDone }: { data: Data; fr
                           }
                         >
                           <option value="">Leave as is</option>
-                          {REMOVE_REASONS.map(([v, label]) => (
+                          {REMOVE_CHOICES.map(([v, label]) => (
                             <option key={v} value={v}>
                               Remove: {label}
                             </option>

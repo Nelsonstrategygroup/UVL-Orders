@@ -547,7 +547,7 @@ export async function putBack(db: SupabaseClient, takeId: string, clientId: stri
   return msg((await db.rpc("put_back_in_freezer", { p: { take_id: takeId, client_id: clientId } })).error);
 }
 
-export async function takeFromFreezer(db: SupabaseClient, p: { box_id: string; qty?: number; reason: string; note: string }) {
+export async function takeFromFreezer(db: SupabaseClient, p: { box_id: string; qty?: number; reason: string; note: string; grind?: { id: string; into: string; note: string } }) {
   return msg((await db.rpc("take_from_freezer", { p })).error);
 }
 

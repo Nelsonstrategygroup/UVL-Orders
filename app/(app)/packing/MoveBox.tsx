@@ -290,7 +290,14 @@ export function MoveSheet({
 
       {onFreezer && !b.orderId && !b.earlier && (
         <div className="mt-4 border-t pt-3">
-          {!freezing ? (
+          {data.packing.fromFreezer?.has(w.id) ? (
+            <>
+              <p className="m-0 mb-2">It came from the freezer. The same box goes back, with no new freezer income.</p>
+              <button type="button" className="btn ghost w-full" onClick={() => onFreezer(null, data.packing.products.get(boxLabelProduct(w))?.unit)}>
+                Put it back in the freezer
+              </button>
+            </>
+          ) : !freezing ? (
             <button type="button" className="btn ghost w-full" onClick={() => setFreezing(true)}>
               Leftover? Put in freezer
             </button>
