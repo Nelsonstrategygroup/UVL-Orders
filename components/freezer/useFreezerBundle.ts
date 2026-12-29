@@ -15,7 +15,7 @@ import { applyFreezerQueue } from "@/lib/offline/freezerQueue";
 
 const KEY = "freezer";
 const TIMEOUT_MS = 10000;
-const LIVE = ["freezer_boxes", "freezer_takes", "freezer_counts", "freezer_count_items", "freezer_count_devices", "freezer_log"];
+const LIVE = ["freezer_boxes", "freezer_takes", "freezer_counts", "freezer_count_items", "freezer_count_devices", "freezer_log", "freezer_grinds", "packing_weights", "order_lines"];
 
 function timeout<T>(p: Promise<T>): Promise<T> {
   return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error("The request timed out")), TIMEOUT_MS))]);

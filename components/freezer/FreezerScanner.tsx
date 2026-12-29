@@ -16,6 +16,7 @@ export default function FreezerScanner({
   paused,
   onRead,
   disabled,
+  quiet,
 }: {
   mode: ScanMode;
   setMode: (m: ScanMode) => void;
@@ -23,6 +24,8 @@ export default function FreezerScanner({
   paused: boolean;
   onRead: (text: string) => void;
   disabled?: boolean;
+  /** Scan a box (12/29/26): the choice is remembered, with only a small link to change it. */
+  quiet?: boolean;
 }) {
   const box = useRef<HTMLInputElement>(null);
   // The scanner box keeps the focus whenever nothing else is open, so the next label goes in.
@@ -67,6 +70,14 @@ export default function FreezerScanner({
 
   return (
     <>
+      {quiet ? (
+        <p className="small m-0 mt-3 flex flex-wrap items-center gap-x-3">
+          <span>{mode === "bluetooth" ? "Using the Bluetooth scanner." : "Using the phone camera."}</span>
+          <button type="button" className="copy min-h-[44px]" onClick={() => (unlockSound(), setMode(mode === "bluetooth" ? "camera" : "bluetooth"))}>
+            {mode === "bluetooth" ? "Use the camera" : "Use the scanner"}
+          </button>
+        </p>
+      ) : (
       <div className="scanmode mt-3">
         <span className="flex-1">
           <b>{mode === "bluetooth" ? "Bluetooth scanner" : "Phone camera"}</b>
@@ -79,6 +90,7 @@ export default function FreezerScanner({
           Done scanning
         </button>
       </div>
+      )}
       {mode === "camera" && <CameraScanner active={!paused} onRead={onRead} />}
       {mode === "bluetooth" && <ScannerBox inputRef={box} onRead={onRead} />}
     </>

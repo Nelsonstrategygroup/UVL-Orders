@@ -398,6 +398,8 @@ export const REMOVE_REASONS = [
   ["not_found", "Not found"],
   ["other", "Other"],
 ] as const;
+/** What can be chosen now (12/29/26): "Used" stays on old records, and Grind or combine (Scan a box) replaces it. */
+export const REMOVE_CHOICES = REMOVE_REASONS.filter(([v]) => v !== "used");
 export type RemoveReason = (typeof REMOVE_REASONS)[number][0];
 
 export const ADD_REASONS = [

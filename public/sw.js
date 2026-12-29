@@ -1,8 +1,8 @@
 // Service worker for offline Packing (SPEC 11.7). Keeps Packing and Scan boxes
 // on the phone so they open with no signal (inside the Mohawk freezer).
 //
-// - Pages under /packing, and the freezer's Add to freezer and count pages
-//   (11/20/26): from the network when there's signal (and kept), otherwise
+// - Pages under /packing, and the freezer's Add to freezer, Scan a box and count
+//   pages (11/20/26, 12/29/26): from the network when there's signal (and kept), otherwise
 //   the kept copy.
 // - The app's code and files (/_next/static, /zxing, /icons): kept once
 //   loaded; these never change under the same name.
@@ -31,6 +31,7 @@ const isPackingPage = (url) =>
   url.pathname.startsWith("/packing/") ||
   url.pathname === "/freezer" ||
   url.pathname === "/freezer/add" ||
+  url.pathname === "/freezer/scan" ||
   url.pathname === "/freezer/count";
 const isFile = (url) =>
   url.pathname.startsWith("/_next/static/") ||

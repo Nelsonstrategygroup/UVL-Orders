@@ -194,6 +194,14 @@ export function usePackingBundle(week: string) {
       const q = waiting.find((x) => x.action.type === "freezer-label" && x.action.box_id === fb.id);
       return q && q.action.type === "freezer-label" ? { ...fb, gtin: q.action.gtin, serial: q.action.serial } : fb;
     });
+    // Taken out or put back on Scan a box on this phone (12/29/26).
+    for (const q of waiting) {
+      const a = q.action;
+      if (a.type === "freezer-take") {
+        const i = freezerBoxes.findIndex((x) => x.id === a.box.id);
+        if (i >= 0) freezerBoxes.splice(i, 1);
+      } else if (a.type === "freezer-put-back" && !freezerBoxes.some((x) => x.gtin === a.take.box.gtin && x.serial === a.take.box.serial)) freezerBoxes.push(a.take.box);
+    }
     // A box returned on this phone is in the freezer straight away.
     const returned = new Set(b.returned ?? []);
     for (const q of waiting)

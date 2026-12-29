@@ -237,6 +237,47 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
       if (r.error && ["23505", "P0002", "55000"].includes(r.error.code)) return { kind: "done", note: `Not returned to inventory: ${r.error.message}` };
       return classify(r.error, r.status);
     }
+    case "freezer-take": {
+      const r = await withTimeout(
+        db
+          .rpc("take_from_freezer", {
+            p: {
+              client_id: a.client_id,
+              // Added on this phone too: the server knows it by the phone's id.
+              ...(a.box.id.startsWith("local:") ? { box_client_id: a.box.client_id } : { box_id: a.box.id }),
+              reason: a.reason,
+              note: a.note,
+              lot: a.lot,
+              grind: a.grind,
+              release: a.release,
+              at: a.at,
+            },
+          })
+          .setHeader(SOURCE_HEADER, src),
+      );
+      return classify(r.error, r.status);
+    }
+    case "freezer-put-back": {
+      const r = await withTimeout(
+        db
+          .rpc("put_back_in_freezer", {
+            p: {
+              client_id: a.client_id,
+              ...(a.take.id.startsWith("local:") ? { take_client_id: a.take.client_id } : { take_id: a.take.id }),
+              came_back: a.take.reason === "sold",
+              at: a.at,
+            },
+          })
+          .setHeader(SOURCE_HEADER, src),
+      );
+      // Back already, from another phone: it's where it should be.
+      if (r.error?.code === "23505") return { kind: "done", note: r.error.message };
+      return classify(r.error, r.status);
+    }
+    case "grind-note": {
+      const r = await withTimeout(db.rpc("set_grind_note", { p_id: a.id, p_note: a.note }).setHeader(SOURCE_HEADER, src));
+      return classify(r.error, r.status);
+    }
     case "freezer-label": {
       const { type: _t, ...p } = a;
       void _t;

@@ -24,7 +24,7 @@ export default function RegisterServiceWorker() {
     // On a Packing or Freezer page with signal, keep all of Packing and the freezer pages on the phone for the freezer.
     if ((location.pathname.startsWith("/packing") || location.pathname.startsWith("/freezer")) && navigator.onLine)
       void navigator.serviceWorker.ready.then((reg) =>
-        reg.active?.postMessage({ type: "keep-pages", paths: ["/packing", "/packing/scan", "/packing/pallets", "/packing/print", "/packing/weigh", "/packing/paper", "/freezer", "/freezer/add", "/freezer/count"] }),
+        reg.active?.postMessage({ type: "keep-pages", paths: ["/packing", "/packing/scan", "/packing/pallets", "/packing/print", "/packing/weigh", "/packing/paper", "/freezer", "/freezer/add", "/freezer/scan", "/freezer/count"] }),
       );
   }, []);
   return null;

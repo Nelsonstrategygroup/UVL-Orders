@@ -7,6 +7,8 @@
 // after the signal dropped mid-upload) saves it once.
 
 import type { ReturnableBox } from "../calc/boxReturn";
+import type { TakenBox } from "../calc/boxStatus";
+import type { FreezerBoxRow } from "../db/freezer";
 import { boxLabelProduct, onOrderAs } from "../calc/packTogether";
 import type { LineMark, PackingData, PackWeight } from "../db/packing";
 import type { BoxUpload } from "../db/scanning";
@@ -113,6 +115,27 @@ type ActionBody =
     }
   /** A box that shipped and came back goes into freezer stock (return_box_to_inventory, 12/22/26). The shipment it came from isn't changed. */
   | { type: "box-return"; client_id: string; count_in_box: number | null; qty: number; at: string; box: ReturnableBox }
+  /**
+   * Scan a box (12/29/26): a whole box out of the freezer (take_from_freezer), for a reason or to grind or
+   * combine. `box`: as the phone knew it. `release`: it was set aside for an order, which needs another box.
+   */
+  | {
+      type: "freezer-take";
+      client_id: string;
+      box: FreezerBoxRow;
+      reason: string;
+      note: string;
+      /** Typed from the label, when the box had none. */
+      lot: string | null;
+      grind: { id: string; into: string; note: string } | null;
+      release: boolean;
+      by: string;
+      at: string;
+    }
+  /** Put a box that was taken out back in the freezer: the same record. A box sold with no order comes back as a return (put_back_in_freezer). */
+  | { type: "freezer-put-back"; client_id: string; take: TakenBox; at: string }
+  /** One note on what else goes in with the boxes (set_grind_note). */
+  | { type: "grind-note"; id: string; note: string }
   /** Take back a box added by mistake (remove_freezer_box), by the phone's client_id. */
   | { type: "freezer-remove"; client_id: string }
   /**
@@ -234,6 +257,12 @@ export function sourceOf(a: Action): string {
       return "taken back, added by mistake (Add to freezer)";
     case "box-return":
       return "returned to inventory";
+    case "freezer-take":
+      return a.grind ? "pulled to grind or combine (Scan a box)" : "taken out (Scan a box)";
+    case "freezer-put-back":
+      return a.take.reason === "sold" ? "came back from a sale (Scan a box)" : "put back in the freezer (Scan a box)";
+    case "grind-note":
+      return "note on a grind (Scan a box)";
     case "freezer-label":
       return "label matched to a freezer box (Scan boxes)";
     case "freezer-skip":

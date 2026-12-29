@@ -52,6 +52,12 @@ function describe(q: Queued): string {
       return "Taking a box back out of the freezer";
     case "box-return":
       return `A box returned to inventory, serial ${a.box.serial}`;
+    case "freezer-take":
+      return `${a.grind ? `A box for ${a.grind.into}` : "Taking a box out of the freezer"}${a.box.serial ? `, serial ${a.box.serial}` : ""}`;
+    case "freezer-put-back":
+      return `Putting a box back in the freezer${a.take.box.serial ? `, serial ${a.take.box.serial}` : ""}`;
+    case "grind-note":
+      return `The note "${a.note}"`;
     case "freezer-label":
       return `Matching a freezer box to serial ${a.serial}`;
     case "freezer-skip":

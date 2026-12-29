@@ -2,25 +2,134 @@
 // on top (Add to freezer and counts work with no signal, 11/20/26). Pure.
 
 import type { CountItem } from "../calc/freezer";
-import type { FreezerBoxRow, FreezerBundle } from "../db/freezer";
+import { lastTake, type TakenBox } from "../calc/boxStatus";
+import { NO_SCAN_COPY, type FreezerBoxRow, type FreezerBundle, type HeldBox, type ScanCopy } from "../db/freezer";
 import { pacificDate } from "../dates";
 import type { Queued } from "./outbox";
 
 export const isLocalBox = (b: Pick<FreezerBoxRow, "id">) => b.id.startsWith("local:");
 
-export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBundle & { waitingCount: number; waitingAdds: number } {
+export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBundle & { scan: ScanCopy; waitingCount: number; waitingAdds: number } {
   const waiting = queue.filter((q) => !q.stuck);
   const boxes = [...b.boxes];
   const onHand = { ...b.onHand };
   const gtins = [...b.gtins];
   const held = [...b.held];
+  const copy = b.scan ?? NO_SCAN_COPY;
+  const takes = [...copy.takes];
+  const loose = [...copy.loose];
+  const grinds = [...copy.grinds];
+  const add = (id: string, qty: number) => (onHand[id] = Math.round(((onHand[id] ?? 0) + qty) * 1000) / 1000);
+  /** Its own record goes back in (12/29/26). */
+  const restore = (t: TakenBox) => {
+    const i = takes.findIndex((x) => x.id === t.id || (!!t.client_id && x.client_id === t.client_id));
+    if (i < 0) return;
+    const was = takes.splice(i, 1)[0];
+    const j = boxes.findIndex((x) => x.id === was.box.id || (!!was.box.client_id && x.client_id === was.box.client_id));
+    if (j >= 0) boxes[j] = { ...boxes[j], qty_left: boxes[j].qty_left + was.qty };
+    else boxes.push({ ...was.box, qty_left: was.qty });
+    add(was.box.product_id, was.qty);
+  };
+  /** Freezer boxes packed on this phone, by the packing box's id. */
+  const packedHere = new Map<string, FreezerBoxRow>();
   let count = b.count;
   const items: CountItem[] = [...b.items];
   let waitingCount = 0;
   let waitingAdds = 0;
   for (const q of waiting) {
     const a = q.action;
-    if (a.type === "freezer-add" || a.type === "box-to-freezer") {
+    if (a.type === "box-to-freezer") {
+      const i = loose.findIndex((x) => (a.weight_id && x.weightId === a.weight_id) || (a.weight_client_id && x.clientId === a.weight_client_id));
+      const l = i >= 0 ? loose.splice(i, 1)[0] : null;
+      const t = l && (takes.find((x) => x.packing_weight_id === l.weightId) ?? lastTake(takes, l.gtin, l.serial));
+      // It came from the freezer: the same record goes back, not a new box.
+      if (t) {
+        waitingAdds++;
+        restore(t);
+        continue;
+      }
+    }
+    if (a.type === "freezer-take") {
+      waitingAdds++;
+      if (a.grind && !grinds.some((g) => g.id === a.grind!.id))
+        grinds.unshift({ id: a.grind.id, going_into: a.grind.into, note: a.grind.note, started_at: a.at, started_by_name: a.by });
+      if (takes.some((t) => t.client_id === a.client_id)) continue;
+      const i = boxes.findIndex((x) => x.id === a.box.id || (!!a.box.client_id && x.client_id === a.box.client_id));
+      if (i < 0) continue;
+      const box = { ...boxes[i], lot: boxes[i].lot ?? a.lot };
+      boxes.splice(i, 1);
+      add(box.product_id, -box.qty_left);
+      takes.push({
+        id: `local:${a.client_id}`,
+        client_id: a.client_id,
+        reason: a.reason,
+        note: a.note,
+        qty: box.qty_left,
+        taken_on: pacificDate(a.at),
+        created_at: a.at,
+        by: a.by,
+        packing_weight_id: null,
+        half_whole_order_id: null,
+        source_log_id: null,
+        grind_id: a.grind?.id ?? null,
+        into: a.grind?.into ?? null,
+        box: { ...box, qty_left: 0 },
+      });
+    } else if (a.type === "freezer-put-back") {
+      waitingAdds++;
+      if (a.take.reason !== "sold") restore(a.take);
+      else {
+        const i = takes.findIndex((x) => x.id === a.take.id || (!!a.take.client_id && x.client_id === a.take.client_id));
+        if (i >= 0) takes.splice(i, 1);
+        if (boxes.some((x) => x.client_id === a.client_id)) continue;
+        const box = a.take.box;
+        boxes.push({ ...box, id: `local:${a.client_id}`, client_id: a.client_id, qty: a.take.qty, qty_left: a.take.qty, reason: "returned", note: "Came back from a sale", added_on: pacificDate(a.at), week_id: "", counts_as_income: false, created_at: a.at });
+        add(box.product_id, a.take.qty);
+      }
+    } else if (a.type === "grind-note") {
+      const i = grinds.findIndex((g) => g.id === a.id);
+      if (i >= 0) grinds[i] = { ...grinds[i], note: a.note };
+    } else if (a.type === "box") {
+      // Packed on this phone, not uploaded yet.
+      const x = a.box;
+      if (!x.gtin || !x.serial || held.some((h) => h.clientId === x.client_id) || loose.some((l) => l.clientId === x.client_id)) continue;
+      const i = boxes.findIndex((f) => f.gtin === x.gtin && f.serial === x.serial);
+      if (i >= 0) {
+        packedHere.set(x.client_id, boxes[i]);
+        add(boxes[i].product_id, -boxes[i].qty_left);
+        boxes.splice(i, 1);
+      }
+      const at = x.scanned_at ?? q.queuedAt;
+      const o = x.order_id ? copy.orders[x.order_id] : undefined;
+      if (x.order_id)
+        held.push({ gtin: x.gtin, serial: x.serial, customer: o?.customer ?? "a customer", week_id: o?.week ?? "", clientId: x.client_id, weightId: `local:${x.client_id}`, productId: x.product_id, weight: x.weight, lot: x.lot, packDate: x.pack_date ?? null, at, pallet: x.pallet_id ? (copy.pallets[x.pallet_id] ?? null) : null });
+      else loose.push({ weightId: `local:${x.client_id}`, clientId: x.client_id, gtin: x.gtin, serial: x.serial, productId: x.product_id, weight: x.weight, lot: x.lot, packDate: x.pack_date ?? null, caseNo: x.case_no ?? null, week: "", at });
+    } else if (a.type === "weight-remove") {
+      const hit = (h: HeldBox) => (!!a.weight_id && h.weightId === a.weight_id) || (!!a.client_id && h.clientId === a.client_id);
+      const i = held.findIndex(hit);
+      if (i < 0) continue;
+      const h = held.splice(i, 1)[0];
+      const t = takes.find((x) => x.packing_weight_id === h.weightId);
+      const box = packedHere.get(h.clientId ?? "");
+      // A freezer box taken off its order is back in the freezer.
+      if (t) restore(t);
+      else if (box) {
+        boxes.push(box);
+        add(box.product_id, box.qty_left);
+      }
+    } else if (a.type === "weight-move") {
+      const hit = (h: { weightId?: string; clientId?: string | null }) => (!!a.weight_id && h.weightId === a.weight_id) || (!!a.client_id && h.clientId === a.client_id);
+      const o = a.order_id ? copy.orders[a.order_id] : undefined;
+      const i = held.findIndex(hit);
+      const j = loose.findIndex(hit);
+      const h = i >= 0 ? held.splice(i, 1)[0] : null;
+      const l = j >= 0 ? loose.splice(j, 1)[0] : null;
+      const pallet = a.pallet_id ? (copy.pallets[a.pallet_id] ?? null) : null;
+      if (a.order_id && (h || l))
+        held.push({ ...(h ?? { gtin: l!.gtin, serial: l!.serial, weightId: l!.weightId, clientId: l!.clientId, productId: l!.productId, weight: l!.weight, lot: l!.lot, packDate: l!.packDate, at: l!.at }), customer: o?.customer ?? "a customer", week_id: o?.week ?? h?.week_id ?? "", pallet });
+      else if (l) loose.push(l);
+      else if (h) loose.push({ weightId: h.weightId ?? "", clientId: h.clientId ?? null, gtin: h.gtin, serial: h.serial, productId: h.productId ?? "", weight: h.weight ?? 0, lot: h.lot ?? null, packDate: h.packDate ?? null, caseNo: null, week: h.week_id, at: h.at ?? q.queuedAt });
+    } else if (a.type === "freezer-add" || a.type === "box-to-freezer") {
       waitingAdds++;
       if (boxes.some((x) => x.client_id === a.box.client_id)) continue;
       const x = a.box;
@@ -132,5 +241,5 @@ export function applyFreezerQueue(b: FreezerBundle, queue: Queued[]): FreezerBun
   }
   // Items of a count that's no longer the open one (another phone applied it) aren't shown.
   const shownItems = count ? items : [];
-  return { ...b, boxes, onHand, gtins, held, count, items: shownItems, waitingCount, waitingAdds };
+  return { ...b, boxes, onHand, gtins, held, scan: { ...copy, takes, loose, grinds }, count, items: shownItems, waitingCount, waitingAdds };
 }
