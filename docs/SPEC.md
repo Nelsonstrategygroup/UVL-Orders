@@ -462,6 +462,8 @@ Packing today uses manual weight entry only. This section adds scanning Mohawk's
 
 ### 11.8 Freezer and trace (later stage)
 
+(Input lots for grinding and combining: 34, 12/29/26.)
+
 - Leftover boxes scan into Freezer inventory with their lot. Boxes pulled for half and whole orders scan out.
 - When product is combined into ground lamb or Le Trim, record the input lots.
 - Trace reports: which customers received lot X, and which lots went to customer Y.
@@ -1270,3 +1272,49 @@ Fuel was on the P&L three ways at once: truck runs (none entered), statement amo
 **Moved from the P&L** (migration 0300): the nine statement charges, $1,766.22, with their real dates, photos and Adele's name. Adele's nine adjustments are voided and Lucas's three $175 entries removed, with copies in `deleted_records`. Thanksgiving week (11/23) is marked No processing.
 
 OPEN (Lucas decides later): a button to put the difference on the P&L as a true-up, and suggesting a new weekly amount. Neither is built.
+
+## 34. Scan a box (Lucas, 12/29/26; migration 20261231000400; revert in `supabase/rollback`)
+
+Scan first, then say what happens to the box. **Freezer > Scan a box** (`/freezer/scan`), a big button at the top of Freezer and Packing.
+
+- **Reading saves nothing.** Only a tap on a button saves. Scanning another label closes the card and shows the new box. If something was typed on the card, it asks first.
+- **A scanner never presses a button.** On this page the scanner's typing is caught for the whole screen (`lib/scan/catcher.ts`, `components/scan/ScanCatcher.tsx`), and Enter does nothing to a button.
+- Bluetooth or camera is remembered on the phone, with a small link to change it.
+- Which card shows is worked out in `lib/calc/boxStatus.ts`: in the freezer first, else the store that has it, else the newest take-out, else a box in Not assigned.
+
+| Where the box is | What it offers |
+|---|---|
+| In the freezer | Pack for an order, Grind or combine, Take out for another reason (Sold, Discarded, Other) |
+| Taken out (grind, used, discarded, not found, other) | Put it back in the freezer |
+| Sold with no order | It came back |
+| Half or whole order, or an Add or take out entry | Nothing: it says where to change it |
+| Packed for a store today | Open in Scan boxes |
+| Packed on an earlier day | Return to inventory (17.10) |
+| Not assigned, never in the freezer | Put in freezer, Pack for an order |
+| Not assigned, from the freezer | Put it back in the freezer, Pack for an order |
+| Not in the app | Put in freezer, Pack for an order (an unknown product is asked first) |
+
+- **Pack for an order** opens Scan boxes with the label already read; every rule there still applies. A freezer box's card on Scan boxes has **Not for an order**, which comes back here.
+- Buttons follow permissions: freezer actions need Freezer, packing ones need Packing. View only sees the card.
+
+**Grind or combine** (`freezer_grinds`; take-outs with reason `combined` and `grind_id`)
+- "What is it going into?" Ground Lamb, Le Trim, Stew Meat, Organ Grind or Other, and one optional note. The whole box comes out.
+- The bar "Out for Ground Lamb: 2 boxes, 86.3 lb" stays until Done, or the end of the day, on that phone. While it's up the next freezer box's main button is **Add to this grind**. A scan alone never adds a box.
+- A box on a From freezer label still waiting, or whose product is held with none to spare, asks first. On yes, the label's box goes back to the order as still needed.
+- An older box of the same product is mentioned, never forced. A missing lot can be typed from the label.
+- It never adds ground lamb to the freezer, and doesn't link a grind to what came out of it.
+- **Freezer page, "Out for grinding or combining":** the last 30 days, with **Put boxes back** (tick the boxes; none ticked to start). Nobody marks a grind finished.
+- "Used" is no longer offered anywhere, including freezer counts. Old records keep it, and those boxes can be put back.
+
+**Put it back** (`put_back_in_freezer`)
+- The same freezer box: serial, lot, pack date, date in, value and income week unchanged. The take-out stays, marked put back, by whom and when. Recent changes shows both.
+- Twice, or from two phones, saves once. Refused, saying where it is, if the box is somewhere else now.
+- A freezer box in Not assigned goes back as its own record; its packing row is copied to `deleted_records` first.
+- **It came back** (sold with no order) is a new return (`box_returns` with `freezer_take_id`), valued that day, never income. The sale stays. The app says: "The invoice may need a credit. Tell Raven."
+- **Add to freezer** offers Put it back for a box that was taken out, and the server refuses a second record. A **freezer count** that finds one puts it back when the count is applied.
+
+**P&L.** Putting a box back cancels Out of freezer in the week it came out. It is never freezer income. If that week is closed, the week stays as it was and the amount is fixed as a credit in the week it went back, on its own line, "Put back in the freezer". Opening the closed week again never gives the money back twice.
+
+**No signal.** Taking out, grinding and putting back are saved on the phone, show there at once, and upload in order. A label the phone doesn't have says "This phone doesn't have this box. It may be older, or new. Check again with signal." Anything the server refuses later is listed as not saved.
+
+Not built: taking part of a box for a grind; linking a grind to the ground lamb that came out.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freezerIn, freezerOut, type ValuedBox } from "./freezer";
+import { freezerBack, freezerIn, freezerOut, type ValuedBox, type ValuedTake } from "./freezer";
 import { sheetPay, weekPay, type KillSheet } from "./lambCost";
 import { invoiceIncome, weekPnl, type CategoryRate, type ExpenseCategory, type ExpenseEntry, type PackedLine } from "./pnl";
 import { pnlChecks, pnlDetails, type DetailInput } from "./pnlDetail";
@@ -284,6 +284,22 @@ describe("Into freezer and Out of freezer detail (11/20/26)", () => {
   it("lists a box with no default price in the checks", () => {
     const c = pnlChecks({ p: fp, ii, lambCount: 3, productName: (id) => (id === "shanks" ? "Mixed Shanks" : "Tongue") });
     expect(c.find((x) => x.key === "freezer:b2")?.text).toBe("Freezer box with no price: Tongue. It's left out of the freezer lines until it has a default price.");
+  });
+});
+
+describe("Put back in the freezer, after its week closed (12/29/26)", () => {
+  const boxes: ValuedBox[] = [{ id: "b1", product_id: "trim", qty: 1, weight_lb: 48.95, added_on: "2026-10-01", week_id: "2026-09-28", counts_as_income: false, reason: "added_manually", serial: "1", price: "7", price_unit: "lb", percent: "90", value: "308.39", note: "" }];
+  const takes = [{ id: "t1", box_id: "b1", qty: 1, taken_on: "2026-11-10", week_id: "2026-11-09", reason: "combined", counts_in_pnl: true, put_back_at: "2026-11-18T18:00:00Z", put_back_week: WEEK, put_back_credit: "308.39" }] as unknown as ValuedTake[];
+  const run = (ts: ValuedTake[]) => weekPnl({ week: WEEK, pay, income: [], expenses, categories, rates, invoices: ii, freezer: { in: freezerIn(WEEK, boxes), out: freezerOut(WEEK, ts, boxes), back: freezerBack(WEEK, ts, boxes) } });
+  const w = run(takes);
+  const none = run([]);
+  it("lowers expenses by that much, on its own line, and is never income", () => {
+    expect(w.incomeCents).toBe(none.incomeCents);
+    expect(none.totalExpense! - w.totalExpense!).toBe(BigInt(30839));
+    expect(w.profit! - none.profit!).toBe(BigInt(30839));
+    const d = pnlDetails({ ...input, p: w, productName: () => "Trim 5 lb" });
+    expect(d.find((x) => x.key === "freezer_back")).toMatchObject({ amount: "−$308.39", items: [{ label: "Trim 5 lb · serial 1" }] });
+    expect(pnlDetails({ ...input, p: none }).some((x) => x.key === "freezer_back")).toBe(false);
   });
 });
 

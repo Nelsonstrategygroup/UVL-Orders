@@ -4,7 +4,12 @@
 import { readFileSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { migratedDb } from "../ai/testing/migratedDb";
+import { applyFreezerQueue } from "../offline/freezerQueue";
+import type { Action, Queued } from "../offline/outbox";
+import { sendAction } from "../offline/send";
+import { NO_SCAN_COPY, type FreezerBoxRow, type FreezerBundle } from "./freezer";
 import { freezerBack, freezerOut, type ValuedBox, type ValuedTake } from "../calc/freezer";
 import { freezerWeeks } from "../calc/tenWeeks";
 
@@ -318,4 +323,62 @@ test("the revert puts everything back, and refuses once used", async () => {
   await db.exec("rollback to savepoint r");
   await pull(await add(FOUR[0]));
   await expect(db.exec(sql)).rejects.toThrow(/would lose their records/);
+});
+
+describe("with no signal, then uploaded", () => {
+  /** The phone's upload, against the test database. */
+  const phone = (who: string) =>
+    ({
+      rpc(fn: string, args: Record<string, unknown>) {
+        const names = Object.keys(args);
+        const p = as<{ r: unknown }>(who, `select public.${fn}(${names.map((k, i) => `${k} => $${i + 1}`).join(", ")}) r`, names.map((k) => (k === "p" ? JSON.stringify(args[k]) : args[k]))).then(
+          (r) => ({ data: r[0].r, error: null, status: 200 }),
+          (e: { message: string; code?: string }) => ({ data: null, error: { message: e.message, code: e.code }, status: 400 }),
+        );
+        return Object.assign(p, { setHeader: () => p });
+      },
+    }) as unknown as SupabaseClient;
+  const AT = "2026-12-28T16:22:00Z";
+  const pullOf = (b: FreezerBoxRow): Action => ({ type: "freezer-take", client_id: uuid(), box: b, reason: "combined", note: "", lot: null, grind: { id: GRIND, into: "Ground Lamb", note: "Kathy's legs, about 40 lb" }, release: false, by: "Chris", at: AT });
+  const queued = (as: Action[]): Queued[] => as.map((action, i) => ({ seq: i + 1, action, queuedAt: AT, tries: 0 }));
+
+  test("the 12/28 case: pulled and put back offline, uploaded in order, even twice", async () => {
+    for (const b of FOUR) await add(b);
+    const before = await picture();
+    const rows = (await q("select *, qty::float8 qty, qty_left::float8 qty_left, weight_lb::float8 weight_lb from public.freezer_boxes order by serial")) as unknown as FreezerBoxRow[];
+    const bundle: FreezerBundle = { products: [], gtins: [], lots: [], boxes: rows, onHand: { [TRIM]: 4 }, held: [], count: null, items: [], devices: [], people: {}, scan: NO_SCAN_COPY };
+    const pulls = rows.map(pullOf);
+    const shown = applyFreezerQueue(bundle, queued(pulls));
+    expect(shown.boxes).toEqual([]);
+    const backs = shown.scan.takes.map((take): Action => ({ type: "freezer-put-back", client_id: uuid(), take, at: "2026-12-28T20:00:00Z" }));
+    expect(applyFreezerQueue(bundle, queued([...pulls, ...backs])).boxes).toEqual(rows);
+    // Nothing has reached the server yet.
+    expect(await picture()).toEqual(before);
+    // The signal comes back, and one upload is repeated.
+    for (const a of [...pulls, pulls[0], ...backs, backs[0]]) expect(await sendAction(phone(PACKER), a)).toMatchObject({ kind: "done" });
+    expect(await picture()).toEqual(before);
+    expect(await q("select going_into, note from public.freezer_grinds")).toEqual([{ going_into: "Ground Lamb", note: "Kathy's legs, about 40 lb" }]);
+    await onHandMatches();
+  });
+
+  test("two phones pull the same box offline: the second is told, not dropped", async () => {
+    await add(FOUR[0]);
+    const row = (await box(FOUR[0].serial)) as unknown as FreezerBoxRow;
+    expect(await sendAction(phone(PACKER), pullOf(row))).toMatchObject({ kind: "done" });
+    const second = await sendAction(phone(ADMIN), pullOf(row));
+    expect(second.kind).toBe("refused");
+    expect((second as { message: string }).message).toMatch(/taken out .*Ground Lamb/i);
+    await onHandMatches();
+  });
+
+  test("two phones put it back: once, and neither shows an error", async () => {
+    await add(FOUR[0]);
+    const row = (await box(FOUR[0].serial)) as unknown as FreezerBoxRow;
+    const a = pullOf(row);
+    await sendAction(phone(PACKER), a);
+    const take = { id: (await takeOf(FOUR[0].serial)).id, reason: "combined" };
+    for (const who of [PACKER, ADMIN]) expect(await sendAction(phone(who), { type: "freezer-put-back", client_id: uuid(), take, at: AT } as unknown as Action)).toMatchObject({ kind: "done" });
+    expect(await box(FOUR[0].serial)).toMatchObject({ qty_left: "1" });
+    await onHandMatches();
+  });
 });

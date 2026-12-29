@@ -65,11 +65,17 @@ export default async function HelpPage() {
         full, tap <b>Pallet full</b>. Packing one customer at a time? <b>Lock to a customer</b> and every scan goes to them.
         Each box holds one product only.
       </Step>
-      <Step n={5} title="To pack, Done, All">
+      <Step n={5} title="Scan a box, for anything else">
+        Tap <b>Scan a box</b> at the top of Packing or Freezer and scan. It says what the box is and where it is. Just checking?
+        Scan the next box. Nothing is saved until you tap a button. To pull boxes for ground lamb, tap{" "}
+        <b>Grind or combine</b> and pick what they&apos;re going into. For the next boxes tap <b>Add to this grind</b>, then{" "}
+        <b>Done</b>. Didn&apos;t use one? Scan it again and tap <b>Put it back in the freezer</b>.
+      </Step>
+      <Step n={6} title="To pack, Done, All">
         <b>To pack</b> shows what&apos;s left. <b>Done</b> shows finished customers. <b>All</b> shows everyone. New orders show
         up by themselves within a few seconds.
       </Step>
-      <Step n={6} title="Paper copy">
+      <Step n={7} title="Paper copy">
         If the internet is down, pack on the <Link href="/packing/weigh">Box weight sheet</Link>: find the product, then the
         store, and write each box&apos;s weight in a box on that row. The <Link href="/packing/print">Pallet Sheet</Link> lists
         each store&apos;s products to check off on the pallet. Print both before packing day. Afterwards, type the weights in on{" "}

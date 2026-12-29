@@ -342,15 +342,21 @@ Columns: id (uuid), product_id (text), qty (numeric), qty_left (numeric), weight
 <!-- /columns -->
 
 ### box_returns
-Boxes that shipped to a customer and came back into freezer stock (Return to inventory): the box, the customer and shipment it came from (`customer_name`, `week_id`, `invoice_number`, `pallet_tag`), when and by whom. The original order, shipment and invoice don't change, so the box's first `packing_weights` row stays; when it ships again it has a second row with the same serial. Rows with `undone_at` were mistakes: leave them out. A return is never freezer income.
+Boxes that shipped to a customer and came back into freezer stock (Return to inventory): the box, the customer and shipment it came from (`customer_name`, `week_id`, `invoice_number`, `pallet_tag`), when and by whom. The original order, shipment and invoice don't change, so the box's first `packing_weights` row stays; when it ships again it has a second row with the same serial. Rows with `undone_at` were mistakes: leave them out. A return is never freezer income. A row with `freezer_take_id` and no `packing_weight_id` is a box sold straight from the freezer (no order) that came back.
 <!-- columns -->
-Columns: id (uuid), packing_weight_id (uuid), freezer_box_id (uuid), product_id (text), gtin (text), serial (text), lot (text), pack_date (date), weight_lb (numeric), customer_id (uuid), customer_name (text), week_id (date), invoice_number (text), pallet_tag (text), returned_at (timestamp with time zone), returned_by_name (text), undone_at (timestamp with time zone)
+Columns: id (uuid), packing_weight_id (uuid), freezer_box_id (uuid), product_id (text), gtin (text), serial (text), lot (text), pack_date (date), weight_lb (numeric), customer_id (uuid), customer_name (text), week_id (date), invoice_number (text), pallet_tag (text), returned_at (timestamp with time zone), returned_by_name (text), undone_at (timestamp with time zone), freezer_take_id (uuid)
 <!-- /columns -->
 
 ### freezer_takes
-What was taken out of freezer boxes, when and why (packed for an order, a half or whole order, a count).
+What was taken out of freezer boxes, when and why (packed for an order, a half or whole order, a count). `reason` 'combined' = pulled to grind or combine, with `grind_id` (see freezer_grinds); older pulls for grinding are 'used' with a note. `put_back_at` set = the same box went back in the freezer: it isn't out any more, so leave these out of what was used, sold or thrown away.
 <!-- columns -->
-Columns: id (uuid), box_id (uuid), qty (numeric), taken_on (date), week_id (date), reason (text), note (text), packing_weight_id (uuid), half_whole_order_id (uuid), counts_in_pnl (boolean), created_by (uuid)
+Columns: id (uuid), box_id (uuid), qty (numeric), taken_on (date), week_id (date), reason (text), note (text), packing_weight_id (uuid), half_whole_order_id (uuid), counts_in_pnl (boolean), created_by (uuid), grind_id (uuid), put_back_at (timestamp with time zone), put_back_by_name (text), put_back_week (date), put_back_credit (numeric)
+<!-- /columns -->
+
+### freezer_grinds
+Boxes pulled from the freezer to be ground or combined, one row for each time: `going_into` (Ground Lamb, Le Trim, Stew Meat, Organ Grind or typed), an optional note, when and who. Its boxes are `freezer_takes` with that `grind_id` and `put_back_at` null; join `freezer_boxes` for serial, lot, pack date and pounds. The app doesn't record how much ground product came out.
+<!-- columns -->
+Columns: id (uuid), going_into (text), note (text), started_at (timestamp with time zone), started_by_name (text)
 <!-- /columns -->
 
 ### freezer_counts
@@ -634,7 +640,7 @@ A finalized or sent invoice's `total` is stored and official. A draft's total is
 ### Freezer value (needs: freezer_boxes, freezer_box_values, freezer_takes)
 - A box's value is fixed the day it goes in: weight (for products priced per lb) or count × the default sale price that day × `percent` (90%), half up to the cent (`freezer_box_values.value`). No price or no weight: no value.
 - Into freezer for a week = the values of boxes with that `week_id` and `counts_as_income` (packing leftovers; Put away outside packing; others only when an admin ticked it). Counted as income on the P&L.
-- Out of freezer for a week = take-outs with that `week_id` and `counts_in_pnl` (every take-out since 12/8/26: packed, sold, discarded, not found, used; opening stock too), each at its box's value × qty taken ÷ the box's qty (never today's price). An expense on the P&L.
+- Out of freezer for a week = take-outs with that `week_id` and `counts_in_pnl` (every take-out since 12/8/26: packed, sold, discarded, not found, used; opening stock too), each at its box's value × qty taken ÷ the box's qty (never today's price). An expense on the P&L. A take-out with `put_back_at` doesn't count, unless its week was already closed when the box went back: then that week keeps it, and `put_back_credit` lowers Out of freezer in `put_back_week` (the line "Put back in the freezer"). Putting a box back is never income.
 - Net freezer change = Into freezer − Out of freezer. Boxes that didn't count going in (opening stock) are still freezer stock: the freezer value is every box's value for what's left in it.
 
 ### The weekly P&L (needs: pnl_income, pnl_expenses, pnl_adjustments, expense_categories, expense_category_rates, pnl_closed_weeks, fuel_charges, weeks)
