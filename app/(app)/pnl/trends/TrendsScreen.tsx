@@ -142,6 +142,9 @@ export default function TrendsScreen({ initialPrefs, window, band, owner }: { in
   const head = (
     <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
       <h2 className="m-0">P&amp;L Trends</h2>
+      <Link href="/pnl/trends/ten-weeks" className="btn ghost noprint">
+        Ten-week trend
+      </Link>
       <span className="small muted">
         {busy ? "Working out the latest weeks..." : data ? `Up to date as of ${data.at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : ""}
         {!busy && (

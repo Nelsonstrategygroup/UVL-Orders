@@ -140,7 +140,7 @@ function DateRange({ id, from, to, setFrom, setTo, ok, note }: { id: string; fro
   );
 }
 
-export default function PrintScreen() {
+export default function PrintScreen({ trends }: { trends: boolean }) {
   const { catalog, customers, error: loadError } = useStaffData();
   const { week } = useWeek();
   const { data, error } = useWeekData(week);
@@ -339,6 +339,25 @@ export default function PrintScreen() {
 
       {tab === "reports" && (
         <div role="tabpanel" aria-label="Reports">
+          {trends && (
+            <Item
+              heading
+              title="Ten-week trend"
+              action={
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  {open("/pnl/trends/ten-weeks")}
+                  <a className="btn ghost" href="/api/pnl-trends/ten-weeks?as=pdf" download>
+                    PDF
+                  </a>
+                  <a className="btn ghost" href="/api/pnl-trends/ten-weeks?as=csv" download>
+                    CSV
+                  </a>
+                </div>
+              }
+            >
+              Lambs, carcass weight, income, expenses and net for the last ten finished weeks.
+            </Item>
+          )}
           {seeInvoices && (
             <Item heading title="Open invoices" action={both("open-invoices")}>
               Finalized invoices with money still owed, and days overdue.
