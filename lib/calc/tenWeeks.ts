@@ -80,7 +80,7 @@ export function weekFlags(w: TrendWeek, fuelNotes: FuelNote[]): Flag[] {
 
   const fuel = costs.filter((l) => /fuel/i.test(l.name)).reduce((s, l) => s + l.cents, ZERO);
   const noted = fuelNotes.filter((n) => n.week_id === w.week).reduce((s, n) => s + cents(n.amount), ZERO);
-  if (fuel === ZERO && noted === ZERO) add("fuel", "missing", "Fuel not entered", "Fuel not entered");
+  if (fuel === ZERO && noted === ZERO && !w.noProcessing) add("fuel", "missing", "Fuel not entered", "Fuel not entered");
   else if (fuel !== ZERO && noted !== ZERO) add("fuel2", "check", "Fuel may be in twice", "Fuel may be in twice", `${money(fuel)} and ${money(noted)}`);
   else if (noted !== ZERO && fuelNotes.some((n) => n.week_id === w.week && /estimat/i.test(n.note))) add("fuelest", "check", "Fuel estimated", "Fuel estimated", money(noted));
 

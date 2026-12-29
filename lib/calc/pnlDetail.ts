@@ -35,7 +35,7 @@ import {
   type PnlAdjustment,
   type WeekPnl,
 } from "./pnl";
-import type { RunPay } from "./truck";
+import { TRUCK_RUNS_ON, type RunPay } from "./truck";
 import type { FreezerLineRow } from "./freezer";
 import type { DonatedBox } from "./donations";
 import { priceFor, priceSource, priceText, PRICE_UNIT_SHORT, type ChargeRow, type PriceRow } from "./prices";
@@ -351,7 +351,15 @@ function categoryDetail(x: DetailInput, l: CategoryLine): LineDetail {
       const parts = l.rate?.parts ?? [];
       const w = parts.filter((q) => q.per === "week");
       const y = parts.filter((q) => q.per === "year");
-      how.push(`The same amount every week, no-processing weeks too${from(l.rate)}.`);
+      how.push(`The same amount every week${cat?.skip_no_processing ? ", $0 in a week with no processing" : ", no-processing weeks too"}${from(l.rate)}.`);
+      if (cat?.truck_part === "fuel") {
+        how.push("An estimate. The real card charges are kept in Fuel charges and never count here.");
+        items.push({ label: "How the estimate compares with the real charges", links: [{ label: "Truck fuel", href: "/pnl/fuel" }] });
+      }
+      if (l.skipped) {
+        how.push("No processing this week, so it's $0.");
+        break;
+      }
       if (!l.rate) how.push(l.waiting ?? "");
       else {
         const terms = [
@@ -372,6 +380,10 @@ function categoryDetail(x: DetailInput, l: CategoryLine): LineDetail {
     case "percent_category": {
       const of = p.categories.filter((c) => cat?.base_category_ids.includes(c.categoryId));
       how.push(`${pct || "A percent"} of ${of.map((c) => c.name).join(" + ") || "(no categories picked)"}${from(l.rate)}, rounded to the cent.`);
+      if (l.skipped) {
+        how.push("No processing this week, so it's $0.");
+        break;
+      }
       how.push(l.calc == null || l.base == null ? (l.waiting ?? "") : l.rate ? `${pct} × ${centsText(l.base)} = ${centsText(l.calc)}` : (l.waiting ?? ""));
       items.push(...of.map((c) => ({ label: c.name, amount: c.total != null ? centsText(c.total) : "Not worked out" })));
       break;
@@ -575,7 +587,7 @@ function resultDetails(x: DetailInput): LineDetail[] {
         note: pl.customerIds.map((id) => x.customerName?.(id) ?? "a location").join(", "),
       })),
     },
-    {
+    ...(TRUCK_RUNS_ON ? [{
       key: "perstop",
       title: "Truck cost per stop",
       amount: p.costPerStop != null ? centsText(p.costPerStop) : null,
@@ -587,7 +599,7 @@ function resultDetails(x: DetailInput): LineDetail[] {
           : "Not worked out: no stops on truck runs this week.",
       ],
       items: [],
-    },
+    }] : []),
     {
       key: "deliverylb",
       title: "Delivery cost per lb shipped",
@@ -838,6 +850,8 @@ export function pnlChecks(x: {
   lambCount: number | null;
   /** The packing Monday, for the links. */
   week?: string;
+  /** Ask for truck runs (off for now). */
+  truckRuns?: boolean;
 }): PnlCheck[] {
   const out: PnlCheck[] = [];
   const { p, ii } = x;
@@ -878,11 +892,12 @@ export function pnlChecks(x: {
   const mohawk = p.categories.filter((l) => /mohawk/i.test(l.name) && l.method === "entered");
   if (p.hasSheets && mohawk.length && mohawk.every((l) => l.entries === 0 && l.adj === BigInt(0)))
     out.push({ key: "butcher", text: `No ${mohawk[0].name} cost entered.`, href: `/pnl/entries${w}`, link: "Add it", categoryId: mohawk[0].categoryId });
+  const truckRuns = x.truckRuns ?? TRUCK_RUNS_ON;
   // How it ships: each pallet is covered by a freight carrier or is on a truck run.
   const nameOf = new Map(ii.rows.map((r) => [r.customerId, r.name]));
   const names = (ids: string[]) => ids.map((id) => nameOf.get(id) ?? "a location").join(", ");
   const driverPay = p.categories.find((l) => l.method === "per_truck_run" && l.active && l.total === BigInt(0) && p.runs.length === 0);
-  for (const pl of p.shipping.pallets.filter((s) => !s.byFreight && !s.byTruck))
+  for (const pl of truckRuns ? p.shipping.pallets.filter((s) => !s.byFreight && !s.byTruck) : [])
     out.push({
       key: `ship:${pl.id}`,
       text: `Pallet ${pl.tag} (${names(pl.customerIds)}): no truck run, and no freight carrier covers it.`,
@@ -890,7 +905,7 @@ export function pnlChecks(x: {
       link: "Truck runs",
       categoryId: driverPay?.categoryId,
     });
-  if (p.shipping.pallets.length === 0) {
+  if (truckRuns && p.shipping.pallets.length === 0) {
     const loose = p.shipping.locations.filter((l) => !l.byFreight && !l.byTruck).map((l) => l.customerId);
     if (loose.length)
       out.push({
@@ -901,7 +916,7 @@ export function pnlChecks(x: {
         categoryId: driverPay?.categoryId,
       });
   }
-  for (const r of p.runs.filter((s) => s.fuel == null))
+  for (const r of truckRuns ? p.runs.filter((s) => s.fuel == null) : [])
     out.push({ key: `fuel:${r.run.id}`, text: `The truck run on ${short(r.run.run_date)} (${r.driverName}) has no fuel entered.`, href: `/truck-runs${w}`, link: "Truck runs" });
   for (const l of p.categories.filter((c) => c.freight && c.freight.offPallet > 0))
     out.push({

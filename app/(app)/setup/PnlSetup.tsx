@@ -31,6 +31,7 @@ import { deleteRate, loadClosedWeeks, loadPnlSetup, saveCategory, saveRate, type
 import OwnersSetup from "./OwnersSetup";
 import TrendsSetup from "./TrendsSetup";
 import FreezerValueSetup from "./FreezerValueSetup";
+import { TRUCK_RUNS_ON } from "@/lib/calc/truck";
 import TruckDrivers from "./TruckDrivers";
 
 const TABLES = ["expense_categories", "expense_category_rates"];
@@ -83,7 +84,7 @@ export default function PnlSetupCards() {
     <>
       <Categories data={data} after={after} />
       <FreezerValueSetup />
-      <TruckDrivers />
+      {TRUCK_RUNS_ON && <TruckDrivers />}
       <OwnersSetup />
       <TrendsSetup />
     </>
@@ -203,6 +204,7 @@ function CategoryForm({ c, data, after }: { c: ExpenseCategory; data: PnlSetup; 
   const [sort, setSort] = useState(String(c.sort));
   const [part, setPart] = useState(c.truck_part ?? "driver_pay");
   const [kind, setKind] = useState(c.delivery_kind ?? "");
+  const [skip, setSkip] = useState(!!c.skip_no_processing);
   const [carrier, setCarrier] = useState(c.carrier ?? "");
   const [ids, setIds] = useState<string[]>(c.customer_ids ?? []);
   const [basis, setBasis] = useState<"gross" | "net">(c.weight_basis ?? "gross");
@@ -230,7 +232,8 @@ function CategoryForm({ c, data, after }: { c: ExpenseCategory; data: PnlSetup; 
         income_base: base,
         base_category_ids: method === "percent_category" ? of : c.base_category_ids,
         sort: Number.isFinite(Number(sort)) ? Math.round(Number(sort)) : c.sort,
-        truck_part: method === "per_truck_run" ? (part as "driver_pay" | "fuel" | "maintenance") : null,
+        truck_part: method === "per_truck_run" ? (part as "driver_pay" | "fuel" | "maintenance") : c.truck_part === "fuel" ? "fuel" : null,
+        skip_no_processing: skip,
         delivery_kind: group === "Delivery" && kind ? (kind as "truck" | "freight") : null,
         carrier: carrier.trim(),
         customer_ids: ids,
@@ -351,6 +354,12 @@ function CategoryForm({ c, data, after }: { c: ExpenseCategory; data: PnlSetup; 
             ))}
           </div>
         </fieldset>
+      )}
+      {method !== "entered" && method !== "weigh_sheets" && (
+        <label className="flex min-h-[44px] items-center gap-2">
+          <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
+          $0 in a week marked &quot;No processing this week&quot;
+        </label>
       )}
       <div className="flex flex-wrap gap-2">
         <button type="submit" className="btn ghost" disabled={!name.trim()}>

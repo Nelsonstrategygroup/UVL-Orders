@@ -22,7 +22,7 @@ function plain(e: { message: string; code?: string } | null): string | null {
 
 export type PnlSetup = { categories: ExpenseCategory[]; rates: CategoryRate[] };
 
-const CAT_COLS = "id, name, active, sort, group_name, method, income_base, base_category_ids, note, truck_part, delivery_kind, carrier, customer_ids, weight_basis";
+const CAT_COLS = "id, name, active, sort, group_name, method, income_base, base_category_ids, note, truck_part, delivery_kind, carrier, customer_ids, weight_basis, skip_no_processing";
 
 export async function loadPnlSetup(db: SupabaseClient): Promise<PnlSetup> {
   const [c, r] = await Promise.all([

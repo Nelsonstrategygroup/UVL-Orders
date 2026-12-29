@@ -192,6 +192,18 @@ describe("weekPnl", () => {
     expect(off.profitPerHead).toBeNull();
   });
 
+  it("drops the lines set to skip a week with no processing; what was typed in still counts", () => {
+    const skip = categories.map((c) => (c.id === "ins" ? { ...c, skip_no_processing: true } : c));
+    const x = { week: WEEK, pay: noSheets, income: [], categories: skip, rates };
+    const off = weekPnl({ ...x, expenses: [], noProcessing: true });
+    expect(line(off, "ins")).toMatchObject({ calc: BigInt(0), total: BigInt(0), skipped: true, waiting: null });
+    expect(off.totalExpense).toBe(BigInt(0));
+    expect(off.profit).toBe(BigInt(0));
+    expect(line(weekPnl({ ...x, expenses: [exp("e9", "ins", "25")], noProcessing: true }), "ins").total).toBe(BigInt(2500));
+    // Unmarking the week brings the cost back.
+    expect(line(weekPnl({ ...x, expenses: [], noProcessing: false }), "ins").total).toBe(BigInt(11046));
+  });
+
   it("uses sales only when the base is set to sales", () => {
     const sales = categories.map((c) => (c.id === "mkt" ? { ...c, income_base: "sales" as const } : c));
     expect(line(weekPnl({ week: WEEK, pay, income: [inc("i1", "k1", "PCC", "100")], expenses: [], categories: sales, rates }), "mkt")).toMatchObject({

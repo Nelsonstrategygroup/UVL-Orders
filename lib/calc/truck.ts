@@ -5,6 +5,13 @@
 
 import { toFixedInt } from "./prices";
 
+/**
+ * Truck runs are set aside for now: they take too long to enter (Lucas,
+ * 12/29/26). Off: not in the menu, and nothing asks for one. The page, its
+ * records and the calculations stay. True brings it all back.
+ */
+export const TRUCK_RUNS_ON: boolean = false;
+
 export type TruckDriver = { id: string; name: string; active: boolean; maintenance: boolean; note: string };
 export type DriverRate = {
   id: string;

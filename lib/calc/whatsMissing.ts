@@ -13,6 +13,7 @@
 import { niceDate } from "../dates";
 import type { CategoryLine, PackedLine } from "./pnl";
 import type { PnlCheck } from "./pnlDetail";
+import { TRUCK_RUNS_ON } from "./truck";
 import { divRound, money, type TrendWeek } from "./pnlTrends";
 import { lineTotalCents, PRICE_UNIT_SHORT, priceFor, priceText, type PriceRow } from "./prices";
 import { expenseLines, FIRST_WEEK, HOW_MANY, isSale, killText, weekFlags, type FuelNote } from "./tenWeeks";
@@ -222,6 +223,8 @@ export function whatsMissing(x: MissInput): Missing {
   const last = rows[rows.length - 1];
   for (const l of last?.categories ?? []) {
     if (!l.active) continue;
+    // Truck runs are set aside for now, so a cost per run at $0 isn't a gap (12/29/26).
+    if (l.method === "per_truck_run" && !TRUCK_RUNS_ON) continue;
     const entered = l.method === "entered" || l.method === "per_truck_run";
     if (entered && !/mohawk|fuel/i.test(l.name) && l.name !== "Other") {
       const any = rows.some((w) => w.categories.some((c) => c.categoryId === l.categoryId && (c.total == null || c.total !== ZERO || c.entries > 0)));
@@ -230,7 +233,8 @@ export function whatsMissing(x: MissInput): Missing {
       const now = perRun ? `$0 in every week${l.rate?.amount != null ? `. Set at ${priceText(l.rate.amount)} a truck run, but no truck run counts it` : ""}` : "$0 in every week";
       zero.push({ id: `zero:${l.categoryId}`, what: l.name, now, parts: [{ key: `zero:${l.categoryId}${perRun ? `:${rateKey(l)}` : ""}`, inv: "", label: `${l.name} really is $0` }], canCheck: true, href: perRun ? "/truck-runs" : "/pnl/entries", link: perRun ? "Truck runs" : "Add it" });
     }
-    if (["fixed_weekly", "percent_category", "freight_weight", "freight_pallet"].includes(l.method) && l.rate) {
+    if (["fixed_weekly", "percent_category", "freight_weight", "freight_pallet"].includes(l.method) && l.rate && !/fuel/i.test(l.name)) {
+      // Truck fuel is checked against the real charges on its own page (/pnl/fuel).
       const now = rateText(l, x.baseOf(l.categoryId).map(x.categoryName).join(", "));
       set.push({ id: `set:${l.categoryId}`, what: l.name, now, parts: [{ key: `set:${l.categoryId}:${rateKey(l)}`.slice(0, 500), inv: "", label: `${l.name}: ${now}` }], canCheck: true, href: "/setup/lamb-cost", link: "P&L Setup" });
     }

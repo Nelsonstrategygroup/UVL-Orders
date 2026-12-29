@@ -31,7 +31,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
       "Sales: Calls, Incoming calls, Customers, Half and whole",
       "Orders: Orders",
       "Packing: Packing, Freezer",
-      "Office: Invoices, Shipping documents, Weekly P&L, Carcass weights, Truck runs",
+      "Office: Invoices, Shipping documents, Weekly P&L, Carcass weights, Fuel charges",
       "Reports: Reports",
       "Setup: Setup, Users",
     ]);
@@ -51,7 +51,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
       "Sales: Calls, Incoming calls, Customers, Half and whole",
       "Orders: Orders",
       "Packing: Packing, Freezer",
-      "Office: Shipping documents, Truck runs",
+      "Office: Shipping documents, Fuel charges",
       "Reports: Reports",
       "Setup: Setup",
     ]);
@@ -62,8 +62,8 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
     expect(can(lead, "prices", "change")).toBe(false);
   });
 
-  it("gives an accountant orders, print, invoices, the P&L, carcass weights and truck runs; nothing operational", () => {
-    expect(tabs(accountant, "billing")).toEqual(["Orders: Orders", "Office: Invoices, Shipping documents, Weekly P&L, Carcass weights, Truck runs", "Reports: Reports", "Setup: Setup"]);
+  it("gives an accountant orders, print, invoices, the P&L, carcass weights and fuel charges; nothing operational", () => {
+    expect(tabs(accountant, "billing")).toEqual(["Orders: Orders", "Office: Invoices, Shipping documents, Weekly P&L, Carcass weights, Fuel charges", "Reports: Reports", "Setup: Setup"]);
     for (const p of ["/pnl", "/pnl/detail", "/carcass-weights/abc", "/print", "/invoices/x", "/setup/invoicing", "/setup/prices", "/print/pricing"]) expect(canOpen(accountant, "billing", p), p).toBe(true);
     for (const p of ["/half-whole", "/customers", "/customers/abc", "/calls", "/week", "/packing", "/freezer", "/setup/products", "/pnl/activity", "/users"])
       expect(canOpen(accountant, "billing", p), p).toBe(false);
@@ -92,7 +92,7 @@ describe("the six tabs (Lucas, 11/17/26)", () => {
   it("shows a viewer everything but Setup, Users and the money screens", () => {
     const keys = navFor(viewer, "viewer").map((n) => n.key);
     expect(keys).toEqual(["week", "sales", "orders", "packing", "office", "reports"]);
-    expect(navFor(viewer, "viewer").find((n) => n.key === "office")!.sections.map((s) => s.label)).toEqual(["Shipping documents", "Truck runs"]);
+    expect(navFor(viewer, "viewer").find((n) => n.key === "office")!.sections.map((s) => s.label)).toEqual(["Shipping documents", "Fuel charges"]);
     expect(canOpen(viewer, "viewer", "/setup")).toBe(false);
   });
 
@@ -164,7 +164,7 @@ describe("desktop menus (12/15/26)", () => {
     expect(m.week).toEqual(["This week", "Cut sheet"]);
     expect(m.orders).toEqual([]); // one page: no menu
     expect(m.packing).toEqual(["Packing", "Freezer"]);
-    expect(m.office).toEqual(["Invoices", "Shipping documents", "Weekly P&L", "P&L Trends", "Carcass weights", "Truck runs"]);
+    expect(m.office).toEqual(["Invoices", "Shipping documents", "Weekly P&L", "P&L Trends", "Carcass weights", "Fuel charges"]);
     expect(m.reports).toEqual(["This week", "Reports", "Setup checks"]);
     expect(m.setup[0]).toBe("Products");
     expect(m.setup.at(-1)).toBe("Users");

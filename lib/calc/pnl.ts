@@ -33,6 +33,8 @@ export type ExpenseCategory = {
   carrier?: string;
   customer_ids?: string[];
   weight_basis?: "gross" | "net";
+  /** $0 in a week marked No processing this week (Lucas, 12/29/26): every truck cost. Entries typed in still count. */
+  skip_no_processing?: boolean;
   note: string;
 };
 export type ExpenseEntry = {
@@ -385,6 +387,8 @@ export type CategoryLine = {
   /** Worked out from projected income. */
   projected: boolean;
   waiting: string | null;
+  /** $0 because the week is marked No processing (skip_no_processing). */
+  skipped?: boolean;
   /** Freight: the pallets and boxes it was worked out from. */
   freight?: FreightCalc;
 };
@@ -637,6 +641,9 @@ export function weekPnl(input: {
   const known = new Set(input.categories.map((c) => c.id));
   const orphans = [...new Set(input.expenses.map((e) => e.category_id).filter((id) => !known.has(id)))];
 
+  // A week with no processing: the lines set to skip it are $0 (what was typed in still counts).
+  const skips = (c: ExpenseCategory) => noProcessing && !!c.skip_no_processing && c.method !== "entered";
+
   const line = (c: ExpenseCategory): CategoryLine => {
     const list = input.expenses.filter((e) => e.category_id === c.id);
     const entered = list.reduce((s, e) => s + cents(e.amount), ZERO);
@@ -700,6 +707,8 @@ export function weekPnl(input: {
     }
     if (rate == null && ["per_lamb", "percent_income", "fixed_weekly", "percent_category", "freight_weight", "freight_pallet"].includes(c.method) && waiting == null)
       waiting = "No rate for this week (P&L Setup).";
+    const skipped = skips(c);
+    if (skipped) [calc, waiting] = [ZERO, null];
     return {
       categoryId: c.id,
       name: c.name,
@@ -715,13 +724,14 @@ export function weekPnl(input: {
       total: calc == null ? null : calc + entered + a,
       projected: isProjected,
       waiting,
+      ...(skipped ? { skipped } : {}),
       ...(freight ? { freight } : {}),
     };
   };
   const categories = shown.map(line);
   // Percent of other categories: worked out on their totals (not on another percent).
   for (const l of categories) {
-    if (l.method !== "percent_category") continue;
+    if (l.method !== "percent_category" || l.skipped) continue;
     const c = input.categories.find((x) => x.id === l.categoryId)!;
     const of = categories.filter((x) => c.base_category_ids.includes(x.categoryId) && x.method !== "percent_category");
     if (of.some((x) => x.total == null)) {

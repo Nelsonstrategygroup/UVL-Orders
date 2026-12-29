@@ -461,6 +461,18 @@ Delivery runs: date, driver, fuel cost.
 Columns: id (uuid), run_date (date), week_id (date), driver_id (uuid), fuel (numeric), note (text)
 <!-- /columns -->
 
+### fuel_charges
+Real fuel charges on the credit cards, one row each, by the date on the statement. Never on the Weekly P&L, which uses a weekly estimate. `vehicle` 'truck' is the UVL truck; 'other' is left out of the comparison. A negative amount is a refund. `card` is the last 4 digits at most.
+<!-- columns -->
+Columns: id (uuid), charge_date (date), week_id (date), amount (numeric), vehicle (text), station (text), gallons (numeric), card (text), note (text), date_approximate (boolean), has_receipt (boolean), created_by_name (text), created_at (timestamp with time zone)
+<!-- /columns -->
+
+### fuel_weeks
+Truck fuel week by week: the estimate the P&L uses against the UVL truck's real charges, with running totals. From the first week compared through the week of the latest charge (`through_date`).
+<!-- columns -->
+Columns: week_id (date), no_processing (boolean), closed (boolean), estimated (numeric), actual (numeric), running_estimated (numeric), running_actual (numeric), through_date (date)
+<!-- /columns -->
+
 ### truck_run_stops
 The stops on each run (a customer or a distributor).
 <!-- columns -->
@@ -506,7 +518,7 @@ Columns: id (uuid), sheet_id (uuid), lamb_id (uuid), kind (text), amount (numeri
 ### expense_categories
 Weekly P&L expense categories and how each is worked out (`method`).
 <!-- columns -->
-Columns: id (uuid), name (text), group_name (text), method (text), income_base (text), base_category_ids (uuid[]), note (text), truck_part (text), delivery_kind (text), carrier (text), customer_ids (uuid[]), weight_basis (text), active (boolean), sort (integer)
+Columns: id (uuid), name (text), group_name (text), method (text), income_base (text), base_category_ids (uuid[]), note (text), truck_part (text), delivery_kind (text), carrier (text), customer_ids (uuid[]), weight_basis (text), active (boolean), sort (integer), skip_no_processing (boolean)
 <!-- /columns -->
 
 ### expense_category_rates
@@ -625,7 +637,7 @@ A finalized or sent invoice's `total` is stored and official. A draft's total is
 - Out of freezer for a week = take-outs with that `week_id` and `counts_in_pnl` (every take-out since 12/8/26: packed, sold, discarded, not found, used; opening stock too), each at its box's value × qty taken ÷ the box's qty (never today's price). An expense on the P&L.
 - Net freezer change = Into freezer − Out of freezer. Boxes that didn't count going in (opening stock) are still freezer stock: the freezer value is every box's value for what's left in it.
 
-### The weekly P&L (needs: pnl_income, pnl_expenses, pnl_adjustments, expense_categories, expense_category_rates, pnl_closed_weeks)
+### The weekly P&L (needs: pnl_income, pnl_expenses, pnl_adjustments, expense_categories, expense_category_rates, pnl_closed_weeks, fuel_charges, weeks)
 For a closed week, `pnl_closed_weeks.snapshot` holds the official figures; explain from it. For an open week the Weekly P&L screen works it out like this.
 
 Income = income entered by hand (`pnl_income`) + invoice income + adjustments to income + one-off income lines + Into freezer (with its adjustments). Out of freezer is an expense (with its adjustments), part of total expense.
@@ -638,7 +650,8 @@ Expenses: categories (`expense_categories`) in three groups: Cost of product, De
 - weigh_sheets: the week's producer pay from the carcass weights. Without carcass weights for the week it isn't known yet (unless the week has no processing).
 - per_lamb: rate `amount` × lambs on the week's carcass weights.
 - percent_income: `percent` of income (`income_base` 'all': all income except Into freezer; 'sales': sales only).
-- fixed_weekly: the rate's amounts: weekly amounts + yearly amounts ÷ 52.
+- fixed_weekly: the rate's amounts: weekly amounts + yearly amounts ÷ 52. Truck fuel is one of these: an estimate, with the real charges kept apart in `fuel_charges`.
+- A category with `skip_no_processing` works out to 0 in a week with `weeks.no_processing` (all the truck costs). Entries and adjustments still count.
 - percent_category: `percent` of the totals of the categories in `base_category_ids`.
 - per_truck_run (`truck_part`): driver_pay = each run's pay (the driver's newest rate on or before the run date: base + per extra stop × extra stops − per skipped stop × skipped stops); fuel = the runs' fuel; maintenance = rate `amount` × runs by drivers marked for maintenance.
 - freight_pallet: rate `amount` × pallets carrying boxes for the locations it covers (`customer_ids`, or their chain).
@@ -647,6 +660,9 @@ Expenses: categories (`expense_categories`) in three groups: Cost of product, De
 Adjustments (`pnl_adjustments`, leave out voided ones): `kind` 'adjustment' adds to one line (`line_key`: 'income', 'freezer_in', 'freezer_out', 'category:<category id>', or 'producer' for producer pay); 'one_off' is its own line on the `side` it names. A worked-out number is never changed: worked out + adjustments = total.
 
 Total expense = every category + one-off expense lines; not known without the week's carcass weights (unless no processing). Profit = income − total expense. Per head = profit ÷ lambs on the carcass weights. Projected income (packed, not finalized) makes the profit projected too.
+
+### Truck fuel, estimate against actual (needs: fuel_weeks)
+"How is fuel comparing to the estimate?": use `fuel_weeks`. Total estimated = sum of `estimated`; actual = sum of `actual`; difference = actual − estimated (more than 0: over), and its % of estimated; average a week = actual ÷ the weeks with `estimated` over 0. Say it in one line: "Since 10/8: estimated $X, actual $Y. Actual is $Z over (N%). That averages $A a week." The start is the Thursday before the first `week_id`. Say the date it goes through (`through_date`): later charges may not be entered yet. Never call one week over or under, since one fill-up can cover parts of two weeks. The charges never change the P&L. The screen is Weekly P&L > Compare with actual (/pnl/fuel); charges are entered in Office > Fuel charges.
 
 ### P&L trends (needs: pnl_week_trends)
 P&L Trends adds weeks up into months, quarters and years by the packing Monday's month (`week_id`). A period's figures are the sum of its weeks that have a net profit; weeks with a null `net` are left out of its totals and named ("not counted"). Net profit per lamb = net ÷ lambs; per carcass lb = net ÷ carcass_lb (both over the counted weeks).

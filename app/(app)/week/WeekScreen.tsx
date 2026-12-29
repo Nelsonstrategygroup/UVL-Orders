@@ -190,7 +190,7 @@ export default function WeekScreen() {
           <h3>No processing this week</h3>
           <p className="mt-1 mb-0">
             {w?.no_processing_note ? <b>{w.no_processing_note}. </b> : null}
-            Nobody is called, nothing is cut or packed, and this week&apos;s steps are left off. The next week is the week of{" "}
+            Nobody is called, nothing is cut or packed, and this week&apos;s steps are left off. Truck and driver costs are $0 on the Weekly P&amp;L. The next week is the week of{" "}
             {niceDate(addDays(week, 7))}.
           </p>
           {ordersIn > 0 && (

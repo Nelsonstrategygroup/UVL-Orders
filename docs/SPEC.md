@@ -183,7 +183,7 @@ Layout, the weekly overview (change request 10/21/26, stage 2), with no subtabs:
 3. Planning: producer, processing day, producer message, extra cuts and where they go, what's filled from extras (Le Trim), and cuts added for half and whole orders.
 4. Follow-ups.
 
-**No processing this week (Lucas, 11/11/26).** A week with no orders, cutting or packing (Thanksgiving: orders Thu Nov 19, packing Mon Nov 23, 2026). At the foot of This week, "Mark 'No processing this week'" asks for a few words why and sets `weeks.no_processing` and `no_processing_note` (migration 20261112000200). For that week: every screen's week bar says "No processing this week: Thanksgiving. No orders, cutting or packing."; Calls shows "No calls this week" with a button to the week after, so nobody is listed as not called; This week shows a panel in place of its steps, warns if orders are already entered, and has "Turn processing back on". Nothing is deleted or blocked. An ordinary empty week needs nothing: every screen already opens empty without errors at the start of each week.
+**No processing this week (Lucas, 11/11/26).** A week with no orders, cutting or packing (Thanksgiving: orders Thu Nov 19, packing Mon Nov 23, 2026). At the foot of This week, "Mark 'No processing this week'" asks for a few words why and sets `weeks.no_processing` and `no_processing_note` (migration 20261112000200). For that week: every screen's week bar says "No processing this week: Thanksgiving. No orders, cutting or packing."; Calls shows "No calls this week" with a button to the week after, so nobody is listed as not called; This week shows a panel in place of its steps, warns if orders are already entered, and has "Turn processing back on". Nothing is deleted or blocked. Since 12/29/26 the week's truck and driver costs are $0 on the Weekly P&L, which has the same button (section 33). An ordinary empty week needs nothing: every screen already opens empty without errors at the start of each week.
 
 ### 5.5 Cut sheet
 
@@ -1241,3 +1241,27 @@ The same product under two names. USDA requires "Organ Grind", so that is the on
 - **Never pet food.** Organ Grind is sold under the human-use label. Nothing describes it as pet food or for pets. The UVL Staff voice agent's knowledge base did ("Organ Grind is pet food made from trim, heart, and liver"); fixed live 12/28/26.
 - **Not changed:** prices ($6.70 default, PCC $7.20) and box sizes (18 lb, Jerky; Kathy turned off Roll Stock on 10/25/26). Raven's sheet also lists a 35 lb Roll Stock box. OPEN: whether Organ Grind should have it.
 - **Log:** the change log's source is "Pet Mix folded into Organ Grind (Lucas 12/28/26)".
+
+## 33. Truck fuel: a weekly estimate, and the real charges beside it (Lucas, 12/29/26; migrations 20261231000200 and 20261231000300; revert in `supabase/rollback`)
+
+Fuel was on the P&L three ways at once: truck runs (none entered), statement amounts typed as adjustments, and $175 entries under Other. Some weeks had it twice.
+
+**The P&L uses the estimate.** "Truck fuel (estimate)" is a fixed weekly line, $175 from 10/8/26, with or without a truck run. Its amount is a dated rate in P&L Setup, so a new amount from a later week never changes earlier weeks. Real charges never touch the P&L, a closed week or Trends.
+
+**No processing this week** ("Yes, all at $0"): driver pay, payroll taxes (SAIF and FICA), truck fuel, maintenance, insurance and depreciation are $0 in a marked week. Each has its own tick in P&L Setup (`expense_categories.skip_no_processing`). Anything typed in for the week still counts. The Weekly P&L has the button too; turning processing back on brings the costs back.
+
+**Fuel charges** (Office > Fuel charges, `fuel_charges`): one row per card charge: date, amount, UVL truck or Other, and if wanted the station, gallons, card (last 4 digits at most), note and receipt. Several at once, with one photo of the statement for all. The date on the charge is used; nobody picks a week. A refund is a minus. The same date and amount asks first, and can be saved. Delete keeps a copy (`delete_fuel_charge()`), with Undo.
+- **Who:** the `trucks` permission, now called Truck fuel. Whoever sees the Weekly P&L can read them. Packing sees nothing.
+
+**Estimate against actual** (`/pnl/fuel`, linked from the P&L line; `lib/calc/fuel.ts`): one plain sentence, then the last 4 weeks, last 13, the year and since the start, and a chart of the two running totals.
+- Whole order weeks, from the first with both an estimate and a charge (an admin can set another date) through the week of the latest UVL truck charge, so charges not entered yet don't look like savings.
+- A no-processing week has no estimate and isn't in the weekly average. Its charges still count.
+- No single week is called over or under: a fill-up can cover parts of two weeks.
+- A closed week uses the estimate it was closed with. After three weeks with no charge, a small reminder shows.
+- Ask answers from `ai.fuel_weeks`, which works it out the same way.
+
+**Truck runs are set aside.** They take too long to enter for now. `TRUCK_RUNS_ON` in `lib/calc/truck.ts` is off: not in the menu, no "no truck run" warnings on the Weekly P&L, the ten-week trend or What's missing, no cost per stop, and no drivers panel in P&L Setup. Nothing was deleted, and the page still opens at `/truck-runs`.
+
+**Moved from the P&L** (migration 0300): the nine statement charges, $1,766.22, with their real dates, photos and Adele's name. Adele's nine adjustments are voided and Lucas's three $175 entries removed, with copies in `deleted_records`. Thanksgiving week (11/23) is marked No processing.
+
+OPEN (Lucas decides later): a button to put the difference on the P&L as a true-up, and suggesting a new weekly amount. Neither is built.

@@ -286,3 +286,23 @@ describe("Into freezer and Out of freezer detail (11/20/26)", () => {
     expect(c.find((x) => x.key === "freezer:b2")?.text).toBe("Freezer box with no price: Tongue. It's left out of the freezer lines until it has a default price.");
   });
 });
+
+describe("truck fuel in P&L detail (12/29/26)", () => {
+  const fuel = { id: "fuel", name: "Truck fuel (estimate)", active: true, sort: 120, group_name: "Delivery", method: "fixed_weekly", income_base: "all", base_category_ids: [], truck_part: "fuel", delivery_kind: "truck", skip_no_processing: true, note: "" } as ExpenseCategory;
+  const rate = { id: "f1", category_id: "fuel", effective_from: "2026-10-08", amount: null, percent: null, parts: [{ label: "", amount: 175, per: "week" }], note: "" } as CategoryRate;
+  const detail = (noProcessing: boolean) => {
+    const fp = weekPnl({ week: input.week, pay: input.pay, income: [], expenses: [], categories: [fuel], rates: [rate], noProcessing });
+    return pnlDetails({ ...input, p: fp, categories: [fuel] }).find((x) => x.key === "category:fuel")!;
+  };
+  it("shows the same $175 as the Weekly P&L, says it's an estimate, and links the comparison", () => {
+    const d = detail(false);
+    expect(d.amount).toBe("$175.00");
+    expect(d.how.join(" ")).toMatch(/An estimate/);
+    expect(JSON.stringify(d.items)).toContain("/pnl/fuel");
+  });
+  it("is $0 with no processing, and says why", () => {
+    const d = detail(true);
+    expect(d.amount).toBe("$0.00");
+    expect(d.how.join(" ")).toContain("No processing this week, so it's $0.");
+  });
+});
