@@ -6,7 +6,7 @@
 // works in the freezer with no signal. Each add is in the audit log.
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useCan, useMe } from "@/components/CurrentUser";
 import OfflineStatus from "@/components/offline/OfflineStatus";
 import { useOutbox } from "@/components/offline/OutboxProvider";
@@ -17,22 +17,26 @@ import { useFreezerBundle } from "@/components/freezer/useFreezerBundle";
 import { ADD_REASONS, countsByDefault } from "@/lib/calc/freezer";
 import { decideFreezerScan, freezerKey, type FreezerScanStep } from "@/lib/calc/freezerScan";
 import { num } from "@/lib/calc/num";
-import { hasShipped, type ReturnableBox } from "@/lib/calc/boxReturn";
+import { getDb } from "@/components/data/db";
+import { foundReturnable, hasShipped, type ReturnableBox } from "@/lib/calc/boxReturn";
+import { findShippedBox } from "@/lib/db/scanning";
 import { todayISO, niceDate } from "@/lib/dates";
 import { isLocalBox } from "@/lib/offline/freezerQueue";
 import type { FreezerAdd } from "@/lib/offline/outbox";
 import { LOT_PATTERN, lotKey } from "@/lib/scan/flow";
 import { badScan, goodScan } from "@/lib/scan/feedback";
 import type { Gs1Box } from "@/lib/scan/gs1";
+import { lookInTime, needsLookup, notCheckedNote } from "@/lib/scan/lookup";
 
 type Shown = { ok: boolean; title: string; detail?: string } | null;
-type Ready = Extract<FreezerScanStep, { kind: "ready" }> & { raw: string };
+/** `note`: the box is older than the phone's copy, and the server couldn't be asked if it shipped. */
+type Ready = Extract<FreezerScanStep, { kind: "ready" }> & { raw: string; note?: string | null };
 
 export default function AddScreen() {
   const me = useMe();
   const isAdmin = me.role === "admin";
   const canChange = useCan("freezer").change;
-  const { enqueue } = useOutbox();
+  const { enqueue, online } = useOutbox();
   const bundle = useFreezerBundle();
   const data = bundle.data;
 
@@ -47,7 +51,10 @@ export default function AddScreen() {
   const [ready, setReady] = useState<Ready | null>(null);
   /** A box that shipped, scanned here: it can be returned to inventory (12/22/26). */
   const [back, setBack] = useState<ReturnableBox | null>(null);
-  const [unknown, setUnknown] = useState<{ raw: string; box: Gs1Box } | null>(null);
+  const [unknown, setUnknown] = useState<{ raw: string; box: Gs1Box; note: string | null } | null>(null);
+  /** Asking the server about a label the phone doesn't know (12/29/26). */
+  const [checking, setChecking] = useState(false);
+  const busy = useRef(false);
   // This time: the boxes added (by client_id) and the last count per product.
   const [added, setAdded] = useState<string[]>([]);
   const [lastCount, setLastCount] = useState<Map<string, number>>(new Map());
@@ -82,7 +89,7 @@ export default function AddScreen() {
     lastCount,
   });
 
-  async function save(v: Omit<FreezerAdd, "client_id" | "reason" | "note" | "added_on" | "week_id" | "counts_as_income" | "at">) {
+  async function save(v: Omit<FreezerAdd, "client_id" | "reason" | "note" | "added_on" | "week_id" | "counts_as_income" | "at">, warning?: string | null) {
     const client_id = crypto.randomUUID();
     try {
       await enqueue({
@@ -113,7 +120,7 @@ export default function AddScreen() {
       title: `Added: ${p?.name ?? "box"}`,
       detail: [v.weight_lb ? `${v.weight_lb} lb` : "", v.count_in_box ? `${v.count_in_box} ${countWord(p)}` : "", v.lot ? `Lot ${v.lot}` : "", v.serial ? `Serial ${v.serial}` : ""]
         .filter(Boolean)
-        .join(" · "),
+        .join(" · ") + (warning ? `. ${warning}` : ""),
     });
     return true;
   }
@@ -134,18 +141,50 @@ export default function AddScreen() {
       raw_scan: r.raw,
       product_confirmed: r.confirmed,
       source: "scan",
+    }, r.note);
+  }
+
+  function onRead(raw: string) {
+    // The last label is still being checked: this one isn't read, so don't let it pass quietly.
+    if (busy.current) return badScan();
+    busy.current = true;
+    void handle(raw).finally(() => {
+      busy.current = false;
     });
   }
 
-  function handle(raw: string, answers: { productId?: string; confirmed?: boolean } = {}) {
+  /** `note` given: the server was asked about this label already. */
+  async function handle(raw: string, answers: { productId?: string; confirmed?: boolean; note?: string | null } = {}) {
     if (!reasonOk) {
       badScan();
       return setShown({ ok: false, title: "Write a note for Other first." });
     }
     const step = decideFreezerScan(raw, ctx(), answers);
+    let note = answers.note ?? null;
+    // It looks new. One not packed today may have shipped before the phone's copy starts, so ask the server (12/29/26).
+    if ((step.kind === "ready" || step.kind === "unknown-gtin") && answers.note === undefined && needsLookup(step.box, { today: todayISO(), inFreezer: false })) {
+      setReady(null);
+      setChecking(true);
+      const r = await lookInTime(online, (signal) => findShippedBox(getDb(), step.box.gtin, step.box.serial!, signal));
+      setChecking(false);
+      if (!r.checked) note = notCheckedNote(step.box.packDate, todayISO());
+      else if (r.found) {
+        badScan();
+        const b = foundReturnable(r.found, productById.get(r.found.productId), todayISO());
+        if (b) {
+          setShown(null);
+          return setBack(b);
+        }
+        return setShown(
+          r.found.customer
+            ? { ok: false, title: `Packed for ${r.found.customer}. It isn't added.` }
+            : { ok: false, title: "This box is in Not assigned on Packing.", detail: 'Use "Leftover? Put in freezer" there.' },
+        );
+      }
+    }
     if (step.kind === "ready") {
       setUnknown(null);
-      const r = { ...step, raw };
+      const r = { ...step, raw, note };
       // Pounds with a weight on the label: added straight away, ready for the next box.
       if (step.qtyIsWeight && step.box.weightLb) return void fromLabel(r, { qty: step.box.weightLb, count: null, weightLb: step.box.weightLb, lot: step.lot });
       setShown(null);
@@ -172,7 +211,7 @@ export default function AddScreen() {
     }
     if (step.kind === "unknown-gtin") {
       setShown(null);
-      return setUnknown({ raw, box: step.box });
+      return setUnknown({ raw, box: step.box, note });
     }
     setShown({ ok: false, title: step.message, detail: step.kind === "misread" ? "Scan it again." : undefined });
   }
@@ -247,6 +286,11 @@ export default function AddScreen() {
       </div>
 
       <div className="scan-area">
+        {checking && (
+          <p className="note" role="status">
+            Checking this label...
+          </p>
+        )}
         {shown && (
           <div className={`scanresult ${shown.ok ? "ok" : "bad"}`} role="status" aria-live="assertive">
             <b>{shown.title}</b>
@@ -293,7 +337,7 @@ export default function AddScreen() {
               const u = unknown;
               // An admin teaches the label; it uploads with the box.
               if (isAdmin) void enqueue({ type: "gtin-map", gtin: u.box.gtin, product_id: pid, via: "barcode taught (Add to freezer)" });
-              handle(u.raw, { productId: pid, confirmed: isAdmin });
+              void handle(u.raw, { productId: pid, confirmed: isAdmin, note: u.note });
             }}
           />
         )}
@@ -319,7 +363,7 @@ export default function AddScreen() {
             }}
           />
         )}
-        {tab === "scan" && <FreezerScanner mode={mode} setMode={setMode} paused={!!ready || !!unknown || !!back} onRead={(t) => handle(t)} />}
+        {tab === "scan" && <FreezerScanner mode={mode} setMode={setMode} paused={!!ready || !!unknown || !!back || checking} onRead={onRead} />}
         {tab === "type" && <TypeIn products={products} disabled={!reasonOk} onSave={(v) => save(v)} />}
       </div>
 

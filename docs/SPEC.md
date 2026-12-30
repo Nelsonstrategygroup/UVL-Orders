@@ -868,6 +868,10 @@ Found 12/8/26 (`docs/freezer-income-report-2026-12-08.md`): the P&L already coun
 A box that shipped and came back goes into freezer stock as itself.
 
 - **Where:** Scan boxes and Add to freezer. Scan the box again: next to what the card already offers, **Return to inventory** ("It shipped and came back"). The next card shows the box and who it came from, and asks how many are in it (optional; not asked for pounds or ground lamb cases). It works with no signal.
+- **Any age (Lucas, 12/29/26; no migration):** both screens keep the last 120 days of shipped boxes on the phone (`COPY_DAYS` in `lib/scan/lookup.ts`; Scan boxes was 56). A label the phone doesn't know is looked up on the server by GTIN and serial (`findShippedBox`) before it's treated as a new box. Found, and not already back: the usual card, with Return to inventory.
+  - Not looked up, so no wait: a box packed today, a box in the freezer, and a label with no serial. Any other label waits at most 2.5 seconds ("Checking this label..."); a slow or failed answer carries on as before.
+  - No signal: the phone's copy is used. For a box packed more than 120 days ago the screen says the app couldn't check, and to scan it again when there's signal. If it had shipped, the server still refuses it. From Scan boxes it's listed under "not saved" at the top of Packing; from Add to freezer it stays on the phone, listed as couldn't upload, with what to do.
+  - Freezer counts still use the phone's 120 days only.
 - **Who:** anyone who can change Packing or the Freezer.
 - **Which boxes:** one with a barcode, packed for a store on an earlier day. One packed today hasn't shipped: Remove scan.
 - **What it keeps:** serial, lot, pack date and weight. Labels and pick lists use freezer boxes by pack date, so a returned box goes out by its original date. (Half and whole orders filled by count still take the box added first.)

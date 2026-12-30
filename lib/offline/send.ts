@@ -5,6 +5,8 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordBox } from "../db/scanning";
+import { pacificDate } from "../dates";
+import { olderThanCopy } from "../scan/lookup";
 import { isAuthError, isNetworkError, sourceOf, type Action, type Outcome } from "./outbox";
 import { SOURCE_HEADER } from "../db/source";
 
@@ -205,8 +207,10 @@ export async function sendAction(db: SupabaseClient, a: Action): Promise<Outcome
     }
     case "freezer-add": {
       const { at: _at, ...box } = a.box;
-      void _at;
       const r = await withTimeout(db.rpc("add_to_freezer", { p: box }).setHeader(SOURCE_HEADER, src));
+      // Packed for a customer long ago, scanned with no signal (12/29/26): kept on the phone, so it's still there to be returned.
+      if (r.error?.code === "23505" && / is packed for /.test(r.error.message) && olderThanCopy(box.pack_date, pacificDate(_at)))
+        return { kind: "refused", message: `${r.error.message} If it shipped and came back, scan it again and tap Return to inventory. Then remove this.` };
       // Already in the freezer, or packed for a customer (another phone, or since): nothing to add.
       if (r.error?.code === "23505") return { kind: "done", note: `Not added to the freezer: ${r.error.message}` };
       return classify(r.error, r.status);

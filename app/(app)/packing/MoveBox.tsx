@@ -573,7 +573,7 @@ export function NotSavedBanner({ data, onChanged }: { data: PackingBundle; onCha
     <section className="notassigned screen-only" role="alert" aria-label="Scans not saved">
       <h2>{notSavedTitle(scans.length)}</h2>
       <p className="m-0 mt-1">
-        {scans.length === 1 ? "This box is" : "These boxes are"} not on any store or pallet. Check the label. To add a box, use Label won&apos;t scan on Scan boxes.
+        {scans.length === 1 ? "This box is" : "These boxes are"} not on any store or pallet. Check the label. If it shipped and came back, scan it again on Scan boxes and tap Return to inventory. To add a box, use Label won&apos;t scan on Scan boxes.
       </p>
       <ul>
         {scans.map((s) => (

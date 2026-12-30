@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanFreezerBox } from "../calc/freezerOut";
 import type { DuplicateScanRow } from "../calc/notSaved";
 import type { DayLotRow } from "../scan/dayLot";
+import { COPY_DAYS } from "../scan/lookup";
 import { addDays, todayISO } from "../dates";
 import { withSource } from "./source";
 
@@ -186,7 +187,6 @@ export type EarlierBox = {
   labelProductId?: string | null;
 };
 
-const EARLIER_DAYS = 56;
 const EARLIER_PAGE = 1000;
 const EARLIER_KEEP_MS = 30 * 60 * 1000;
 let earlierCache: { week: string; at: number; rows: EarlierBox[] } | null = null;
@@ -211,20 +211,60 @@ type EarlierRow = {
   orders: { week_id: string; customers: { name: string } | null } | null;
 };
 
+const EARLIER_COLS =
+  "id, product_id, weight, lot, case_no, pack_date, label_product_id, created_at, gtin, serial, week_id, orders(week_id, customers(name))";
+
+function toEarlier(r: EarlierRow): EarlierBox | null {
+  const week = r.orders?.week_id ?? r.week_id;
+  if (!r.gtin || !r.serial || !week) return null;
+  return {
+    id: r.id,
+    gtin: r.gtin,
+    serial: r.serial,
+    week,
+    customer: r.orders?.customers?.name ?? null,
+    productId: r.product_id,
+    weight: Number(r.weight),
+    lot: r.lot,
+    caseNo: r.case_no,
+    at: r.created_at,
+    packDate: r.pack_date,
+    labelProductId: r.label_product_id,
+  };
+}
+
 /**
- * Labels used in the 8 weeks before this one, kept with the phone's copy so a
- * reused label is stopped at the scan, even with no signal (11/17/26). They
+ * One label, however old, asked of the server (12/29/26): the box as recorded,
+ * or null when it was never packed, or it came back already. Only reads. The
+ * unique index on GTIN and serial makes it quick.
+ */
+export async function findShippedBox(db: SupabaseClient, gtin: string, serial: string, signal: AbortSignal): Promise<EarlierBox | null> {
+  const [boxes, returns] = await Promise.all([
+    db.from("packing_weights").select(EARLIER_COLS).eq("gtin", gtin).eq("serial", serial).abortSignal(signal),
+    db.from("box_returns").select("packing_weight_id").eq("gtin", gtin).eq("serial", serial).is("undone_at", null).abortSignal(signal),
+  ]);
+  const error = boxes.error ?? returns.error;
+  if (error) throw new Error(error.message);
+  const back = new Set(((returns.data ?? []) as { packing_weight_id: string }[]).map((r) => r.packing_weight_id));
+  const out = ((boxes.data ?? []) as unknown as EarlierRow[]).find((r) => !back.has(r.id));
+  return out ? toEarlier(out) : null;
+}
+
+/**
+ * Labels used in the last 120 days (COPY_DAYS), other than this week's, kept
+ * with the phone's copy so a reused label is stopped at the scan, even with no signal (11/17/26). They
  * rarely change, so they load once every half hour, not on every live update.
- * An older label is still refused by the server and listed as not saved.
+ * An older label is looked up at the scan (findShippedBox); with no signal the
+ * server still refuses it and it's listed as not saved.
  */
 export async function loadEarlierBoxes(db: SupabaseClient, week: string): Promise<EarlierBox[]> {
   if (earlierCache?.week === week && Date.now() - earlierCache.at < EARLIER_KEEP_MS) return earlierCache.rows;
-  const since = new Date(Date.now() - EARLIER_DAYS * 86400000).toISOString();
+  const since = new Date(Date.now() - COPY_DAYS * 86400000).toISOString();
   const rows: EarlierBox[] = [];
   for (let from = 0; ; from += EARLIER_PAGE) {
     const { data, error } = await db
       .from("packing_weights")
-      .select("id, product_id, weight, lot, case_no, pack_date, label_product_id, created_at, gtin, serial, week_id, orders(week_id, customers(name))")
+      .select(EARLIER_COLS)
       .not("serial", "is", null)
       .gte("created_at", since)
       .order("id")
@@ -232,22 +272,8 @@ export async function loadEarlierBoxes(db: SupabaseClient, week: string): Promis
     if (error) throw new Error(error.message);
     const page = (data ?? []) as unknown as EarlierRow[];
     for (const r of page) {
-      const boxWeek = r.orders?.week_id ?? r.week_id;
-      if (r.gtin && r.serial && boxWeek && boxWeek !== week)
-        rows.push({
-          id: r.id,
-          gtin: r.gtin,
-          serial: r.serial,
-          week: boxWeek,
-          customer: r.orders?.customers?.name ?? null,
-          productId: r.product_id,
-          weight: Number(r.weight),
-          lot: r.lot,
-          caseNo: r.case_no,
-          at: r.created_at,
-          packDate: r.pack_date,
-          labelProductId: r.label_product_id,
-        });
+      const b = toEarlier(r);
+      if (b && b.week !== week) rows.push(b);
     }
     if (page.length < EARLIER_PAGE) break;
   }
